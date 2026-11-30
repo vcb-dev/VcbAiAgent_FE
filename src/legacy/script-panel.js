@@ -380,17 +380,30 @@ function originLists(p) {
   return out;
 }
 
-function originKeys(p) {
+function warehouseKeys(p) {
   const lists = originLists(p);
-  const keys = Object.keys(lists).filter((k) => k === "huyk_sp" || k === "tho");
-  return keys.length ? keys : Object.keys(lists);
+  return ["huyk_sp", "tho"].filter((k) => (lists[k] || []).length);
 }
 
-function pickCraftOrigin(p) {
-  const keys = originKeys(p);
-  if (!keys.length) return null;
-  if (keys.length === 1) return keys[0];
-  return keys[Math.floor(Math.random() * keys.length)];
+/** Một kho thì dùng luôn. Có cả HuyK chế tác và thợ xưởng thì chờ người dùng chọn. */
+function syncOrigin(draft, p) {
+  if (!draft) return;
+  const keys = warehouseKeys(p);
+  if (keys.length > 1) {
+    if (!draft.craftOriginPicked || !keys.includes(draft.craftOrigin)) draft.craftOrigin = null;
+    return;
+  }
+  draft.craftOriginPicked = false;
+  if (keys.length === 1) { draft.craftOrigin = keys[0]; return; }
+  draft.craftOrigin = (originLists(p).legacy || []).length ? "legacy" : null;
+}
+
+function stepsFor(p, draft) {
+  const origin = draft?.craftOrigin;
+  const rows = origin && originLists(p)[origin];
+  if (rows?.length) return rows;
+  if (warehouseKeys(p).length > 1) return [];
+  return orderedCraftSteps(p?.step_detail);
 }
 
 function applyCraftChain(draft, p, fromAt) {
@@ -412,11 +425,11 @@ function applyCraftChain(draft, p, fromAt) {
 function enableCraftSeq(draft, p, at, on) {
   draft.craft = draft.craft || [];
   if (!on) {
-    draft.craft[at] = { ...(draft.craft[at] || { at }), at, sequential: false };
+    draft.craft[at] = { ...(draft.craft[at] || { at }), at, sequential: false, origin: draft.craftOrigin || null };
     return;
   }
-  const origin = pickCraftOrigin(p);
-  const ordered = (origin && originLists(p)[origin]) || orderedCraftSteps(p?.step_detail);
+  const origin = draft.craftOrigin;
+  const ordered = stepsFor(p, draft);
   const step = ordered[0];
   const stepSec = Number(draft.craft[at]?.step_sec) || 1;
   draft.craft[at] = { at, sequential: true, origin, step: step?.step, name: step?.label, step_sec: stepSec };
@@ -469,21 +482,17 @@ function productOf() {
   return store.boot.products.find((x) => x.sku === $("product-select").value);
 }
 
-function seedCraft(slots, p, prev) {
+function seedCraft(slots, p, prev, origin) {
+  const ordered = (origin && originLists(p)[origin]) || (warehouseKeys(p).length > 1 ? [] : orderedCraftSteps(p?.step_detail));
   const craft = [];
   let at = 0;
   for (const s of withSlotIndex(slots)) {
     if (s.from !== "craft") continue;
     const old = prev?.[at] || {};
-    const row = { at, sequential: old.sequential !== false, step_sec: Number(s.step_sec || old.step_sec) || 1 };
-    if (row.sequential && p) {
-      const origin = old.origin || pickCraftOrigin(p);
-      const ordered = (origin && originLists(p)[origin]) || orderedCraftSteps(p.step_detail);
-      const step = ordered.find((x) => x.step === old.step) || ordered[0];
-      if (step) Object.assign(row, { origin, step: step.step, name: step.label });
-    } else if (old.step) {
-      Object.assign(row, { step: old.step, name: old.name, sequential: false, origin: old.origin || null });
-    }
+    const row = { at, sequential: old.sequential !== false, step_sec: Number(s.step_sec || old.step_sec) || 1, origin: origin || null };
+    const step = ordered.find((x) => x.step === old.step) || (row.sequential ? ordered[0] : null);
+    if (step) Object.assign(row, { step: step.step, name: step.label });
+    else if (!row.sequential && old.step && ordered.some((x) => x.step === old.step)) Object.assign(row, { step: old.step, name: old.name });
     craft[at] = row;
     at++;
   }
@@ -502,12 +511,20 @@ function ensureA4() {
   if (st.a4?.templateKey === key) {
     if ((st.a4.sku || "") !== (p?.sku || "")) {
       st.a4.sku = p?.sku || "";
-      st.a4.craft = seedCraft(st.a4.slots, p, st.a4.craft);
+      st.a4.craftOriginPicked = false;
+      syncOrigin(st.a4, p);
+      st.a4.craft = seedCraft(st.a4.slots, p, null, st.a4.craftOrigin);
+    } else {
+      const before = st.a4.craftOrigin || "";
+      syncOrigin(st.a4, p);
+      if (before !== (st.a4.craftOrigin || "")) st.a4.craft = seedCraft(st.a4.slots, p, st.a4.craft, st.a4.craftOrigin);
     }
     return st.a4;
   }
   const slots = slotsFromTemplate(tpl.sequence);
-  st.a4 = { templateKey: key, templateId: tpl.id, sku: p?.sku || "", slots, craft: seedCraft(slots, p), huyk: [] };
+  st.a4 = { templateKey: key, templateId: tpl.id, sku: p?.sku || "", slots, craft: [], huyk: [], craftOrigin: null, craftOriginPicked: false };
+  syncOrigin(st.a4, p);
+  st.a4.craft = seedCraft(slots, p, null, st.a4.craftOrigin);
   applySlotSeconds(st.a4);
   return st.a4;
 }
@@ -541,7 +558,7 @@ function a4Payload() {
     slots: slots.map((s) => ({ kind: s.from, variant: s.variant || null, seconds: s.seconds, at: s.at ?? null })),
     craft: (draft.craft || []).filter(Boolean).map((c) => ({ step: c.step, name: c.name, at: c.at, origin: c.origin || null, sequential: !!c.sequential, ...(c.sequential ? { step_sec: Number(c.step_sec) || craftStepSec() } : {}) })),
     huyk: [],
-    craft_origin: null,
+    craft_origin: draft.craftOrigin && draft.craftOrigin !== "legacy" ? draft.craftOrigin : null,
   };
 }
 
@@ -560,9 +577,14 @@ function paintA4() {
     return;
   }
   const slots = withSlotIndex(draft.slots);
-  const steps = p?.step_detail || [];
+  const warehouses = warehouseKeys(p);
+  const needOrigin = warehouses.length > 1 && !draft.craftOrigin;
+  const steps = stepsFor(p, draft);
   const name = ((p?.name || p?.sku || "Sản phẩm")).replace(/-/g, " ");
-  root.innerHTML = `<div class="hint">Theo template <b>${esc(tpl.label)}</b> · ${slots.length} khối${p ? "" : " · chọn mã sản phẩm để gán công đoạn"}</div>${slots.map((s, i) => {
+  const originBar = warehouses.length > 1
+    ? `<div class="a4-src"><span>Nguồn chế tác</span><div class="seg">${warehouses.map((k) => `<button type="button" data-a4="origin" data-origin="${k}" aria-pressed="${draft.craftOrigin === k}">${ORIGIN_LABEL[k] || k}</button>`).join("")}</div></div>${needOrigin ? `<div class="hint">Chọn HuyK chế tác hoặc Thợ xưởng trước. Công đoạn của hai nguồn khác nhau.</div>` : ""}`
+    : (warehouses.length === 1 ? `<div class="hint">Nguồn: ${ORIGIN_LABEL[warehouses[0]]} · ${steps.length} công đoạn</div>` : "");
+  root.innerHTML = `<div class="hint">Theo template <b>${esc(tpl.label)}</b> · ${slots.length} khối${p ? "" : " · chọn mã sản phẩm để gán công đoạn"}</div>${originBar}${slots.map((s, i) => {
       if (s.from === "outro" && st.lang !== "vi") return "";
       const current = s.from === "craft" ? draft.craft?.[s.at] : s.from === "huyk" ? draft.huyk?.[s.at] : null;
       const fixed = lockedSec(s);
@@ -571,14 +593,14 @@ function paintA4() {
       if (s.from === "product") src = `<b class="ell">${esc(name)}</b>`;
       if (s.from === "craft" && !p) {
         src = `<span class="muted">Chọn mã sản phẩm</span>`;
+      } else if (s.from === "craft" && needOrigin) {
+        src = `<span class="muted">Chọn nguồn chế tác</span>`;
       } else if (s.from === "craft") {
         const seqOn = !!current?.sequential;
-        const extra = !seqOn && current?.step && !steps.some((st) => st.step === current.step) ? `<option value="${esc(current.step)}">${esc(current.name || current.step)}</option>` : "";
         src = `<select class="a4-craft-pick" data-a4="craft" data-i="${i}" aria-label="${esc(s.role)}">
             <option value="seq" ${seqOn ? "selected" : ""}>Theo thứ tự công đoạn</option>
-            ${extra}
             ${steps.map((st) => `<option value="${esc(st.step)}" ${!seqOn && current?.step === st.step ? "selected" : ""}>${esc(st.label)}</option>`).join("")}
-          </select>${seqOn ? "" : `<button class="small-btn" type="button" data-a4="roll" data-i="${i}" title="Đổi công đoạn">↻</button>`}`;
+          </select>${seqOn || !steps.length ? "" : `<button class="small-btn" type="button" data-a4="roll" data-i="${i}" title="Đổi công đoạn">↻</button>`}`;
       } else if (s.from === "huyk") {
         src = `<span class="muted">Ngẫu nhiên</span>`;
       }
@@ -602,8 +624,8 @@ function onA4Change(e) {
     applySlotSeconds(draft);
     const next = withSlotIndex(draft.slots)[i];
     if (next.from === "craft" && !draft.craft?.[next.at]) {
-      const step = (productOf()?.step_detail || [])[0];
-      if (step) draft.craft[next.at] = { step: step.step, name: step.label, at: next.at };
+      const step = stepsFor(productOf(), draft)[0];
+      if (step) draft.craft[next.at] = { step: step.step, name: step.label, at: next.at, origin: draft.craftOrigin || null };
     }
   } else if (act === "craft" && slot?.from === "craft" && e.target.value) {
     const p = productOf();
@@ -611,9 +633,9 @@ function onA4Change(e) {
     if (val === "seq") {
       enableCraftSeq(draft, p, slot.at, true);
     } else {
-      const step = (p?.step_detail || []).find((s) => s.step === val);
+      const step = stepsFor(p, draft).find((s) => s.step === val);
       enableCraftSeq(draft, p, slot.at, false);
-      draft.craft[slot.at] = { ...(draft.craft[slot.at] || {}), step: val, name: step?.label || val, at: slot.at, sequential: false };
+      draft.craft[slot.at] = { ...(draft.craft[slot.at] || {}), step: val, name: step?.label || val, at: slot.at, sequential: false, origin: draft.craftOrigin || null };
     }
   } else if (act === "sec" && slot && !lockedSec(slot)) {
     const sec = Number(e.target.value);
@@ -630,13 +652,22 @@ async function onA4Click(e) {
   const draft = st.a4;
   if (!btn || !draft || btn.tagName !== "BUTTON") return;
   const p = productOf();
+  if (btn.dataset.a4 === "origin") {
+    const origin = btn.dataset.origin;
+    if (!warehouseKeys(p).includes(origin)) return;
+    draft.craftOrigin = origin;
+    draft.craftOriginPicked = true;
+    draft.craft = seedCraft(draft.slots, p, null, origin);
+    paintA4();
+    withSlotIndex(draft.slots).forEach((s, n) => { if (s.from === "craft") liveA4(n); });
+    return;
+  }
   if (btn.dataset.a4 === "roll") {
     const slot = withSlotIndex(draft.slots)[Number(btn.dataset.i)];
     if (!slot) return;
     if (slot.from === "craft") {
-      const origin = draft.craftOrigin;
       const seq = !!draft.craft?.[slot.at]?.sequential;
-      const ordered = (seq && origin && originLists(p)[origin]) || orderedCraftSteps(p?.step_detail);
+      const ordered = stepsFor(p, draft);
       const cur = draft.craft?.[slot.at]?.step;
       const idx = ordered.findIndex((s) => s.step === cur);
       const step = ordered[(idx + 1) % ordered.length] || ordered[0];
@@ -723,13 +754,21 @@ async function fillProductMeta(sku) {
   if (!sku) return;
   const seq = ++_metaSeq;
   try {
-    const { clips } = await api.library({ sku, limit: 400 });
+    const page = await api.library({ sku, limit: 1200 });
     if (seq !== _metaSeq) return;
+    const clips = page.clips || [];
     const keep = (store.boot.library || []).filter((c) => c.product_set !== sku);
-    store.boot.library = [...(clips || []), ...keep];
+    store.boot.library = [...clips, ...keep];
     store.boot._libSku = sku;
     const p = productOf();
-    if (p && (clips || []).length) Object.assign(p, metaFromClips(clips || []));
+    if (p && clips.length) {
+      const meta = metaFromClips(clips);
+      const partial = (page.total || clips.length) > clips.length && Object.keys(p.origin_detail || {}).length;
+      if (partial) {
+        const { origin_detail, step_detail, step_labels, steps, ...rest } = meta;
+        Object.assign(p, rest);
+      } else Object.assign(p, meta);
+    }
     paintProductHint();
     paintA4();
   } catch {
@@ -780,6 +819,8 @@ export async function initScriptPanel() {
     const line = $("line-select").value;
     const picked = $("template-select").value;
     if (!picked) { toast("Chọn template trước khi dựng"); return; }
+    const prod = productOf();
+    if (warehouseKeys(prod).length > 1 && !st.a4?.craftOrigin) { toast("Chọn HuyK chế tác hoặc Thợ xưởng trước"); return; }
     actions.build({ script: $("script-input").value, sku: $("product-select").value,
       template_id: picked,
       line, plan: line === "A4" ? a4Payload() : null, planner: $("planner-select").value, content_id: st.content?.id || null, voice_track: useVoice ? st.voice.audio : null, lang: st.lang,
