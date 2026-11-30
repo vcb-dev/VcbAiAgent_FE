@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../features/auth/AuthContext";
-import { appUrl } from "../lib/appUrl.js";
+import logo from "../../logo-mark.png";
 
 function nextPath(value) {
   return value && value.startsWith("/") && !value.startsWith("//") ? value : "/studio";
@@ -45,7 +45,7 @@ export default function LoginPage() {
     <div className="auth-screen">
       <form className="auth-card" onSubmit={submit}>
         <div className="auth-brand">
-          <img src={appUrl("/web/logo-mark.png")} alt="" width="22" height="22" />
+          <img src={logo} alt="" width="28" height="28" />
           VCB Video Agent
         </div>
         <p className="auth-sub">Đăng nhập để vào studio</p>

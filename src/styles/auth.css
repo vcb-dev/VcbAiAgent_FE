@@ -21,6 +21,7 @@
   font-size: 15px;
   margin-bottom: 4px;
 }
+.auth-brand img { width: 28px; height: 28px; border-radius: 8px; object-fit: cover; background: #111; display: block; }
 
 .auth-sub {
   color: var(--muted);

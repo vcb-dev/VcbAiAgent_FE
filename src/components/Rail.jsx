@@ -2,7 +2,7 @@ import { useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import { LANGS, lang } from "../legacy/i18n.js";
 import { langMenu } from "../legacy/shell.js";
-import { appUrl } from "../lib/appUrl.js";
+import logo from "../../logo-mark.png";
 
 const ICONS = {
   studio: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9.5v5l4-2.5z"/>',
@@ -22,6 +22,7 @@ const ICONS = {
   moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   logout: '<path d="M9 6H5v12h4"/><path d="M9 12h10"/><path d="M15 8l4 4-4 4"/>',
+  menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
 };
 
 const ITEMS = [
@@ -58,10 +59,16 @@ function sectionOf(pathname) {
   return name === "g2" ? "review" : name;
 }
 
+const RAIL_KEY = "vcb-rail-open";
+
 export default function Rail({ user, onLogout }) {
   const { pathname } = useLocation();
   const section = sectionOf(pathname);
   const [theme, setTheme] = useState(() => document.documentElement.dataset.theme || "light");
+  const [open, setOpen] = useState(() => {
+    try { return localStorage.getItem(RAIL_KEY) === "1"; } catch { return false; }
+  });
+  const [tip, setTip] = useState(null);
   const tab = TABS.some(([key]) => key === section) ? section : "more";
   const code = (LANGS.find((item) => item[0] === lang()) || LANGS[0])[2];
 
@@ -72,33 +79,63 @@ export default function Rail({ user, onLogout }) {
     setTheme(next);
   };
 
+  const toggleOpen = () => {
+    setOpen((value) => {
+      const next = !value;
+      try { localStorage.setItem(RAIL_KEY, next ? "1" : "0"); } catch { /* rail still toggles */ }
+      return next;
+    });
+    setTip(null);
+  };
+
+  const showTip = (event) => {
+    if (open) return;
+    const el = event.currentTarget;
+    const name = el.querySelector(".ri-name")?.textContent?.trim() || el.dataset.tip;
+    if (!name) return;
+    const box = el.getBoundingClientRect();
+    setTip({ text: name, top: box.top + box.height / 2, left: box.right + 10 });
+  };
+
+  const row = (key, tip, extra) => (
+    <>
+      <span className="ri-ico">
+        {key === "lang" ? code : <Icon name={key} />}
+        {extra}
+      </span>
+      <span className="ri-name">{tip}</span>
+    </>
+  );
+
   return (
     <>
-      <nav className="rail" id="rail" data-react="1" aria-label="Điều hướng chính">
+      <nav className={`rail${open ? " open" : ""}`} id="rail" data-react="1" aria-label="Điều hướng chính" onMouseLeave={() => setTip(null)}>
+        <button className="ri rail-ham" type="button" aria-pressed={open} aria-label={open ? "Ẩn tên mục" : "Hiện tên mục"} data-tip={open ? "Ẩn tên mục" : "Hiện tên mục"} onClick={toggleOpen} onMouseEnter={showTip}>
+          <span className="ri-ico"><Icon name="menu" /></span>
+        </button>
         <NavLink className="mark" to="/studio" aria-label="VCB Video Agent">
-          <img src={appUrl("/web/logo-mark.png")} alt="" width="22" height="22" />
+          <img src={logo} alt="" width="36" height="36" />
         </NavLink>
-        {ITEMS.map(([key, tip, to]) => (
-          <NavLink key={key} className={({ isActive }) => `ri${isActive ? " on" : ""}`} to={to} data-key={key} data-tip={tip} aria-label={tip}>
-            <Icon name={key} />
-            {key === "review" ? <span className="nb" id="nb-review" /> : null}
-            {key === "content" ? <span className="nb" id="nb-content" /> : null}
+        {ITEMS.map(([key, label, to]) => (
+          <NavLink key={key} className={({ isActive }) => `ri${isActive ? " on" : ""}`} to={to} data-key={key} data-tip={label} aria-label={label} onMouseEnter={showTip}>
+            {row(key, label, key === "review" ? <span className="nb" id="nb-review" /> : key === "content" ? <span className="nb" id="nb-content" /> : null)}
           </NavLink>
         ))}
         <div className="grow" />
-        <NavLink className={({ isActive }) => `ri${isActive ? " on" : ""}`} to="/ai" data-key="ai" data-tip="AI · hệ thống" aria-label="AI · hệ thống">
-          <Icon name="ai" />
+        <NavLink className={({ isActive }) => `ri${isActive ? " on" : ""}`} to="/ai" data-key="ai" data-tip="AI · hệ thống" aria-label="AI · hệ thống" onMouseEnter={showTip}>
+          {row("ai", "AI · hệ thống")}
         </NavLink>
-        <button className="ri" id="theme-btn" type="button" data-tip="Sáng / tối" aria-label="Đổi giao diện sáng tối" onClick={toggleTheme}>
-          <Icon name={theme === "dark" ? "sun" : "moon"} />
+        <button className="ri" id="theme-btn" type="button" data-tip="Sáng / tối" aria-label="Đổi giao diện sáng tối" onClick={toggleTheme} onMouseEnter={showTip}>
+          {row(theme === "dark" ? "sun" : "moon", "Sáng / tối")}
         </button>
-        <button className="ri lang-btn" id="lang-btn" type="button" data-tip="Ngôn ngữ hệ thống" aria-label="Ngôn ngữ hệ thống" aria-haspopup="menu" data-noi18n onClick={(event) => { event.stopPropagation(); langMenu(event.currentTarget); }}>
-          {code}
+        <button className="ri lang-btn" id="lang-btn" type="button" data-tip="Ngôn ngữ hệ thống" aria-label="Ngôn ngữ hệ thống" aria-haspopup="menu" data-noi18n onClick={(event) => { event.stopPropagation(); langMenu(event.currentTarget); }} onMouseEnter={showTip}>
+          {row("lang", "Ngôn ngữ hệ thống")}
         </button>
-        <button className="ri" type="button" data-tip={user?.email || "Đăng xuất"} aria-label="Đăng xuất" onClick={onLogout}>
-          <Icon name="logout" />
+        <button className="ri" type="button" data-tip={user?.email || "Đăng xuất"} aria-label="Đăng xuất" onClick={onLogout} onMouseEnter={showTip}>
+          {row("logout", user?.email || "Đăng xuất")}
         </button>
       </nav>
+      {tip && !open ? <div className="rail-tip" style={{ top: tip.top, left: tip.left }}>{tip.text}</div> : null}
       <nav className="tabbar" id="tabbar" aria-label="Điều hướng chính">
         {TABS.map(([key, label, to]) => (
           <NavLink key={key} className={() => `tb${tab === key ? " on" : ""}`} to={to} data-tab={key}>
