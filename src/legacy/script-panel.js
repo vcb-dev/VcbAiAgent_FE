@@ -1,6 +1,7 @@
 // Studio · Kịch bản tab, voice-first: ① pick a script from Kho content (or type) → ② make / pick the voice and
 // listen → ③ choose the product footage set → build. The footage is cut to the voice's real length.
 import { api } from "./api-client.js";
+import { combo } from "./combo.js";
 import { actions, store, toast } from "./editor-store.js";
 import { esc, media } from "./format-helpers.js";
 
@@ -584,6 +585,7 @@ function paintA4() {
       const stepNote = s.from === "craft" && current?.sequential ? `<span class="muted">· ${Number(current.step_sec) || Number(s.step_sec) || 1}s/công đoạn</span>` : "";
       return `<div class="a4-slot"><div class="a4-slot-head"><span class="a4-kind">${esc(s.role)}</span>${secBox}<span class="slot-src">${src}${stepNote}</span></div></div>`;
     }).join("")}`;
+  root.querySelectorAll("select.a4-craft-pick").forEach((el) => combo(el, { compact: true }));
 }
 
 function onA4Change(e) {
@@ -757,6 +759,9 @@ async function makeVoice(btn) {
 }
 
 export async function initScriptPanel() {
+  combo($("product-select"));
+  combo($("content-select"));
+  combo($("template-select"));
   $("content-select").addEventListener("change", (e) => pickContent(e.target.value));
   $("lang-select").addEventListener("change", (e) => { st.lang = e.target.value; st.voice = null; applyLang(); });
   $("script-input").addEventListener("input", paintVoice);

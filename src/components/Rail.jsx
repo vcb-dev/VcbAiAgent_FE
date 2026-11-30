@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { NavLink, useLocation } from "react-router-dom";
 import { LANGS, lang } from "../legacy/i18n.js";
 import { langMenu } from "../legacy/shell.js";
@@ -97,6 +98,40 @@ export default function Rail({ user, onLogout }) {
     setTip({ text: name, top: box.top + box.height / 2, left: box.right + 10 });
   };
 
+  const [hamSlot, setHamSlot] = useState(null);
+  useEffect(() => {
+    let current = null;
+    let frame = 0;
+    const header = () => {
+      const studio = document.querySelector(".studio-main:not([hidden]) .topbar");
+      if (studio) return studio;
+      return [...document.querySelectorAll("#view .ph-bar")].find((el) => el.offsetParent) || null;
+    };
+    const place = () => {
+      const bar = header();
+      if (!bar) return;
+      let slot = bar.querySelector(":scope > .head-ham-slot");
+      if (!slot) {
+        slot = document.createElement("span");
+        slot.className = "head-ham-slot";
+        bar.prepend(slot);
+      }
+      if (slot !== current) {
+        current = slot;
+        setHamSlot(slot);
+      }
+    };
+    const schedule = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(place);
+    };
+    schedule();
+    const obs = new MutationObserver(schedule);
+    const root = document.getElementById("root");
+    if (root) obs.observe(root, { childList: true, subtree: true });
+    return () => { cancelAnimationFrame(frame); obs.disconnect(); };
+  }, []);
+
   const row = (key, tip, extra) => (
     <>
       <span className="ri-ico">
@@ -110,9 +145,6 @@ export default function Rail({ user, onLogout }) {
   return (
     <>
       <nav className={`rail${open ? " open" : ""}`} id="rail" data-react="1" aria-label="Điều hướng chính" onMouseLeave={() => setTip(null)}>
-        <button className="ri rail-ham" type="button" aria-pressed={open} aria-label={open ? "Ẩn tên mục" : "Hiện tên mục"} data-tip={open ? "Ẩn tên mục" : "Hiện tên mục"} onClick={toggleOpen} onMouseEnter={showTip}>
-          <span className="ri-ico"><Icon name="menu" /></span>
-        </button>
         <NavLink className="mark" to="/studio" aria-label="VCB Video Agent">
           <img src={logo} alt="" width="36" height="36" />
         </NavLink>
@@ -135,6 +167,12 @@ export default function Rail({ user, onLogout }) {
           {row("logout", user?.email || "Đăng xuất")}
         </button>
       </nav>
+      {hamSlot ? createPortal(
+        <button className="head-ham" type="button" aria-pressed={open} aria-label={open ? "Ẩn tên mục" : "Hiện tên mục"} onClick={toggleOpen}>
+          <Icon name="menu" />
+        </button>,
+        hamSlot,
+      ) : null}
       {tip && !open ? <div className="rail-tip" style={{ top: tip.top, left: tip.left }}>{tip.text}</div> : null}
       <nav className="tabbar" id="tabbar" aria-label="Điều hướng chính">
         {TABS.map(([key, label, to]) => (

@@ -11,8 +11,36 @@
 .primary { width: 100%; margin-top: 4px; background: var(--ink); color: var(--bg); border: 0; border-radius: 10px; padding: 11px; font-weight: 600; cursor: pointer; }
 .step-card { border: 1px solid var(--line); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
 .script-pick { display: flex; gap: 6px; }
-.script-pick #content-select { flex: 1; min-width: 0; }
+.script-pick > .combo { flex: 1; min-width: 0; }
 .script-pick #lang-select { width: auto; flex: 0 0 auto; }
+.combo { position: relative; min-width: 0; width: 100%; }
+.combo-native { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; margin: 0; padding: 0; border: 0; }
+.combo-btn { width: 100%; min-height: 36px; display: flex; align-items: center; gap: 8px; text-align: left;
+  background: var(--field); border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; cursor: pointer; color: var(--ink); }
+.combo-btn:hover, .combo.open .combo-btn { border-color: var(--accent); }
+.combo-val { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.combo-val.ph { color: var(--muted); }
+.combo-chev { width: 8px; height: 8px; flex: none; border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(45deg) translateY(-2px); }
+.combo.open .combo-chev { transform: rotate(225deg) translateY(-1px); }
+.combo.compact .combo-btn { min-height: 30px; border-radius: 8px; padding: 4px 8px; }
+.combo.compact .combo-val { font-size: 12px; }
+.combo-pop { position: fixed; z-index: 80; display: flex; flex-direction: column; overflow: hidden;
+  background: var(--pane); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); }
+.combo-pop[hidden] { display: none; }
+.combo-q { width: 100%; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 10px 12px; background: var(--pane); box-shadow: none; }
+.combo-q:focus { outline: none; }
+.combo-list { overflow: auto; padding: 6px; }
+.combo-grp { font: 600 10px var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); padding: 8px 8px 4px; }
+.combo-opt { width: 100%; display: flex; align-items: baseline; gap: 8px; border: 0; background: transparent; border-radius: 8px;
+  padding: 7px 8px; cursor: pointer; text-align: left; color: var(--ink); }
+.combo-opt:hover, .combo-opt.on { background: var(--chip-bg); }
+.combo-opt.sel { background: var(--accent-soft); }
+.combo-tick { color: var(--accent); font-weight: 700; flex: none; }
+.combo-sku { font: 600 11px var(--mono); color: var(--accent); flex: none; }
+.combo-name { flex: 1; min-width: 0; font-size: 13px; }
+.combo-meta { color: var(--muted); font-size: 11px; flex: none; }
+.combo-empty { padding: 16px 8px; text-align: center; color: var(--muted); font-size: 12px; }
+.a4-slot-head .slot-src .combo { flex: 1 1 auto; width: auto; min-width: 0; }
 .aiw-fold { margin-top: 2px; }
 .aiw-fold summary { color: var(--muted); font-size: 12px; }
 .ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
