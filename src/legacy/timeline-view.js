@@ -58,9 +58,10 @@ export function renderTimeline(container, s) {
   const width = TT * pxPerSec;
   const step = s.zoom >= 2 ? 1 : 5;
   const ticks = Array.from({ length: Math.ceil(TT / step) + 1 }, (_, i) => `<span style="left:${i * step * pxPerSec}px">${i * step}s</span>`).join("");
-  const parts = job.parts.map((p) => block(`part ${p.status}`, p.start, p.duration,
-    `<span class="pt-l"><b>${esc(p.role_label)}</b>${p.craft_step ? " · " + esc(STEP_VI[p.craft_step] || p.craft_step.replace(/_/g, " ")) : ""}</span>${voOf(job, p) && p.duration * pxPerSec > 125 ? `<span class="pt-vo" title="Thời lượng giọng đọc của đoạn">🎙${voOf(job, p).duration.toFixed(1)}s</span>` : ""}<i class="pt-caret" aria-hidden="true">▾</i>`,
-    `data-part="${p.part_id}" data-shot="0" data-src="1" title="Bấm để đổi cảnh source của đoạn này"`)).join("");
+  const labels = slotLabels(job.parts);
+  const parts = job.parts.map((p, i) => block(`part ${p.status}`, p.start, p.duration,
+    `<span class="pt-l"><b>${esc(labels[i])}</b></span>${voOf(job, p) && p.duration * pxPerSec > 125 ? `<span class="pt-vo" title="Thời lượng giọng đọc của đoạn">🎙${voOf(job, p).duration.toFixed(1)}s</span>` : ""}<i class="pt-caret" aria-hidden="true">▾</i>`,
+    `data-part="${p.part_id}" data-shot="0" data-src="1" title="${esc(labels[i])} · bấm để đổi cảnh"`)).join("");
   const shots = job.timeline.shots.map((sh) => shotBlock(job, sh, s.sel)).join("")
     + (outro ? block("shot outro", T, outro.duration, `<span class="tag">OUTRO · ${esc(outro.label)}</span>`, `title="Outro tự ghép · ${outro.duration.toFixed(1)}s"`,
       `background-image:url('${media(outro.thumb)}')`) : "");
@@ -162,8 +163,20 @@ export function updatePlayhead(seconds) {
   if (playheadEl) playheadEl.style.left = `${HEAD + seconds * pxPerSec}px`;
 }
 
-const STEP_VI = { thiet_ke: "thiết kế", chuan_bi_nguyen_lieu: "nguyên liệu", nung_nau: "nung · khò", do_khuon: "đổ khuôn", dap_can: "đập cán",
-  cua_cat: "cưa cắt", han: "hàn", dua_mai: "giũa mài", khoan: "khoan", gan_da_chu: "gắn đá chủ", dinh_da: "đính đá", danh_bong: "đánh bóng", hoan_thien: "hoàn thiện" };
+const SLOT_NAME = {
+  product_hero: "Sản phẩm", product_final: "Sản phẩm hoàn thiện",
+  huyk_talk: "HuyK", huyk_silent: "HuyK", craft: "Chế tác", outro: "Outro",
+  hook: "Hook", hook_visual: "Hook", content_illustration: "Minh hoạ", stock: "Stock",
+};
+
+/** Cùng tên ô với template đã chọn: Chế tác 1, Chế tác 2, HuyK… */
+function slotLabels(parts) {
+  let craft = 0;
+  return (parts || []).map((p) => {
+    if (p.role === "craft") return `Chế tác ${++craft}`;
+    return SLOT_NAME[p.role] || p.role_label || p.role;
+  });
+}
 const srcCache = {};
 const voOf = (job, p) => (job.timeline.vo || []).find((v) => v.part_id === p.part_id);
 

@@ -46,9 +46,6 @@ export function scriptForm(boot) {
       <details class="hint"><summary>Tuỳ chọn dựng</summary>
         <label class="field">Tách phân cảnh <select id="planner-select"><option value="rules" selected>Nhanh</option>
           <option value="claude" ${boot.claude_available ? "" : "disabled"}>AI${boot.claude_available ? "" : " (cần khoá)"}</option></select></label></details></div>
-    <div class="step-card" id="illus-card">${stepHead(3, "Hình minh hoạ")}
-      <label class="ill-chk"><input type="checkbox" id="ill-web"> <span><b>Cào hình trên mạng</b></span></label>
-      <label class="ill-chk"><input type="checkbox" id="ill-ai"> <span><b>AI tạo ảnh</b><small id="ill-ai-sub"></small></span></label></div>
     <button id="build-btn" class="primary">Dựng video</button>
     <div id="build-hint" class="hint" style="text-align:center"></div>
     <div id="job-summary" class="hint hidden"></div>`;
@@ -245,14 +242,6 @@ function pickContent(id) {
   if (c && FAM[c.family]) $("aiw-family").value = c.family;
   showSteps();
   paintVoice();
-  if ($("illus-card")) illusHint();
-}
-
-function illusHint() {
-  if (!$("ill-ai").disabled) $("ill-ai-sub").textContent = $("ill-web").checked
-    ? "Gemini vẽ ảnh cho câu không tìm được hình khớp · ≈1.000đ/ảnh" : "Không cào mạng: Gemini vẽ ảnh cho mọi câu minh hoạ · ≈1.000đ/ảnh";
-  const fam = st.content?.family;
-  $("illus-card").classList.toggle("dim", !["A1", "A2", "A3"].includes(fam || ""));
 }
 
 /** Topic typed by the editor → AI looks it up on the web → 5A script, saved in Kho content as a draft, picked here. */
@@ -825,19 +814,10 @@ export async function initScriptPanel() {
     actions.build({ script: $("script-input").value, sku: $("product-select").value,
       template_id: picked,
       line, plan: line === "A4" ? a4Payload() : null, planner: $("planner-select").value, content_id: st.content?.id || null, voice_track: useVoice ? st.voice.audio : null, lang: st.lang,
-      preview: true, web_search: $("ill-web").checked, ai_images: $("ill-ai").checked });                               // fast 360p draft while editing; HD from the Xuất menu
+      preview: true, web_search: false, ai_images: false });                               // fast 360p draft while editing; HD from the Xuất menu
   });
   $("aiw-btn").addEventListener("click", (e) => aiWrite(e.currentTarget));
   $("aiw-topic").addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) $("aiw-btn").click(); });
-  $("ill-web").addEventListener("change", illusHint);
-  $("ill-ai").addEventListener("change", illusHint);
-  fetch("/api/web-media/status").then((r) => r.json()).then((w) => {
-    $("ill-web").checked = !!w.settings?.auto;
-    $("ill-ai").checked = (w.settings?.ai_images || "fill") !== "off" && !!w.gemini;
-    $("ill-ai").disabled = !w.gemini;
-    if (!w.gemini) $("ill-ai-sub").textContent = "Cần khoá Gemini ở AI › Cài đặt";
-    illusHint();
-  }).catch(() => {});
   api.content().then((lib) => {
     st.items = lib.items || [];
     contentOptions();
