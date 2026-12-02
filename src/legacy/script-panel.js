@@ -373,8 +373,12 @@ function formulaCraft(steps, randomize, slots) {
 function originLists(p) {
   const out = {};
   const detail = p?.origin_detail || {};
+  const rank = (row) => {
+    const n = Number(row?.idx);
+    return Number.isFinite(n) ? n : 999;
+  };
   for (const key of ["huyk_sp", "tho", "legacy"]) {
-    const rows = orderedCraftSteps(detail[key] || []);
+    const rows = orderedCraftSteps(detail[key] || []).slice().sort((a, b) => rank(a) - rank(b));
     if (rows.length) out[key] = rows;
   }
   return out;
@@ -385,16 +389,14 @@ function warehouseKeys(p) {
   return ["huyk_sp", "tho"].filter((k) => (lists[k] || []).length);
 }
 
-/** Một kho thì dùng luôn. Có cả HuyK chế tác và thợ xưởng thì chờ người dùng chọn. */
+/** Phải bấm HuyK chế tác hoặc Thợ xưởng trước. Chưa bấm thì chưa có danh sách công đoạn. */
 function syncOrigin(draft, p) {
   if (!draft) return;
   const keys = warehouseKeys(p);
-  if (keys.length > 1) {
+  if (keys.length) {
     if (!draft.craftOriginPicked || !keys.includes(draft.craftOrigin)) draft.craftOrigin = null;
     return;
   }
-  draft.craftOriginPicked = false;
-  if (keys.length === 1) { draft.craftOrigin = keys[0]; return; }
   draft.craftOrigin = (originLists(p).legacy || []).length ? "legacy" : null;
 }
 
@@ -402,7 +404,7 @@ function stepsFor(p, draft) {
   const origin = draft?.craftOrigin;
   const rows = origin && originLists(p)[origin];
   if (rows?.length) return rows;
-  if (warehouseKeys(p).length > 1) return [];
+  if (warehouseKeys(p).length) return [];
   return orderedCraftSteps(p?.step_detail);
 }
 
@@ -483,7 +485,7 @@ function productOf() {
 }
 
 function seedCraft(slots, p, prev, origin) {
-  const ordered = (origin && originLists(p)[origin]) || (warehouseKeys(p).length > 1 ? [] : orderedCraftSteps(p?.step_detail));
+  const ordered = (origin && originLists(p)[origin]) || (warehouseKeys(p).length ? [] : orderedCraftSteps(p?.step_detail));
   const craft = [];
   let at = 0;
   for (const s of withSlotIndex(slots)) {
@@ -578,12 +580,12 @@ function paintA4() {
   }
   const slots = withSlotIndex(draft.slots);
   const warehouses = warehouseKeys(p);
-  const needOrigin = warehouses.length > 1 && !draft.craftOrigin;
+  const needOrigin = warehouses.length > 0 && !draft.craftOrigin;
   const steps = stepsFor(p, draft);
   const name = ((p?.name || p?.sku || "Sản phẩm")).replace(/-/g, " ");
-  const originBar = warehouses.length > 1
-    ? `<div class="a4-src"><span>Nguồn chế tác</span><div class="seg">${warehouses.map((k) => `<button type="button" data-a4="origin" data-origin="${k}" aria-pressed="${draft.craftOrigin === k}">${ORIGIN_LABEL[k] || k}</button>`).join("")}</div></div>${needOrigin ? `<div class="hint">Chọn HuyK chế tác hoặc Thợ xưởng trước. Công đoạn của hai nguồn khác nhau.</div>` : ""}`
-    : (warehouses.length === 1 ? `<div class="hint">Nguồn: ${ORIGIN_LABEL[warehouses[0]]} · ${steps.length} công đoạn</div>` : "");
+  const originBar = warehouses.length
+    ? `<div class="a4-src"><span>Nguồn chế tác</span><div class="seg">${warehouses.map((k) => `<button type="button" data-a4="origin" data-origin="${k}" aria-pressed="${draft.craftOrigin === k}">${ORIGIN_LABEL[k] || k}</button>`).join("")}</div></div>${needOrigin ? `<div class="hint">Chọn HuyK chế tác hoặc Thợ xưởng trước. Dropdown chỉ có công đoạn của nguồn đó, đúng thứ tự đã lưu trong Kho footage.</div>` : ""}`
+    : "";
   root.innerHTML = `<div class="hint">Theo template <b>${esc(tpl.label)}</b> · ${slots.length} khối${p ? "" : " · chọn mã sản phẩm để gán công đoạn"}</div>${originBar}${slots.map((s, i) => {
       if (s.from === "outro" && st.lang !== "vi") return "";
       const current = s.from === "craft" ? draft.craft?.[s.at] : s.from === "huyk" ? draft.huyk?.[s.at] : null;
@@ -763,8 +765,7 @@ async function fillProductMeta(sku) {
     const p = productOf();
     if (p && clips.length) {
       const meta = metaFromClips(clips);
-      const partial = (page.total || clips.length) > clips.length && Object.keys(p.origin_detail || {}).length;
-      if (partial) {
+      if (Object.keys(p.origin_detail || {}).length) {
         const { origin_detail, step_detail, step_labels, steps, ...rest } = meta;
         Object.assign(p, rest);
       } else Object.assign(p, meta);
@@ -820,7 +821,7 @@ export async function initScriptPanel() {
     const picked = $("template-select").value;
     if (!picked) { toast("Chọn template trước khi dựng"); return; }
     const prod = productOf();
-    if (warehouseKeys(prod).length > 1 && !st.a4?.craftOrigin) { toast("Chọn HuyK chế tác hoặc Thợ xưởng trước"); return; }
+    if (warehouseKeys(prod).length && !st.a4?.craftOrigin) { toast("Chọn HuyK chế tác hoặc Thợ xưởng trước"); return; }
     actions.build({ script: $("script-input").value, sku: $("product-select").value,
       template_id: picked,
       line, plan: line === "A4" ? a4Payload() : null, planner: $("planner-select").value, content_id: st.content?.id || null, voice_track: useVoice ? st.voice.audio : null, lang: st.lang,
