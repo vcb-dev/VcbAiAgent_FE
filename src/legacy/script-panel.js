@@ -42,10 +42,7 @@ export function scriptForm(boot) {
       <label class="field">Template
         <select id="template-select" aria-label="Template dựng"><option value="">— Chọn template —</option>
           ${boot.templates.map((t) => `<option value="${esc(t.id)}">${esc(t.label)}</option>`).join("")}</select></label>
-      <div id="a4-route"></div>
-      <details class="hint"><summary>Tuỳ chọn dựng</summary>
-        <label class="field">Tách phân cảnh <select id="planner-select"><option value="rules" selected>Nhanh</option>
-          <option value="claude" ${boot.claude_available ? "" : "disabled"}>AI${boot.claude_available ? "" : " (cần khoá)"}</option></select></label></details></div>
+      <div id="a4-route"></div></div>
     <button id="build-btn" class="primary">Dựng video</button>
     <div id="build-hint" class="hint" style="text-align:center"></div>
     <div id="job-summary" class="hint hidden"></div>`;
@@ -875,7 +872,7 @@ export async function initScriptPanel() {
     if (warehouseKeys(prod).length && !st.a4?.craftOrigin) { toast("Chọn HuyK chế tác hoặc Thợ xưởng trước"); return; }
     actions.build({ script: $("script-input").value, sku: $("product-select").value,
       template_id: picked,
-      line, plan: line === "A4" ? a4Payload() : null, planner: $("planner-select").value, content_id: st.content?.id || null, voice_track: useVoice ? st.voice.audio : null, lang: st.lang,
+      line, plan: line === "A4" ? a4Payload() : null, planner: "rules", content_id: st.content?.id || null, voice_track: useVoice ? st.voice.audio : null, lang: st.lang,
       preview: true, web_search: false, ai_images: false });                               // fast 360p draft while editing; HD from the Xuất menu
   });
   $("aiw-btn").addEventListener("click", (e) => aiWrite(e.currentTarget));
