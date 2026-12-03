@@ -612,7 +612,10 @@ function paintA4() {
   }
   const slots = withSlotIndex(draft.slots);
   const warehouses = warehouseKeys(p);
-  const needOrigin = warehouses.length > 0 && !draft.craftOrigin;
+  // Chỉ coi là đã có nguồn khi user thực sự bấm chọn (craftOriginPicked=true) và origin còn hợp lệ
+  // trong danh sách kho hiện tại. Tránh trường hợp craftOrigin còn giá trị cache từ SKU/template trước.
+  const hasOrigin = draft.craftOriginPicked && draft.craftOrigin && warehouses.includes(draft.craftOrigin);
+  const needOrigin = warehouses.length > 0 && !hasOrigin;
   const steps = stepsFor(p, draft);
   const name = ((p?.name || p?.sku || "Sản phẩm")).replace(/-/g, " ");
   const originBar = warehouses.length
