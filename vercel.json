@@ -1,5 +1,10 @@
 {
   "rewrites": [
+    { "source": "/api/:path*",   "destination": "https://vcb-be-production.up.railway.app/api/:path*" },
+    { "source": "/media/:path*", "destination": "https://vcb-be-production.up.railway.app/media/:path*" },
+    { "source": "/web/:path*",   "destination": "https://vcb-be-production.up.railway.app/web/:path*" },
+    { "source": "/wv/:path*",    "destination": "https://vcb-be-production.up.railway.app/wv/:path*" },
+    { "source": "/__login",      "destination": "https://vcb-be-production.up.railway.app/__login" },
     { "source": "/((?!api/|media/|web/|wv/|__login).*)", "destination": "/index.html" }
   ]
 }
