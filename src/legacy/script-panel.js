@@ -478,13 +478,19 @@ function seedCraft(slots, p, prev, origin) {
   const ordered = (origin && originLists(p)[origin]) || (warehouseKeys(p).length ? [] : orderedCraftSteps(p?.step_detail));
   const craft = [];
   let at = 0;
+  let seqCursor = 0;
   for (const s of withSlotIndex(slots)) {
     if (s.from !== "craft") continue;
     const old = prev?.[at] || {};
-    const row = { at, sequential: old.sequential !== false, step_sec: Number(s.step_sec || old.step_sec) || 1, origin: origin || null };
-    const step = ordered.find((x) => x.step === old.step) || (row.sequential ? ordered[0] : null);
+    const sequential = old.sequential !== false;
+    const row = { at, sequential, step_sec: Number(s.step_sec || old.step_sec) || 1, origin: origin || null };
+    let step = ordered.find((x) => x.step === old.step) || null;
+    if (sequential && ordered.length) {
+      step = ordered[Math.min(seqCursor, ordered.length - 1)];
+      seqCursor++;
+    }
     if (step) Object.assign(row, { step: step.step, name: step.label });
-    else if (!row.sequential && old.step && ordered.some((x) => x.step === old.step)) Object.assign(row, { step: old.step, name: old.name });
+    else if (!sequential && old.step && ordered.some((x) => x.step === old.step)) Object.assign(row, { step: old.step, name: old.name });
     craft[at] = row;
     at++;
   }
