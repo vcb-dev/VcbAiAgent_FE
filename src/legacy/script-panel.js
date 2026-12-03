@@ -53,7 +53,7 @@ export function scriptForm(boot) {
 
 function contentOptions() {
   const list = st.items.filter((c) => c.status !== "archived");
-  const groups = Object.keys(FAM).map((f) => {
+  const groups = `<option value="">— Chọn kịch bản —</option>` + Object.keys(FAM).map((f) => {
     const rows = list.filter((c) => c.family === f);
     return rows.length ? `<optgroup label="${FAM[f]} (${rows.length})">${rows.map((c) =>
       `<option value="${esc(c.id)}">${esc(c.title)}${Object.keys(c.voices || {}).length ? " 🎙" : ""}${c.status === "draft" ? " · nháp" : ""}</option>`).join("")}</optgroup>` : "";
@@ -235,6 +235,7 @@ function pickContent(id) {
     $("content-fam").innerHTML = `<span class="fam ${esc(c.family)}">${esc(c.family)}</span>`;
     paintContentDur();
   } else {
+    $("script-input").value = "";
     $("content-meta").textContent = "";
     $("content-fam").innerHTML = "";
     paintContentDur();
@@ -821,10 +822,9 @@ export async function initScriptPanel() {
   api.content().then((lib) => {
     st.items = lib.items || [];
     contentOptions();
-    const q = new URLSearchParams(location.search);
-    const want = q.get("content") && st.items.find((c) => c.id === q.get("content"));
-    const first = want || st.items.find((c) => c.status === "approved") || st.items[0];
-    if (first && !$("content-select").value) pickContent(first.id);
+    const want = new URLSearchParams(location.search).get("content");
+    const picked = want && st.items.find((c) => c.id === want);
+    if (picked) pickContent(picked.id);
   }).catch(() => { st.items = []; contentOptions(); });
   api.voiceStatus().then((vs) => { st.omni = vs.omni; st.minimax = vs.minimax; paintVoice(); }).catch(() => {});
   const poll = setInterval(async () => {

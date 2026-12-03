@@ -40,7 +40,7 @@ const ORIGINS = [
 ];
 const originLabel = (k) => ORIGINS.find((o) => o.key === k)?.label || k;
 const isCraftOrigin = () => ORIGINS.find((o) => o.key === st.origin)?.kind === "craft";
-const canSort = () => st.lib === "product" && !!st.sku && isCraftOrigin();
+const canSort = () => st.lib === "product" && !!st.sku && (isCraftOrigin() || st.origin === "huyk");
 const isFinished = (c) => c.craft_step === "hoan_thien" || (c.roles?.product_final || 0) >= 0.5;
 let covRef = { rows: [], columns: [] };
 let summaryRef = { huyk: 0, outro: 0, illus: 0, skus: {} };
@@ -59,6 +59,11 @@ const shownProduct = (c) => libOf(c) !== "product" || (c.product_set && readySku
   || (c.product_set && !(covRef.rows || []).length);
 const isCraft = (c) => !!(c.craft_step && c.craft_step !== "hoan_thien" && c.craft_step !== "__unsorted");
 const originOf = (c) => c.craft_origin || "legacy";
+const clipOnBoard = (clip) => {
+  if (!clip) return false;
+  if (st.origin === "huyk") return libOf(clip) === "huyk";
+  return clip.product_set === st.sku && originOf(clip) === st.origin;
+};
 const catOf = (c) => c.category || (c.library === "broll" ? "product" : "khac");
 const gkey = (c) => (c.library === "illus" ? `topic:${c.topic || ""}` : c.huyk_kind === "talk" ? `talk:${c.huyk_stock || "Chung"}` : c.huyk_kind || "craft");
 const MK = { vn: "VN", jp: "JP", eu: "EU", us: "US", th: "TH", id: "ID", tw: "TW", kr: "KR", cn: "CN" };
@@ -169,11 +174,10 @@ function groups(lib, cov) {
     if (!st.origin) return originRows(lib);
     if (isCraftOrigin()) return stepRows(lib);
     if (st.origin === "huyk") {
-      const clips = lib.filter((c) => libOf(c) === "huyk");
-      const by = new Map();
-      clips.forEach((c) => { const k = gkey(c); if (!by.has(k)) by.set(k, []); by.get(k).push(c); });
-      const name = (k) => (k.startsWith("talk:") ? `HuyK Talk · ${k.slice(5)}` : { gesture: "HuyK ra hiệu · nhìn", machine: "Máy móc · xưởng", craft: "HuyK làm nghề" }[k] || k);
-      return [...by.entries()].map(([k, list]) => ({ key: k, label: name(k), n: list.length, thumb: list[0]?.thumb }));
+      const rows = stepBoards(lib.filter((c) => libOf(c) === "huyk"));
+      return rows.map((r) => ({
+        key: r.label, label: r.label, n: (r.clips || []).length, thumb: r.clips?.[0]?.thumb, sub: "",
+      }));
     }
     if (st.origin === "outro") {
       const clips = lib.filter((c) => libOf(c) === "outro");
@@ -302,7 +306,7 @@ function sideList(lib, gs) {
       <div class="lrow on" style="pointer-events:none"><span class="ic"></span>
         <span class="bd"><span class="t1"><b class="mono">${esc(st.sku)}</b></span>
           <span class="muted small">${esc(originLabel(st.origin))} · ${esc(meta?.name || "")}</span></span></div>`;
-    if (isCraftOrigin()) {
+    if (canSort()) {
       const rows = gs.map((g) => `<button type="button" class="lrow${st.step === g.key ? " on" : ""}${g.n ? "" : " empty"}" data-step="${esc(g.key)}" data-drop-step="${esc(g.key)}">
         ${listIc(g.thumb)}
         <span class="bd"><span class="t1"><b>${esc(g.label)}</b><span class="muted small">${g.n} clip</span></span>
@@ -392,7 +396,7 @@ function originCard(g) {
         <span class="n">${g.n} clip</span></span></button>`;
 }
 function boardClips(lib) {
-  let list = skuClips(lib);
+  let list = st.origin === "huyk" ? lib.filter((c) => libOf(c) === "huyk") : skuClips(lib);
   if (st.hideStill) list = list.filter((c) => !isStill(c));
   const q = st.q.trim().toLowerCase();
   if (q) list = list.filter((c) => `${c.name} ${c.step_label || ""} ${c.product_set || ""} ${STEP_VI[c.craft_step] || ""}`.toLowerCase().includes(q));
@@ -548,8 +552,9 @@ function craftBoard(lib) {
   return `<div class="fboard">${tools}<div class="fsteps">${body}</div></div>`;
 }
 function grid(lib) {
-  if (st.lib === "product" && st.sku && isCraftOrigin()) {
-    if (st._loading && !skuClips(lib).length) return `<div class="empty is-busy">Đang tải clip…</div>`;
+  if (st.lib === "product" && st.sku && (isCraftOrigin() || st.origin === "huyk")) {
+    const ready = st.origin === "huyk" ? lib.filter((c) => libOf(c) === "huyk") : skuClips(lib);
+    if (st._loading && !ready.length) return `<div class="empty is-busy">Đang tải clip…</div>`;
     return craftBoard(lib);
   }
   if (st.lib === "product" && !st.sku) {
@@ -650,9 +655,10 @@ export async function render(view, ctx) {
       else if (st.sku) await pull(key, { sku: st.sku, limit: 800 });
     } catch { /* lưới vẫn vẽ từ coverage */ }
     lib = mergeLib();
-    if (st.sku && isCraftOrigin()) {
-      const key = `${st.sku}|${st.origin}`;
-      const fromApi = ((await api.emptyFolders(st.sku, st.origin).catch(() => ({ folders: [] }))).folders || [])
+    if (st.sku && (isCraftOrigin() || st.origin === "huyk")) {
+      const scope = folderScope();
+      const key = boardKey();
+      const fromApi = ((await api.emptyFolders(scope.sku, scope.origin).catch(() => ({ folders: [] }))).folders || [])
         .map((f) => ({ idx: Number(f.idx) || 0, label: String(f.label || "").trim(), step: f.step || "" }))
         .filter((f) => f.label && f.label !== "Chưa xếp");
       let fromLs = [];
@@ -674,12 +680,12 @@ export async function render(view, ctx) {
     st._loading = false;
   };
   const go = (fn) => {
-    if (st.sku && isCraftOrigin()) folderMemo.set(`${st.sku}|${st.origin}`, extraFolders.slice());
-    const prev = `${st.lib}|${st.sku}|${st.origin}`;
+    if (st.sku && (isCraftOrigin() || st.origin === "huyk")) folderMemo.set(boardKey(), extraFolders.slice());
+    const prev = boardKey();
     fn?.();
-    const next = `${st.sku}|${st.origin}`;
-    extraFolders = folderMemo.get(next) || (`${st.lib}|${st.sku}|${st.origin}` === prev ? extraFolders : []);
-    st.dirty = dirtyAt.has(`${st.sku}|${st.origin}`);
+    const next = boardKey();
+    extraFolders = folderMemo.get(next) || (next === prev ? extraFolders : []);
+    st.dirty = dirtyAt.has(next);
     st.saving = false;
     const key = viewKey();
     st._loading = !!(key && !pools.has(key));
@@ -687,7 +693,8 @@ export async function render(view, ctx) {
     paint();
     fillView().then(() => { if (gen === navGen) paint(); });
   };
-  const boardKey = () => `${st.sku}|${st.origin}`;
+  const boardKey = () => (st.origin === "huyk" ? "huyk|steps" : `${st.sku}|${st.origin}`);
+  const folderScope = () => (st.origin === "huyk" ? { sku: "huyk", origin: "steps" } : { sku: st.sku, origin: st.origin });
   const syncSaveBtn = () => {
     const btn = el.querySelector("[data-step-save]");
     if (!btn) return;
@@ -710,10 +717,15 @@ export async function render(view, ctx) {
       folderMemo.set(boardKey(), extraFolders.slice());
       try { localStorage.setItem(`vcb-craft:${boardKey()}`, JSON.stringify(extraFolders)); } catch { /* quota */ }
     }
-    const saved = await api.saveEmptyFolders(st.sku, st.origin, extraFolders);
+    const scope = folderScope();
+    const saved = await api.saveEmptyFolders(scope.sku, scope.origin, extraFolders);
     extraFolders = (saved.folders || extraFolders).map((f) => ({
       idx: Number(f.idx) || 0, label: String(f.label || "").trim(), step: f.step || "",
     })).filter((f) => f.label);
+    if (st.sku && st.origin) {
+      folderMemo.set(boardKey(), extraFolders.slice());
+      try { localStorage.setItem(`vcb-craft:${boardKey()}`, JSON.stringify(extraFolders)); } catch { /* quota */ }
+    }
   };
   const stepLabelsFromDom = () => [...el.querySelectorAll(".fsteps > section.fstep")].map((s) => s.dataset.dropLabel);
   const renumberSteps = () => {
@@ -764,13 +776,16 @@ export async function render(view, ctx) {
     }
     const jobs = [];
     for (const r of ordered) {
-      if (r.label === "Chưa xếp") continue;
+      const unsorted = r.label === "Chưa xếp";
+      const craft = unsorted ? "__unsorted" : (NEW_SET.has(r.drop) ? r.drop : (NEW_SET.has(r.tag) ? r.tag : "__folder"));
+      const idx = unsorted ? 999 : r.rawIdx;
       const ids = (r.clips || []).map((c) => {
-        c.step_index = r.rawIdx;
+        c.step_index = idx;
         c.step_label = r.label;
+        if (craft) c.craft_step = craft;
         return c.id;
       });
-      if (ids.length) jobs.push(api.setClipsFolder(ids, { step_index: r.rawIdx, step_label: r.label }));
+      if (ids.length) jobs.push(api.setClipsFolder(ids, { step_index: idx, step_label: r.label, craft_step: craft }));
     }
     st.saving = true;
     syncSaveBtn();
@@ -825,17 +840,16 @@ export async function render(view, ctx) {
     if (label && label !== "Chưa xếp" && !extraFolders.some((f) => f.label === label)
       && (step === "__folder" || !NEW_SET.has(step))) {
       extraFolders = [...extraFolders, { idx, label }];
-      if (st.sku && st.origin) folderMemo.set(`${st.sku}|${st.origin}`, extraFolders.slice());
+      if (st.sku && st.origin) folderMemo.set(boardKey(), extraFolders.slice());
     }
     const clips = [];
     for (const id of ids) {
       const clip = lib.find((c) => c.id === id);
-      if (!clip || clip.product_set !== st.sku || originOf(clip) !== st.origin) continue;
+      if (!clipOnBoard(clip)) continue;
       if (Number(clip.step_index || 999) === idx && String(clip.step_label || "") === String(label)) continue;
       clips.push(clip);
     }
     if (!clips.length) return 0;
-    const prev = clips.map((c) => ({ c, craft_step: c.craft_step, step_label: c.step_label, step_index: c.step_index }));
     for (const c of clips) {
       if (craft) c.craft_step = craft;
       c.step_label = label;
@@ -843,19 +857,8 @@ export async function render(view, ctx) {
     }
     st.boardErr = "";
     if (!relocateClips(ids, label)) paintList();
-    try {
-      await api.setClipsFolder(clips.map((c) => c.id), { step_index: idx, step_label: label, craft_step: craft });
-      markDirty();
-      return clips.length;
-    } catch (err) {
-      for (const p of prev) {
-        p.c.craft_step = p.craft_step;
-        p.c.step_label = p.step_label;
-        p.c.step_index = p.step_index;
-      }
-      st.boardErr = err.message;
-      throw err;
-    }
+    markDirty();
+    return clips.length;
   };
   const nameTaken = (name, skipIdx, skipLabel) => stepBoards(boardClips(lib)).some((r) =>
     r.label.trim().toLowerCase() === name.toLowerCase()
@@ -883,17 +886,16 @@ export async function render(view, ctx) {
     const idx = Number(cm.idx);
     if (name === old) { st.composer = null; paint(); return; }
     if (nameTaken(name, idx, old)) { st.composer = { ...cm, name, err: "Đã có công đoạn này" }; paint(); return; }
+    const renamed = folderClips(idx, old);
     extraFolders = extraFolders.map((f) => (Number(f.idx) === idx && f.label === old ? { ...f, label: name } : f));
-    try {
-      for (const c of folderClips(idx, old)) {
-        c.step_label = name;
-        c.step_index = idx;
-        await api.setClipFolder(c.id, { step_index: idx, step_label: name });
-      }
-      await persistFolders();
-      st.composer = null;
-      markDirty();
-    } catch (err) { st.composer = { ...cm, name, err: err.message }; }
+    if (!extraFolders.some((f) => f.label === name)) extraFolders = [...extraFolders, { idx, label: name, step: "" }];
+    for (const c of renamed) {
+      c.step_label = name;
+      c.step_index = idx;
+    }
+    if (st.sku && st.origin) folderMemo.set(boardKey(), extraFolders.slice());
+    st.composer = null;
+    markDirty();
     paint();
   };
   const scrollHost = () => el.closest("#view") || el.closest(".main");
@@ -933,7 +935,7 @@ export async function render(view, ctx) {
     }
     if (st.lib === "product" && st.sku && readyRows().length && !readySkus().has(st.sku)) { st.sku = ""; st.origin = ""; st.step = ""; }
     const gs = groups(lib, cov);
-    const board = st.lib === "product" && st.sku && isCraftOrigin();
+    const board = canSort();
     const sideTop = el.querySelector(".side-l")?.scrollTop || 0;
     const mainTop = el.querySelector("#fmain")?.scrollTop || 0;
     const hostTop = scrollHost()?.scrollTop || 0;
@@ -1094,7 +1096,7 @@ export async function render(view, ctx) {
     const { step, idx, label } = dest;
     const bad = ids.some((id) => {
       const clip = lib.find((c) => c.id === id);
-      return !clip || clip.product_set !== st.sku || originOf(clip) !== st.origin;
+      return !clipOnBoard(clip);
     });
     if (bad) {
       st.boardErr = "Chỉ kéo clip của đúng mã và nguồn đang mở";
@@ -1405,20 +1407,15 @@ export async function render(view, ctx) {
       const label = t.dataset.stepDelOk;
       const idx = Number(t.dataset.stepIdx);
       if (label === "Chưa xếp") return;
-      try {
-        for (const c of folderClips(idx, label)) {
-          c.craft_step = "__unsorted";
-          c.step_label = "Chưa xếp";
-          c.step_index = 999;
-          await api.setClipFolder(c.id, { step_index: 999, step_label: "Chưa xếp", craft_step: "__unsorted" });
-        }
-        extraFolders = extraFolders.filter((f) => !(Number(f.idx) === idx && f.label === label));
-        await persistFolders();
-        st.composer = null;
-        markDirty();
-      } catch (err) {
-        st.composer = { ...(st.composer || { kind: "del", idx, label }), err: err.message };
+      for (const c of folderClips(idx, label)) {
+        c.craft_step = "__unsorted";
+        c.step_label = "Chưa xếp";
+        c.step_index = 999;
       }
+      extraFolders = extraFolders.filter((f) => !(Number(f.idx) === idx && f.label === label));
+      if (st.sku && st.origin) folderMemo.set(boardKey(), extraFolders.slice());
+      st.composer = null;
+      markDirty();
       paint();
       return;
     }
