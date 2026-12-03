@@ -530,15 +530,48 @@ function a4Role(slot) {
   return "outro";
 }
 
+/** Tìm chế tác liền kề cho một slot HuyK: ưu tiên liền kề trước, bỏ qua các slot không phải craft. */
+function nearestCraftFor(slots, idx) {
+  for (let d = 1; d < slots.length; d++) {
+    const before = slots[idx - d];
+    if (before && before.from === "craft") return before;
+    const after = slots[idx + d];
+    if (after && after.from === "craft") return after;
+  }
+  return null;
+}
+
+/** HuyK mượn công đoạn + nguồn của chế tác liền kề (ưu tiên trước). */
+function huykBorrowedStep(slots, idx, draft) {
+  const near = nearestCraftFor(slots, idx);
+  if (!near) return { step: null, origin: null, nearIdx: -1, near: null };
+  const info = draft?.craft?.[near.at];
+  return {
+    step: info?.step || null,
+    origin: info?.origin || draft?.craftOrigin || null,
+    nearIdx: slots.indexOf(near),
+    near,
+  };
+}
+
 async function liveA4(index) {
   const job = store.job;
   const draft = st.a4;
   if (!job?.a4_line || !draft || job.sku !== draft.sku || job.parts.length !== withSlotIndex(draft.slots).length) return;
-  const slot = withSlotIndex(draft.slots)[index];
+  const slots = withSlotIndex(draft.slots);
+  const slot = slots[index];
   const part = job.parts[index];
   if (!slot || !part || store.busy) return;
-  const craft = slot.from === "craft" ? draft.craft?.[slot.at]?.step : null;
-  const origin = slot.from === "craft" ? (draft.craft?.[slot.at]?.origin || draft.craftOrigin) : null;
+  let craft = null;
+  let origin = null;
+  if (slot.from === "craft") {
+    craft = draft.craft?.[slot.at]?.step || null;
+    origin = draft.craft?.[slot.at]?.origin || draft.craftOrigin || null;
+  } else if (slot.from === "huyk") {
+    const borrowed = huykBorrowedStep(slots, index, draft);
+    craft = borrowed.step;
+    origin = borrowed.origin;
+  }
   return actions.source(part.part_id, a4Role(slot), craft, null, origin);
 }
 
@@ -594,7 +627,13 @@ function paintA4() {
             ${steps.map((st) => `<option value="${esc(st.step)}" ${!seqOn && current?.step === st.step ? "selected" : ""}>${esc(st.label)}</option>`).join("")}
           </select>${seqOn || !steps.length ? "" : `<button class="small-btn" type="button" data-a4="roll" data-i="${i}" title="Đổi công đoạn">↻</button>`}`;
       } else if (s.from === "huyk") {
-        src = `<span class="muted">Ngẫu nhiên</span>`;
+        const borrowed = huykBorrowedStep(slots, i, draft);
+        if (borrowed.near && borrowed.step) {
+          const stepLabel = steps.find((x) => x.step === borrowed.step)?.label || borrowed.step;
+          src = `<span class="muted">Theo ${esc(borrowed.near.role)} · ${esc(stepLabel)}</span>`;
+        } else {
+          src = `<span class="muted">Ngẫu nhiên</span>`;
+        }
       }
       const stepNote = s.from === "craft" && current?.sequential ? `<span class="muted">· ${Number(current.step_sec) || Number(s.step_sec) || 1}s/công đoạn</span>` : "";
       return `<div class="a4-slot"><div class="a4-slot-head"><span class="a4-kind">${esc(s.role)}</span>${secBox}<span class="slot-src">${src}${stepNote}</span></div></div>`;
@@ -637,6 +676,9 @@ function onA4Change(e) {
   } else return;
   paintA4();
   liveA4(i);
+  if (slot?.from === "craft") {
+    withSlotIndex(draft.slots).forEach((s, n) => { if (s.from === "huyk") liveA4(n); });
+  }
 }
 
 async function onA4Click(e) {
@@ -651,7 +693,7 @@ async function onA4Click(e) {
     draft.craftOriginPicked = true;
     draft.craft = seedCraft(draft.slots, p, null, origin);
     paintA4();
-    withSlotIndex(draft.slots).forEach((s, n) => { if (s.from === "craft") liveA4(n); });
+    withSlotIndex(draft.slots).forEach((s, n) => { if (s.from === "craft" || s.from === "huyk") liveA4(n); });
     return;
   }
   if (btn.dataset.a4 === "roll") {
@@ -670,8 +712,11 @@ async function onA4Click(e) {
     } else return;
     paintA4();
     if (slot.from === "craft" && draft.craft?.[slot.at]?.sequential) {
-      withSlotIndex(draft.slots).forEach((s, n) => { if (s.from === "craft") liveA4(n); });
-    } else liveA4(Number(btn.dataset.i));
+      withSlotIndex(draft.slots).forEach((s, n) => { if (s.from === "craft" || s.from === "huyk") liveA4(n); });
+    } else {
+      liveA4(Number(btn.dataset.i));
+      withSlotIndex(draft.slots).forEach((s, n) => { if (s.from === "huyk") liveA4(n); });
+    }
     return;
   }
   paintA4();
