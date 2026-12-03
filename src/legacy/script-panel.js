@@ -483,11 +483,14 @@ function seedCraft(slots, p, prev, origin) {
     if (s.from !== "craft") continue;
     const old = prev?.[at] || {};
     const sequential = old.sequential !== false;
-    const row = { at, sequential, step_sec: Number(s.step_sec || old.step_sec) || 1, origin: origin || null };
+    const step_sec = Number(s.step_sec || old.step_sec) || 1;
+    const row = { at, sequential, step_sec, origin: origin || null };
     let step = ordered.find((x) => x.step === old.step) || null;
     if (sequential && ordered.length) {
       step = ordered[Math.min(seqCursor, ordered.length - 1)];
-      seqCursor++;
+      const dur = Number(s.seconds) || step_sec;
+      const consumed = Math.max(1, Math.floor(dur / step_sec));
+      seqCursor += consumed;
     }
     if (step) Object.assign(row, { step: step.step, name: step.label });
     else if (!sequential && old.step && ordered.some((x) => x.step === old.step)) Object.assign(row, { step: old.step, name: old.name });
