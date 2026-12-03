@@ -618,6 +618,10 @@ function paintA4() {
   const originBar = warehouses.length
     ? `<div class="a4-src"><span>Nguồn chế tác</span><div class="seg">${warehouses.map((k) => `<button type="button" data-a4="origin" data-origin="${k}" aria-pressed="${draft.craftOrigin === k}">${ORIGIN_LABEL[k] || k}</button>`).join("")}</div></div>${needOrigin ? `<div class="hint">Chọn HuyK chế tác hoặc Thợ xưởng trước. Dropdown chỉ có công đoạn của nguồn đó, đúng thứ tự đã lưu trong Kho footage.</div>` : ""}`
     : "";
+  if (needOrigin) {
+    root.innerHTML = `<div class="hint">Theo template <b>${esc(tpl.label)}</b> · ${slots.length} khối</div>${originBar}`;
+    return;
+  }
   root.innerHTML = `<div class="hint">Theo template <b>${esc(tpl.label)}</b> · ${slots.length} khối${p ? "" : " · chọn mã sản phẩm để gán công đoạn"}</div>${originBar}${slots.map((s, i) => {
       if (s.from === "outro" && st.lang !== "vi") return "";
       const current = s.from === "craft" ? draft.craft?.[s.at] : s.from === "huyk" ? draft.huyk?.[s.at] : null;
