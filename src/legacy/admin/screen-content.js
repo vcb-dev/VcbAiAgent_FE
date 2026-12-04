@@ -3,7 +3,7 @@
 import { api, esc, media, toast } from "./admin-api.js";
 import * as DR from "./date-range.js";
 
-const f = { family: "", lang: "", topic: "", q: "", source: "", dr: DR.load("content", "all") };
+const f = { family: "", lang: "", topic: "", q: "", source: "", pending: false, dr: DR.load("content", "all") };
 const COUNTRY_FALLBACK = { vi: "Việt Nam", en: "Anh · Mỹ", ja: "Nhật Bản", th: "Thái Lan", id: "Indonesia", zh: "Đài Loan", es: "Tây Ban Nha" };
 const countriesOf = () => data?.countries || COUNTRY_FALLBACK;
 const itemLang = (c) => (c?.language && countriesOf()[c.language] ? c.language : "vi");
@@ -31,9 +31,32 @@ const IC = {
 };
 const famTag = (fam) => `<span class="fam ${esc(fam)}">${esc(fam)}</span>`;
 
+// Spots the writer marked [CẦN XÁC NHẬN: …] / [POV CHỜ DUYỆT: …]. The server finds them (vo_guard) and refuses to
+// voice or build the script until they are verified and rewritten; this screen shows them first.
+const pend = (c) => c?.pending || [];
+const PEND_TIP = "Còn chỗ chưa xác minh — sửa lời trước khi tạo giọng hoặc dựng video";
+
+function hl(text, c) {
+  const tags = [...new Set(pend(c).map((p) => p.tag))];
+  let segs = [{ s: text || "", tag: false }];
+  tags.forEach((t) => {
+    segs = segs.flatMap((seg) => (seg.tag ? [seg]
+      : seg.s.split(t).flatMap((part, i) => (i ? [{ s: t, tag: true }, { s: part, tag: false }] : [{ s: part, tag: false }]))));
+  });
+  return segs.map((seg) => (seg.tag ? `<mark class="vtag">${esc(seg.s)}</mark>` : esc(seg.s))).join("");
+}
+
+function pendBox(c) {
+  const p = pend(c);
+  if (!p.length) return "";
+  return `<div class="warnbox small vwarn"><b>Còn ${p.length} chỗ chưa xác minh.</b> Hệ thống không tạo giọng và không dựng video cho bài này cho tới khi xác minh và sửa lời (bấm Sửa).
+    <ul>${p.map((x) => `<li><span class="mono">Dòng ${x.line}</span> · ${esc(x.tag)}</li>`).join("")}</ul></div>`;
+}
+
 function filtered() {
   const q = f.q.trim().toLowerCase();
   return data.items.filter((c) => c.status !== "archived" && (!f.family || c.family === f.family) && (!f.lang || itemLang(c) === f.lang)
+    && (!f.pending || pend(c).length)
     && (!f.topic || c.topic === f.topic) && (!f.source || c.source === f.source) && DR.inRange(c.created_at, DR.resolve(f.dr))
     && (!q || `${c.title} ${c.script} ${c.sku}`.toLowerCase().includes(q)));
 }
@@ -72,7 +95,7 @@ function card(c) {
   const lang = itemLang(c);
   return `<button type="button" class="ct-card${openId === c.id ? " sel" : ""}" data-open="${esc(c.id)}">
     <span style="display:flex;align-items:center;gap:8px;width:100%">${famTag(c.family)}<span class="chip mono" title="${esc(countriesOf()[lang] || lang)}">${esc(lang.toUpperCase())}</span><span class="muted small" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(c.topic)}</span>
-      <span style="flex:1"></span><span class="dot ${c.status === "draft" ? "warn" : "ok"}" title="${c.status === "draft" ? "Nháp" : "Đã duyệt"}"></span></span>
+      <span style="flex:1"></span>${pend(c).length ? `<span class="chip bad" title="${PEND_TIP}">Cần xác minh · ${pend(c).length}</span>` : ""}<span class="dot ${c.status === "draft" ? "warn" : "ok"}" title="${c.status === "draft" ? "Nháp" : "Đã duyệt"}"></span></span>
     <span class="ttl">${esc(c.title)}</span>
     <span class="ex">${esc(c.script)}</span>
     <span class="ft"><span>${IC.mic}${v ? `${Math.round(v.duration || 0)}s` : voices.length ? voices.map((l) => l.toUpperCase()).join(" ") : "—"}</span>
@@ -88,8 +111,10 @@ function filters() {
   live.forEach((c) => { const k = itemLang(c); byLang[k] = (byLang[k] || 0) + 1; });
   const total = live.length;
   const pill = (k, label, n) => `<button type="button" class="pill" data-fam="${k}" aria-pressed="${f.family === k}">${label}<span class="n">${n}</span></button>`;
+  const nPend = live.filter((c) => pend(c).length).length;
+  const pendPill = nPend || f.pending ? `<button type="button" class="pill" data-pend aria-pressed="${f.pending}" title="${PEND_TIP}">Cần xác minh<span class="n">${nPend}</span></button>` : "";
   const countries = countriesOf();
-  return `<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">${pill("", "Tất cả tuyến", total)}${Object.keys(data.families).map((k) => pill(k, k, by[k] || 0)).join("")}
+  return `<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">${pill("", "Tất cả tuyến", total)}${Object.keys(data.families).map((k) => pill(k, k, by[k] || 0)).join("")}${pendPill}
     <div style="flex:1"></div>
     <select id="c-lang" class="in" style="width:auto;min-height:32px" aria-label="Lọc nước">
       <option value="">Tất cả nước · ${total}</option>
@@ -120,7 +145,7 @@ function editor(c) {
 function readScript(c) {
   const paras = (c.script || "").split(/\n+/).map((l) => l.trim()).filter(Boolean);
   if (!paras.length) return '<p class="muted">Chưa có lời.</p>';
-  return `<div class="read-script">${paras.map((l) => `<p>${esc(l)}</p>`).join("")}</div>`;
+  return `<div class="read-script">${paras.map((l) => `<p>${hl(l, c)}</p>`).join("")}</div>`;
 }
 
 function reviewIds() {
@@ -151,7 +176,8 @@ function reviewModal() {
           <span class="muted small">${esc(c.topic)}</span>
           ${draft ? '<span class="chip warn">Nháp</span>' : '<span class="chip ok">Đã duyệt</span>'}</div>
         <h2 id="ct-rev-title">${esc(c.title)}</h2>
-        ${draft ? readScript(c) : `<div class="read-script">${(c.script || "").split(/\n+/).filter(Boolean).map((l) => `<p>${esc(l)}</p>`).join("")}</div>`}
+        ${pendBox(c)}
+        ${draft ? readScript(c) : `<div class="read-script">${(c.script || "").split(/\n+/).filter(Boolean).map((l) => `<p>${hl(l, c)}</p>`).join("")}</div>`}
         ${c.caption ? `<details><summary class="small muted">Caption</summary><div class="small" style="white-space:pre-line;margin-top:6px">${esc(c.caption)}</div></details>` : ""}
       </div>
       <footer class="ct-rev-f">
@@ -174,6 +200,7 @@ function reviewDetail(c) {
     <h2>${esc(c.title)}</h2></div>
     <div class="dt-body">
       <p class="muted small" style="margin:0">Đọc hết bài. Ấn Duyệt mới chia công đoạn, voice và tạo video.</p>
+      ${pendBox(c)}
       ${readScript(c)}
       ${c.caption ? `<details><summary class="small muted">Caption</summary><div class="small" style="white-space:pre-line;margin-top:6px">${esc(c.caption)}</div></details>` : ""}
     </div>
@@ -191,8 +218,10 @@ function detail(c) {
   if (!c) return '<div class="empty" style="margin:auto">Chọn một kịch bản để xem lời, voice và tạo video.</div>';
   if (c.status === "draft") return reviewDetail(c);
   const lines = (c.storyboard || []).length ? c.storyboard.filter((l) => l.vo)
-    .map((l) => `<div class="vline"><span class="r">${esc(ROLE[l.role] || l.role)}</span><span>${esc(l.vo)}</span></div>`).join("")
-    : (c.lines || c.script.split("\n").filter(Boolean)).map((l, i) => `<div class="vline num"><span class="r">${i + 1}</span><span>${esc(l)}</span></div>`).join("");
+    .map((l) => `<div class="vline"><span class="r">${esc(ROLE[l.role] || l.role)}</span><span>${hl(l.vo, c)}</span></div>`).join("")
+    : (c.lines || c.script.split("\n").filter(Boolean)).map((l, i) => `<div class="vline num"><span class="r">${i + 1}</span><span>${hl(l, c)}</span></div>`).join("");
+  const blocked = pend(c).length > 0;
+  const vOff = !data.voice_available || blocked ? `disabled${blocked ? ` title="${PEND_TIP}"` : ""}` : "";
   const langs = Object.entries(data.languages);
   const mm = data.minimax?.active ? data.minimax : null;
   // MiniMax: every language row has its own HuyK voice (a Vietnamese voice reading English is not native)
@@ -214,7 +243,7 @@ function detail(c) {
       ${v ? `<audio controls preload="none" src="${esc(media(v.audio))}"></audio><span class="mono small muted">${(v.duration || 0).toFixed(0)}s</span>` : '<span class="muted small" style="flex:1">chưa có voice</span>'}
       ${vsel(code)}
       ${tr ? `<details style="flex-basis:100%"><summary class="small muted">Lời ${esc(name)}</summary><div class="small" style="margin-top:4px">${esc(tr)}</div></details>` : ""}
-      <button class="btn sm" type="button" data-voice="${code}" ${data.voice_available ? "" : "disabled"}>${v && !v.uploaded ? "Tạo lại" : "Tạo"}</button>
+      <button class="btn sm" type="button" data-voice="${code}" ${vOff}>${v && !v.uploaded ? "Tạo lại" : "Tạo"}</button>
       <label class="btn sm" style="margin:0">Tải lên<input type="file" accept="audio/*" data-upload="${code}" class="sr"></label></div>`;
   }).join("");
   const otherLangs = langs.filter(([code]) => code !== (c.language || "vi") && !(c.voices || {})[code]);
@@ -222,6 +251,7 @@ function detail(c) {
       ${c.kind ? `<span class="chip">dùng chung · ${esc(c.kind)}</span>` : ""}${c.status === "draft" ? '<span class="chip warn">Nháp</span>' : '<span class="chip ok">Đã duyệt</span>'}</span>
     <h2>${esc(c.title)}</h2></div>
     <div class="dt-body">
+      ${pendBox(c)}
       <div>${lines}</div>
       ${c.hooks?.length ? `<details><summary class="small muted">Phương án hook (${c.hooks.length})</summary><ol class="small" style="margin:6px 0 0;padding-left:18px">${c.hooks.map((h) => `<li>${esc(h)}</li>`).join("")}</ol></details>` : ""}
       ${c.caption ? `<details><summary class="small muted">Caption</summary><div class="small" style="white-space:pre-line;margin-top:6px">${esc(c.caption)}</div></details>` : ""}
@@ -229,12 +259,12 @@ function detail(c) {
     <div class="dt-foot">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span class="eyebrow">Voice theo ngôn ngữ</span>${omni}</div>
       ${voiceRows}
-      ${otherLangs.length ? `<details><summary class="small muted">Thêm ngôn ngữ</summary><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${otherLangs.map(([code, name]) => `<button class="btn sm" type="button" data-voice="${code}" ${data.voice_available ? "" : "disabled"} title="AI dịch kịch bản rồi HuyK đọc bằng giọng tiếng này">${esc(name)}${mm && !mm.voices.some((v) => v.lang === code) ? ' <span class="muted">· giọng Việt</span>' : ""}</button>`).join("")}</div></details>` : ""}
+      ${otherLangs.length ? `<details><summary class="small muted">Thêm ngôn ngữ</summary><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${otherLangs.map(([code, name]) => `<button class="btn sm" type="button" data-voice="${code}" ${blocked ? vOff : `${data.voice_available ? "" : "disabled"} title="AI dịch kịch bản rồi HuyK đọc bằng giọng tiếng này"`}>${esc(name)}${mm && !mm.voices.some((v) => v.lang === code) ? ' <span class="muted">· giọng Việt</span>' : ""}</button>`).join("")}</div></details>` : ""}
       <div style="display:flex;gap:8px;align-items:center">
         <select id="d-lang" class="in" style="width:auto" aria-label="Ngôn ngữ video" title="Ngôn ngữ của video (lời + phụ đề)">${langs.map(([code]) =>
           `<option value="${code}" ${code === (c.language || "vi") ? "selected" : ""}>${code.toUpperCase()}</option>`).join("")}</select>
-        <select id="d-sku" class="in" style="flex:1;min-width:0" aria-label="Sản phẩm">${(data.products || []).map((p) => `<option value="${esc(p.sku)}" ${p.sku === c.sku ? "selected" : ""}>${esc(p.sku)} · ${esc(p.name)}</option>`).join("")}<option value="">Không gắn sản phẩm</option></select>
-        <button class="btn" type="button" data-job="${esc(c.id)}">Tạo video</button></div>
+        <select id="d-sku" class="in" style="flex:1;min-width:0" aria-label="Sản phẩm">${(data.products || []).map((p) => `<option value="${esc(p.sku)}" ${p.sku === c.sku ? "selected" : ""}>${esc(p.sku)} · ${esc(p.name)}</option>`).join("")}<option value="" ${!c.sku && c.family === "A1" ? "selected" : ""}>Không gắn sản phẩm</option></select>
+        <button class="btn" type="button" data-job="${esc(c.id)}" ${blocked ? `disabled title="${PEND_TIP}"` : ""}>Tạo video</button></div>
       <div style="display:flex;gap:8px">
         ${c.status === "draft" ? `<button class="btn" type="button" data-approve="${esc(c.id)}" style="flex:1">Duyệt</button>` : ""}
         <button class="btn icon" type="button" data-edit="${esc(c.id)}" aria-label="Sửa">${IC.pen}</button>
@@ -352,6 +382,7 @@ export async function render(view, ctx) {
     try {
       if (t.dataset.tab) { tab = t.dataset.tab; storyEdit = null; paint(); return; }
       if (t.dataset.fam !== undefined && t.classList.contains("pill")) { f.family = t.dataset.fam; paint(); return; }
+      if (t.hasAttribute("data-pend")) { f.pending = !f.pending; paint(); return; }
       if (t.dataset.cnt) { genCount = Math.max(1, Math.min(10, genCount + Number(t.dataset.cnt))); el.querySelector("#g-count").textContent = genCount; el.querySelector("#g-run").innerHTML = `${IC.pen}Viết ${genCount} bài`; return; }
       if (t.hasAttribute("data-rev-close")) { reviewOpen = false; paint(); return; }
       if (t.dataset.revStep) {
@@ -388,6 +419,13 @@ export async function render(view, ctx) {
       }
       if (t.dataset.approve) {
         const aid = t.dataset.approve;
+        const left = pend(data.items.find((x) => x.id === aid)).length;
+        if (left && !t.dataset.armed) {               // approving is allowed, but not by accident
+          t.dataset.armed = "1";
+          toast(`Bài còn ${left} chỗ chưa xác minh — bấm Duyệt lần nữa nếu vẫn duyệt`, true);
+          setTimeout(() => { if (t.isConnected) delete t.dataset.armed; }, 4000);
+          return;
+        }
         await api.contentUpdate(aid, { status: "approved" });
         const nextDraft = reviewQueue.filter((id) => id !== aid).find((id) => {
           const it = data.items.find((x) => x.id === id);
