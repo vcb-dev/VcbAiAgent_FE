@@ -3,10 +3,10 @@ import { api } from "./api-client.js";
 import { actions, currentPart, currentShot, setUi, store } from "./editor-store.js";
 import { ICONS } from "./editor-icons.js";
 import { esc, media, money } from "./format-helpers.js";
-import { renderAiTab, renderAudioTab, renderEffectsTab, renderTextTab } from "./library-option-tabs.js";
-import { initScriptPanel, scriptForm } from "./script-panel.js";
+import { renderTextTab } from "./library-option-tabs.js";
+import { initScriptPanel, paintScriptAudio, scriptForm } from "./script-panel.js";
 
-const TABS = [["script", "Kịch bản"], ["footage", "Footage"], ["audio", "Âm thanh"], ["text", "Văn bản"], ["effects", "Hiệu ứng"], ["ai", "AI"]];
+const TABS = [["script", "Kịch bản"], ["text", "Văn bản"]];
 // Two footage libraries: product craft source (per SKU) and HuyK character source (D:\SOURCE\HuyK\1. VN).
 const SCOPES = [["upload", "Tải lên"], ["sku", "SP · đúng SPU"], ["product", "SP · tất cả"], ["huyk", "HuyK"], ["illus", "Minh hoạ AI"], ["web", "Từ mạng"], ["collected", "Sưu tầm"]];
 const scopeOf = (c) => (c.library === "upload" ? "upload" : c.library === "web" ? "web" : c.library === "illus" ? "illus" : c.library === "huyk" ? "huyk" : c.rights === "collected" ? "collected" : c.product_set ? "product" : "shared");
@@ -140,20 +140,22 @@ function wireFootage(root) {
 }
 
 export function renderLibrary(s) {
+  if (!TABS.some(([id]) => id === s.libTab)) s.libTab = "script";
   document.querySelectorAll(".lib-tab").forEach((b) => b.classList.toggle("active", b.dataset.lib === s.libTab));
   document.querySelectorAll(".lib-page").forEach((p) => p.classList.toggle("hidden", p.id !== `lib-${s.libTab}`));
   if (s.job) $("job-summary").innerHTML = summary(s.job);
   $("build-btn").disabled = !!s.busy;
-  const pages = { footage: footageTab, audio: renderAudioTab, text: renderTextTab, effects: renderEffectsTab, ai: renderAiTab };
+  paintScriptAudio();
+  const pages = { text: renderTextTab };
   if (pages[s.libTab]) {
     const root = $(`lib-${s.libTab}`);
     root.innerHTML = pages[s.libTab](s);
-    if (s.libTab === "footage") wireFootage(root);
     root.querySelectorAll("[data-set]").forEach((el) => el.addEventListener(el.type === "range" ? "change" : "click", () => {
       const value = el.type === "range" ? Number(el.value) : JSON.parse(el.dataset.value);
-      actions.settings({ [el.dataset.set]: value });
+      const partial = { [el.dataset.set]: value };
+      store.draftSettings = { ...(store.draftSettings || {}), ...partial };
+      if (store.job && !store.busy) actions.settings(partial);
+      else setUi({ draftSettings: store.draftSettings });
     }));
-    root.querySelectorAll("[data-ai-gen]").forEach((b) => b.addEventListener("click", () =>
-      actions.choose(b.dataset.part, 0, { kind: "gen", gen_id: b.dataset.aiGen })));
   }
 }

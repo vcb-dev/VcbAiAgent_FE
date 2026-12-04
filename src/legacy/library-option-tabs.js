@@ -4,8 +4,8 @@ import { esc, money, GEN_LABEL } from "./format-helpers.js";
 import { isVi } from "./i18n.js";
 const ZERO = () => (isVi() ? "0đ" : "$0");
 
-const cfg = (s) => ({ ...s.boot.settings_defaults, ...(s.job?.settings || {}) });
-const locked = (s) => (!s.job || s.busy ? "disabled" : "");
+const cfg = (s) => ({ ...s.boot.settings_defaults, ...(s.draftSettings || {}), ...(s.job?.settings || {}) });
+const locked = (s) => (s.busy ? "disabled" : "");
 
 function opt(s, key, value, title, sub) {
   const on = cfg(s)[key] === value ? " on" : "";

@@ -43,6 +43,8 @@ export function scriptForm(boot) {
         <select id="template-select" aria-label="Template dựng"><option value="">— Chọn template —</option>
           ${boot.templates.map((t) => `<option value="${esc(t.id)}">${esc(t.label)}</option>`).join("")}</select></label>
       <div id="a4-route"></div></div>
+    <div class="step-card">${stepHead(3, "Âm thanh")}
+      <div id="script-audio"></div></div>
     <button id="build-btn" class="primary">Dựng video</button>
     <div id="build-hint" class="hint" style="text-align:center"></div>
     <div id="job-summary" class="hint hidden"></div>`;
@@ -854,6 +856,30 @@ async function makeVoice(btn) {
   } catch (err) { toast(`Tạo voice: ${err.message}`); } finally { btn.disabled = false; btn.textContent = "🎙 Tạo voice"; }
 }
 
+export function paintScriptAudio() {
+  const box = $("script-audio");
+  if (!box) return;
+  const c = { ...(store.boot?.settings_defaults || {}), ...(store.draftSettings || {}), ...(store.job?.settings || {}) };
+  const tracks = store.boot?.music || [];
+  const vol = Number(c.music_volume ?? 0.32);
+  box.innerHTML = `<div class="opt-list">${tracks.map((t) => `<button type="button" class="opt${c.music_track === t.id ? " on" : ""}" data-music="${esc(t.id)}"><b>${esc(t.name)}</b><small>${t.duration}s</small></button>`).join("") || `<p class="hint">Chưa có nhạc nền.</p>`}</div>
+    <div class="field">Âm lượng nhạc<div class="range-row">
+      <input type="range" min="0" max="0.8" step="0.02" value="${vol}" data-music-vol><output>${Math.round(vol * 100)}%</output></div></div>
+    <p class="hint">Chưa chọn bài thì mỗi video lấy một bài khác nhau. Có giọng thì nhạc tự hạ.</p>`;
+  const pick = (partial) => {
+    store.draftSettings = { ...(store.draftSettings || {}), ...partial };
+    if (store.job && !store.busy) actions.settings(partial);
+    else paintScriptAudio();
+  };
+  box.querySelectorAll("[data-music]").forEach((btn) => btn.addEventListener("click", () => pick({ music_track: btn.dataset.music })));
+  const range = box.querySelector("[data-music-vol]");
+  range?.addEventListener("input", () => {
+    const out = range.parentElement?.querySelector("output");
+    if (out) out.textContent = `${Math.round(Number(range.value) * 100)}%`;
+  });
+  range?.addEventListener("change", () => pick({ music_volume: Number(range.value) }));
+}
+
 export async function initScriptPanel() {
   combo($("product-select"));
   combo($("content-select"));
@@ -881,8 +907,10 @@ export async function initScriptPanel() {
     actions.build({ script: $("script-input").value, sku: $("product-select").value,
       template_id: picked,
       line, plan: line === "A4" ? a4Payload() : null, planner: "rules", content_id: st.content?.id || null, voice_track: useVoice ? st.voice.audio : null, lang: st.lang,
+      settings: store.draftSettings || null,
       preview: true, web_search: false, ai_images: false });                               // fast 360p draft while editing; HD from the Xuất menu
   });
+  paintScriptAudio();
   $("aiw-btn").addEventListener("click", (e) => aiWrite(e.currentTarget));
   $("aiw-topic").addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) $("aiw-btn").click(); });
   api.content().then((lib) => {
