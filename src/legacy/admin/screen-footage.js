@@ -118,26 +118,38 @@ function cats(lib) {
 function skuClips(lib, sku = st.sku) {
   return productClips(lib, sku).filter(matchOrigin);
 }
+function nameFromClips(lib, sku) {
+  // Tên SP suy ra từ clip: parsed.product (dạng "Nhan-trang-suc-trai-tim"), hoặc folder/step_label.
+  const c = lib.find((x) => x.product_set === sku && (x.parsed?.product || x.folder));
+  if (!c) return "";
+  return String(c.parsed?.product || c.folder || "").trim();
+}
+function nameOf(lib, row) {
+  return (row?.name || nameFromClips(lib, row?.sku) || "").trim();
+}
 function skuBaseRows(lib) {
   const rows = readyRows();
-  if (rows.length) return rows;
+  if (rows.length) return rows.map((r) => ({ ...r, name: r.name || nameFromClips(lib, r.sku) }));
   const skus = summaryRef.skus || {};
   const keys = Object.keys(skus);
-  if (keys.length) return keys.map((sku) => ({ sku, name: "", clips: skus[sku], ready: true, thumb: "" }));
+  if (keys.length) return keys.map((sku) => ({ sku, name: nameFromClips(lib, sku), clips: skus[sku], ready: true, thumb: "" }));
   const n = new Map();
   lib.forEach((c) => {
     if (libOf(c) !== "product" || !c.product_set) return;
     n.set(c.product_set, (n.get(c.product_set) || 0) + 1);
   });
-  return [...n.entries()].map(([sku, clips]) => ({ sku, name: "", clips, ready: true, thumb: "" }));
+  return [...n.entries()].map(([sku, clips]) => ({ sku, name: nameFromClips(lib, sku), clips, ready: true, thumb: "" }));
 }
 function skuRows(lib, cov) {
   const q = st.q.trim().toLowerCase();
+  const norm = (s) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/g, "d").toLowerCase();
+  const needle = norm(q);
   return skuBaseRows(lib).filter((r) => {
     if (st.cat && (r.category || skuKind(r.sku)) !== st.cat) return false;
     if (st.letter && skuLetter(r.sku) !== st.letter) return false;
     if (!q) return true;
-    return `${r.sku} ${r.name || ""}`.toLowerCase().includes(q);
+    const hay = norm(`${r.sku} ${r.name || ""}`);
+    return hay.includes(needle);
   }).map((r) => {
     const of = lib.filter((c) => c.product_set === r.sku);
     const n = of.length || r.clips || 0;
@@ -255,7 +267,7 @@ function header(lib, src) {
 function searchField() {
   const skuBrowse = st.lib === "product" && !st.origin;
   return `<label class="search${skuBrowse ? " fsearch" : ""}"${skuBrowse ? "" : ' style="width:240px"'}><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
-      <span class="sr">Tìm footage</span><input id="f-q" type="search" placeholder="${skuBrowse ? "Tìm mã SP" : "Tìm clip, công đoạn"}" value="${esc(st.q)}"></label>`;
+      <span class="sr">Tìm footage</span><input id="f-q" type="search" placeholder="${skuBrowse ? "Tìm mã SP hoặc tên" : "Tìm clip, công đoạn"}" value="${esc(st.q)}"></label>`;
 }
 function scanTarget(lib, src) {
   if (st.lib === "product" && st.cat) {
