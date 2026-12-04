@@ -444,24 +444,30 @@ function applySlotSeconds(draft) {
   if (!draft?.slots?.length) return draft;
   const slots = withSlotIndex(draft.slots);
   const voice = voiceBudget();
+  const shown = slots.reduce((sum, s) => sum + (lockedSec(s) || Number(s.seconds) || 0), 0);
+  const total = voice > 0 ? voice : shown;
+  const manual = [];
   const flex = [];
-  slots.forEach((s, i) => { if (!lockedSec(s)) flex.push(i); });
-  const lockedTotal = slots.reduce((sum, s) => sum + (lockedSec(s) || 0), 0);
-  const remain = voice > 0 ? Math.max(0, Math.round((voice - lockedTotal) * 10) / 10) : 0;
+  slots.forEach((s, i) => {
+    if (lockedSec(s)) return;
+    if (s.manualSec) manual.push(i);
+    else flex.push(i);
+  });
+  const used = slots.reduce((sum, s) => sum + (lockedSec(s) || 0), 0)
+    + manual.reduce((sum, i) => sum + (Number(slots[i].seconds) || 0), 0);
+  let left = Math.max(0, Math.round((total - used) * 10) / 10);
   const flexSec = new Map();
-  if (voice > 0 && flex.length) {
-    let left = remain;
-    flex.forEach((i, k) => {
-      const sec = remain <= 0 ? 0.5
-        : (k === flex.length - 1 ? Math.round(left * 10) / 10 : Math.round((left / (flex.length - k)) * 10) / 10);
-      left = Math.round((left - sec) * 10) / 10;
-      flexSec.set(i, sec);
-    });
-  }
+  flex.forEach((i, k) => {
+    const n = flex.length - k;
+    const sec = n === 1 ? Math.round(left * 10) / 10 : Math.round((left / n) * 10) / 10;
+    left = Math.round((left - sec) * 10) / 10;
+    flexSec.set(i, Math.max(0, sec));
+  });
   draft.slots = slots.map((s, i) => {
     const fixed = lockedSec(s);
-    if (fixed) return { ...s, seconds: fixed };
-    if (flexSec.has(i)) return { ...s, seconds: flexSec.get(i) };
+    if (fixed) return { ...s, seconds: fixed, manualSec: false };
+    if (s.manualSec) return { ...s, seconds: Math.round((Number(s.seconds) || 1) * 10) / 10 };
+    if (flexSec.has(i)) return { ...s, seconds: flexSec.get(i), manualSec: false };
     return { ...s, seconds: s.seconds || (s.from === "huyk" ? 4 : s.from === "craft" ? 3 : 4) };
   });
   return draft;
@@ -685,6 +691,8 @@ function onA4Change(e) {
     const sec = Number(e.target.value);
     if (!(sec > 0)) return;
     draft.slots = slots.map((s, n) => n === i ? { ...s, seconds: Math.round(sec * 10) / 10, manualSec: true } : s);
+    applySlotSeconds(draft);
+    paintA4();
     return;
   } else return;
   paintA4();

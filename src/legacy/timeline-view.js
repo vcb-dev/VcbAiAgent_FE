@@ -77,11 +77,13 @@ export function renderTimeline(container, s) {
     ${row("Lồng tiếng", vo)}
     ${row("Nhạc nền", music, "", ["music", (cfg.music_volume ?? 0.32) > 0, ["🔊", "🔇"]])}
     ${row("Logo", logo, "", ["logo", cfg.logo !== false, ["👁", "🚫"]])}
-    <div class="tl-playhead" style="left:${HEAD}px"></div></div>`;
+    <div class="tl-playhead" style="transform:translateX(${HEAD}px)"></div></div>`;
   playheadEl = container.querySelector(".tl-playhead");
   if (openPid) requestAnimationFrame(placeMenu);
   container.querySelectorAll(".tl-block[data-part]").forEach((el) => el.addEventListener("click", (e) => {
-    setUi({ sel: { part: el.dataset.part, shot: Number(el.dataset.shot) }, seekTo: job.parts.find((p) => p.part_id === el.dataset.part).shots[Number(el.dataset.shot)]?.start });
+    const part = job.parts.find((p) => p.part_id === el.dataset.part);
+    const shot = Number(el.dataset.shot);
+    setUi({ sel: { part: el.dataset.part, shot }, seekTo: part?.shots[shot]?.start ?? part?.start }, "seek");
     if (el.dataset.src) openSourceMenu(job, el.dataset.part);
   }));
   // CapCut-style editing on the picture track: drop a library clip / a file from the computer onto a shot,
@@ -152,7 +154,7 @@ export function renderTimeline(container, s) {
     h.addEventListener("pointermove", move);
     h.addEventListener("pointerup", up);
   }));
-  container.querySelector(".tl-ruler").addEventListener("click", (e) => setUi({ seekTo: (e.clientX - e.currentTarget.getBoundingClientRect().left) / pxPerSec }));
+  container.querySelector(".tl-ruler").addEventListener("click", (e) => setUi({ seekTo: (e.clientX - e.currentTarget.getBoundingClientRect().left) / pxPerSec }, "seek"));
   container.querySelectorAll("[data-track-toggle]").forEach((b) => b.addEventListener("click", () => {
     const key = b.dataset.trackToggle;
     actions.settings(key === "music" ? { music_volume: (cfg.music_volume ?? 0.32) > 0 ? 0 : 0.32 } : { [key]: cfg[key] === false });
@@ -160,7 +162,18 @@ export function renderTimeline(container, s) {
 }
 
 export function updatePlayhead(seconds) {
-  if (playheadEl) playheadEl.style.left = `${HEAD + seconds * pxPerSec}px`;
+  if (playheadEl) playheadEl.style.transform = `translateX(${HEAD + seconds * pxPerSec}px)`;
+}
+
+export function markTimelineActive(s) {
+  const root = document.getElementById("timeline");
+  const sel = s?.sel;
+  if (!root || !sel) return;
+  root.querySelectorAll(".tl-block.active").forEach((el) => el.classList.remove("active"));
+  root.querySelectorAll(`.tl-block[data-part="${CSS.escape(sel.part)}"][data-shot="${sel.shot}"]`).forEach((el) => el.classList.add("active"));
+  const part = s.job?.parts?.find((p) => p.part_id === sel.part);
+  const start = part?.shots?.[sel.shot]?.start ?? part?.start;
+  if (start != null) updatePlayhead(start);
 }
 
 const SLOT_NAME = {

@@ -32,8 +32,21 @@ export function renderAudioTab(s) {
 }
 
 export function renderTextTab(s) {
-  return `<div class="sec"><div class="sec-title">Phụ đề theo lời đọc</div>${toggle(s, "subtitles", "Hiện phụ đề", "tự chia 8 từ / dòng theo nhịp giọng")}
-      <div class="opt-grid" style="margin-top:8px">${opt(s, "subtitle_style", "box", "Hộp nền", "giống project CapCut mẫu")}${opt(s, "subtitle_style", "outline", "Viền chữ", "chữ đậm, không nền")}</div></div>
+  const on = cfg(s).subtitles !== false;
+  return `<div class="sec"><div class="sec-title">Chữ trên video</div>${toggle(s, "subtitles", "Hiện phụ đề", "Tắt là bỏ chữ khỏi video")}
+      ${on ? "" : `<p class="hint">Phụ đề đang tắt. Bật lại để chỉnh nền, màu và cỡ chữ.</p>`}
+      <div class="opt-grid" style="margin-top:8px${on ? "" : ";opacity:.45;pointer-events:none"}">
+        ${opt(s, "subtitle_style", "box", "Nền đen · chữ trắng", "hộp như CapCut")}
+        ${opt(s, "subtitle_style", "outline", "Chữ trắng · viền đen", "không nền")}
+        ${opt(s, "subtitle_style", "gold", "Nền đen · chữ vàng", "chữ đậm")}
+      </div>
+      <div class="opt-grid" style="margin-top:8px${on ? "" : ";opacity:.45;pointer-events:none"}">
+        ${opt(s, "subtitle_size", "sm", "Cỡ nhỏ", "")}
+        ${opt(s, "subtitle_size", "md", "Cỡ vừa", "")}
+        ${opt(s, "subtitle_size", "lg", "Cỡ lớn", "")}
+      </div>
+      <p class="cap-demo ${esc(cfg(s).subtitle_style || "box")} cap-${esc(cfg(s).subtitle_size || "md")}" aria-hidden="true">Nền và chữ xem trước</p>
+    </div>
     <div class="sec"><div class="sec-title">Chữ hook (0–5s)</div>${toggle(s, "hook_text", "Hiện câu hook đầu video", "8 từ đầu của kịch bản, chữ vàng phía trên")}</div>`;
 }
 

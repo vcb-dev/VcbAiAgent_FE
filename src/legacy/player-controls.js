@@ -10,9 +10,10 @@ let loadedUrl = "";
 export function initPlayer() {
   const v = $("player");
   const sync = () => {
-    $("timecode").textContent = `${tc(v.currentTime || 0)} / ${tc(v.duration || store.job?.timeline.duration || 0)}`;
+    const t = v.currentTime || 0;
+    $("timecode").textContent = `${tc(t)} / ${tc(v.duration || store.job?.timeline.duration || 0)}`;
     $("play-btn").textContent = v.paused ? "▶" : "❚❚";
-    updatePlayhead(v.currentTime || 0);
+    updatePlayhead(t);
   };
   ["timeupdate", "play", "pause", "loadedmetadata"].forEach((ev) => v.addEventListener(ev, sync));
   $("play-btn").addEventListener("click", () => (v.paused ? v.play() : v.pause()));
@@ -60,7 +61,8 @@ export function renderPlayer(s) {
     v.addEventListener("loadedmetadata", () => { v.currentTime = Math.min(t, v.duration || t); }, { once: true });
   }
   if (s.seekTo != null && r?.status === "done") {
-    v.currentTime = s.seekTo + 0.05;
+    const to = s.seekTo + 0.05;
+    if (Math.abs((v.currentTime || 0) - to) > 0.08) v.currentTime = to;
     s.seekTo = null;
   }
   $("render-meta").textContent = r?.status === "done" ? `bản ${r.revision} · ${r.quality === "preview" ? "nháp" : "HD"}` : "";

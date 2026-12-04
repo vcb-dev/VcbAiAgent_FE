@@ -7,7 +7,7 @@ import { refreshRailBadges } from "./shell.js";
 import { initInspector, renderInspector } from "./inspector-panel.js";
 import { initLibrary, renderLibrary } from "./library-panel.js";
 import { initPlayer, renderPlayer } from "./player-controls.js";
-import { renderTimeline } from "./timeline-view.js";
+import { markTimelineActive, renderTimeline } from "./timeline-view.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -112,7 +112,14 @@ export async function startStudio() {
   $("tl-split").addEventListener("click", () => { const sh = currentShot(); if (sh) actions.split(sh.part_id, sh.index); });
   $("tl-delete").addEventListener("click", () => { const sh = currentShot(); if (sh) actions.deleteShot(sh.part_id, sh.index); });
   $("tl-zoom").addEventListener("input", (e) => { store.zoom = Number(e.target.value); emit(); });
-  subscribe((s) => { renderTopbar(s); renderLibrary(s); renderInspector(s); renderTimeline($("timeline"), s); renderPlayer(s); renderExportMenu(s); });
+  subscribe((s, kind) => {
+    if (kind === "seek") {
+      renderPlayer(s);
+      markTimelineActive(s);
+      return;
+    }
+    renderTopbar(s); renderLibrary(s); renderInspector(s); renderTimeline($("timeline"), s); renderPlayer(s); renderExportMenu(s);
+  });
   emit();
   api.bootstrap(true).then(applyBoot).catch(() => {});
   api.librarySkus().then((snap) => {

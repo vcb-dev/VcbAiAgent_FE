@@ -13,8 +13,12 @@ export const emit = () => {
   listeners.forEach((fn) => fn(store));
 };
 
-export function setUi(patch) {
+export function setUi(patch, kind) {
   Object.assign(store, patch);
+  if (kind) {
+    listeners.forEach((fn) => fn(store, kind));
+    return;
+  }
   emit();
 }
 
