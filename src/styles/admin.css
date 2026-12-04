@@ -168,6 +168,11 @@ button.stepchip:disabled { cursor: default; opacity: .55; }
 .dt-foot { padding: 14px 20px 20px; display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--line); }
 .read-script { display: flex; flex-direction: column; gap: 12px; }
 .read-script p { margin: 0; font-size: 15px; line-height: 1.65; }
+/* Kho content: verification tags left in a script (voice / video are blocked until they are rewritten) */
+mark.vtag { background: var(--bad-soft); color: var(--bad); border-radius: 4px; padding: 0 3px; font-weight: 600; }
+.vwarn { background: var(--bad-soft); color: var(--bad); }
+.vwarn ul { margin: 6px 0 0; padding-left: 18px; }
+.vwarn li { margin: 2px 0; overflow-wrap: anywhere; }
 .ct-rev { position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; padding: 16px; }
 .ct-rev-scrim { position: absolute; inset: 0; border: 0; margin: 0; padding: 0; background: rgba(14, 15, 17, .5); cursor: pointer; }
 .ct-rev-dlg { position: relative; z-index: 1; width: min(720px, 100%); max-height: min(92vh, 900px); background: var(--pane);

@@ -232,6 +232,11 @@ function pickContent(id) {
     if (c.sku && store.boot.products.some((p) => p.sku === c.sku)) $("product-select").value = c.sku;
     $("content-meta").innerHTML = `${esc(c.topic)}${c.kind ? ` · dùng chung mọi ${esc(c.kind)}` : ""}`;
     $("content-fam").innerHTML = `<span class="fam ${esc(c.family)}">${esc(c.family)}</span>`;
+    const a1 = c.family === "A1" && (store.boot?.templates || []).find((t) => isA1Template(t) && !needsProduct(t));
+    if (a1 && !isA1Template(selectedTemplate())) {         // A1 script: open on the A1 template, not A4's
+      $("template-select").value = a1.id;
+      $("template-select").dispatchEvent(new Event("change"));
+    }
     paintContentDur();
   } else {
     $("script-input").value = "";
@@ -311,6 +316,34 @@ function selectedTemplate() {
   const id = $("template-select")?.value;
   if (!id || id === "auto") return null;
   return (store.boot?.templates || []).find((t) => t.id === id) || null;
+}
+
+// Tuyến of the build. An A1 template (or an A1 script before a template is picked) builds on the A1 line: one line of
+// voice per block, the ⟲ blocks repeat until the voice ends, pictures found for the lines — not the A4 slot editor.
+const isA1Template = (t) => (t?.lines || []).includes("A1") && !(t?.lines || []).includes("A4");
+const PRODUCT_BLOCKS = new Set(["product_hero", "product_final", "craft"]);
+const needsProduct = (t) => (t?.sequence || []).some((b) => PRODUCT_BLOCKS.has(b.role));   // e.g. A1 · Sản phẩm độc đáo
+function lineOf() {
+  const tpl = selectedTemplate();
+  if (tpl) return isA1Template(tpl) ? "A1" : "A4";
+  return st.content?.family === "A1" ? "A1" : "A4";
+}
+
+const BLOCK_NAME = { hook: "Hook", huyk_talk: "HuyK", content_illustration: "Minh hoạ", outro: "Outro", craft: "Chế tác",
+  product_hero: "Sản phẩm", product_final: "Hoàn thiện" };
+
+function paintA1(root, tpl) {
+  const seq = tpl.sequence || [];
+  const withProduct = needsProduct(tpl);
+  const missing = withProduct && !productOf();
+  root.innerHTML = `<div class="hint">Theo template <b>${esc(tpl.label)}</b> · tuyến A1 · mỗi câu lời là một cảnh, khối ⟲ lặp lần lượt tới hết lời. ${withProduct
+      ? "Hình lấy từ footage thật của sản phẩm (cận sản phẩm, chế tác)."
+      : "Ảnh minh hoạ tự tìm theo câu, không cần gắn sản phẩm."}</div>${missing ? '<div class="hint warn">Template này cần gắn mã sản phẩm có footage — chọn ở ô sản phẩm phía trên.</div>' : ""}${seq.map((b) => {
+    const name = BLOCK_NAME[b.role] || b.role;
+    const note = b.role === "outro" ? "clip outro của kênh" : b.loop ? "⟲ lặp tới hết lời" : b.silent ? "không lời" : "1 câu";
+    if (b.role === "outro" && st.lang !== "vi") return "";
+    return `<div class="a4-slot"><div class="a4-slot-head"><span class="a4-kind">${esc(name)}</span><span class="slot-src"><span class="muted">${esc(note)}</span></span></div></div>`;
+  }).join("")}`;
 }
 
 function slotsFromTemplate(seq) {
@@ -611,6 +644,7 @@ function paintA4() {
     root.innerHTML = `<div class="hint">Chọn template để hiện các cảnh và thời lượng đúng các khối của template.</div>`;
     return;
   }
+  if (lineOf() === "A1" && tpl.sequence?.length) { paintA1(root, tpl); return; }
   if (!draft) {
     root.innerHTML = `<div class="hint">Template này chưa có trình tự cảnh.</div>`;
     return;
@@ -899,16 +933,18 @@ export async function initScriptPanel() {
   $("build-btn").addEventListener("click", () => {
     const useVoice = st.voice && !voiceStale();
     if (st.voice && !useVoice && !confirm("Kịch bản đã sửa sau khi tạo voice. Dựng không dùng voice này (tự lồng tiếng lại)?")) return;
-    const line = $("line-select").value;
     const picked = $("template-select").value;
     if (!picked) { toast("Chọn template trước khi dựng"); return; }
+    const line = lineOf();
     const prod = productOf();
-    if (warehouseKeys(prod).length && !st.a4?.craftOrigin) { toast("Chọn HuyK chế tác hoặc Thợ xưởng trước"); return; }
+    if (line === "A4" && warehouseKeys(prod).length && !st.a4?.craftOrigin) { toast("Chọn HuyK chế tác hoặc Thợ xưởng trước"); return; }
+    if (line === "A1" && needsProduct(selectedTemplate()) && !prod) { toast("Template này cần gắn mã sản phẩm có footage"); return; }
     actions.build({ script: $("script-input").value, sku: $("product-select").value,
       template_id: picked,
       line, plan: line === "A4" ? a4Payload() : null, planner: "rules", content_id: st.content?.id || null, voice_track: useVoice ? st.voice.audio : null, lang: st.lang,
       settings: store.draftSettings || null,
-      preview: true, web_search: false, ai_images: false });                               // fast 360p draft while editing; HD from the Xuất menu
+      // fast 360p draft while editing; HD from the Xuất menu. A1 is built on pictures found for its lines.
+      preview: true, web_search: line === "A1", ai_images: false });
   });
   paintScriptAudio();
   $("aiw-btn").addEventListener("click", (e) => aiWrite(e.currentTarget));
