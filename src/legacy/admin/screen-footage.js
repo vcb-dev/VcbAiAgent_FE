@@ -118,18 +118,22 @@ function cats(lib) {
 function skuClips(lib, sku = st.sku) {
   return productClips(lib, sku).filter(matchOrigin);
 }
+function prettyName(raw) {
+  // Bỏ gạch nối trong tên SP (parsed.product thường là "Nhan-trang-suc-trai-tim").
+  return String(raw || "").replace(/[-_]+/g, " ").replace(/\s+/g, " ").trim();
+}
 function nameFromClips(lib, sku) {
   // Tên SP suy ra từ clip: parsed.product (dạng "Nhan-trang-suc-trai-tim"), hoặc folder/step_label.
   const c = lib.find((x) => x.product_set === sku && (x.parsed?.product || x.folder));
   if (!c) return "";
-  return String(c.parsed?.product || c.folder || "").trim();
+  return prettyName(c.parsed?.product || c.folder || "");
 }
 function nameOf(lib, row) {
   return (row?.name || nameFromClips(lib, row?.sku) || "").trim();
 }
 function skuBaseRows(lib) {
   const rows = readyRows();
-  if (rows.length) return rows.map((r) => ({ ...r, name: r.name || nameFromClips(lib, r.sku) }));
+  if (rows.length) return rows.map((r) => ({ ...r, name: prettyName(r.name) || nameFromClips(lib, r.sku) }));
   const skus = summaryRef.skus || {};
   const keys = Object.keys(skus);
   if (keys.length) return keys.map((sku) => ({ sku, name: nameFromClips(lib, sku), clips: skus[sku], ready: true, thumb: "" }));
@@ -317,7 +321,7 @@ function sideList(lib, gs) {
       <span class="bd"><span class="t1"><b>← Nguồn của mã</b></span><span class="muted small">Chế tác, hoàn thiện, HuyK</span></span></button>
       <div class="lrow on" style="pointer-events:none"><span class="ic"></span>
         <span class="bd"><span class="t1"><b class="mono">${esc(st.sku)}</b></span>
-          <span class="muted small">${esc(originLabel(st.origin))} · ${esc(meta?.name || "")}</span></span></div>`;
+          <span class="muted small">${esc(originLabel(st.origin))} · ${esc(prettyName(meta?.name) || "")}</span></span></div>`;
     if (canSort()) {
       const rows = gs.map((g) => `<button type="button" class="lrow${st.step === g.key ? " on" : ""}${g.n ? "" : " empty"}" data-step="${esc(g.key)}" data-drop-step="${esc(g.key)}">
         ${listIc(g.thumb)}
@@ -343,17 +347,17 @@ function mainHead(lib, gs) {
   if (st.lib === "product" && st.sku && !st.origin) {
     const meta = (covRef.rows || []).find((r) => r.sku === st.sku);
     return `<div class="fhead"><div class="fhead-t"><h2 class="mono">${esc(st.sku)}</h2>
-      <p>${esc(meta?.name || "Chọn nguồn footage cho mã này")}</p></div></div>`;
+      <p>${esc(prettyName(meta?.name) || "Chọn nguồn footage cho mã này")}</p></div></div>`;
   }
   const g = st.lib === "product" ? gs.find((x) => x.key === st.step) : gs.find((x) => x.key === st.group);
   const meta = (covRef.rows || []).find((r) => r.sku === st.sku);
   if (canSort()) {
     return `<div class="fhead"><button type="button" class="btn sm" data-back-origin="1">← Nguồn</button>
       <div class="fhead-t"><h2 class="mono">${esc(st.sku)}</h2>
-      <p>${esc([meta?.name, originLabel(st.origin)].filter(Boolean).join(" · "))}</p></div></div>`;
+      <p>${esc([prettyName(meta?.name), originLabel(st.origin)].filter(Boolean).join(" · "))}</p></div></div>`;
   }
   const title = st.lib === "product" ? `${st.sku} · ${originLabel(st.origin)}` : (g ? g.label : `Tất cả ${LIBS[st.lib]}`);
-  const sub = st.lib === "product" ? (st.step ? (STEP_VI[st.step] || "Chưa xếp") : (meta?.name || "")) : (g?.sub || "");
+  const sub = st.lib === "product" ? (st.step ? (STEP_VI[st.step] || "Chưa xếp") : (prettyName(meta?.name) || "")) : (g?.sub || "");
   let chips = "";
   if (st.lib === "outro") {
     chips = ["Thị trường Việt Nam", "Voice tiếng Việt", "Dọc 1080×1920", st.group === "huyk" || !st.group ? "Tự ghép cuối mọi video" : "Chọn tay trong Studio"]
