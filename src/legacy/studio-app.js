@@ -59,7 +59,8 @@ const EMPTY_BOOT = {
 function applyBoot(b) {
   if (!b || typeof b !== "object") return;
   const lib = store.boot?.library || [];
-  store.boot = { ...EMPTY_BOOT, ...store.boot, ...b, library: lib };
+  const music = Array.isArray(b.music) && b.music.length ? b.music : (store.boot?.music || []);
+  store.boot = { ...EMPTY_BOOT, ...store.boot, ...b, library: lib, music };
   const sel = $("product-select");
   if (sel && (store.boot.products || []).length) {
     const cur = sel.value;
@@ -122,6 +123,9 @@ export async function startStudio() {
   });
   emit();
   api.bootstrap(true).then(applyBoot).catch(() => {});
+  api.music().then((r) => {
+    if (Array.isArray(r?.tracks) && r.tracks.length) applyBoot({ music: r.tracks });
+  }).catch(() => {});
   api.librarySkus().then((snap) => {
     if (!snap?.rows?.length) return;
     applyBoot({ products: snap.rows.map((r) => ({

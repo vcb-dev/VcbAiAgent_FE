@@ -856,22 +856,134 @@ async function makeVoice(btn) {
   } catch (err) { toast(`Tạo voice: ${err.message}`); } finally { btn.disabled = false; btn.textContent = "🎙 Tạo voice"; }
 }
 
-export function paintScriptAudio() {
+let _bgmAudio = null;
+let _bgmPlaying = "";
+let _musicQuery = "";
+let _musicBusy = false;
+
+function stopMusicPreview() {
+  if (_bgmAudio) {
+    _bgmAudio.pause();
+    _bgmAudio = null;
+  }
+  _bgmPlaying = "";
+}
+
+function toggleMusicPreview(id) {
+  if (_bgmPlaying === id && _bgmAudio) {
+    stopMusicPreview();
+    paintScriptAudio(true);
+    return;
+  }
+  stopMusicPreview();
+  _bgmPlaying = id;
+  const audio = new Audio(media(`/api/music/${encodeURIComponent(id)}/audio`));
+  audio.addEventListener("ended", () => {
+    if (_bgmPlaying === id) {
+      _bgmPlaying = "";
+      paintScriptAudio(true);
+    }
+  });
+  audio.addEventListener("error", () => {
+    if (_bgmPlaying === id) {
+      _bgmPlaying = "";
+      paintScriptAudio(true);
+    }
+    toast("Không phát được file nhạc này");
+  });
+  _bgmAudio = audio;
+  audio.play().catch(() => {
+    _bgmPlaying = "";
+    paintScriptAudio(true);
+  });
+  paintScriptAudio(true);
+}
+
+export function paintScriptAudio(force = false) {
   const box = $("script-audio");
   if (!box) return;
   const c = { ...(store.boot?.settings_defaults || {}), ...(store.draftSettings || {}), ...(store.job?.settings || {}) };
   const tracks = store.boot?.music || [];
   const vol = Number(c.music_volume ?? 0.32);
-  box.innerHTML = `<div class="opt-list">${tracks.map((t) => `<button type="button" class="opt${c.music_track === t.id ? " on" : ""}" data-music="${esc(t.id)}"><b>${esc(t.name)}</b><small>${t.duration}s</small></button>`).join("") || `<p class="hint">Chưa có nhạc nền.</p>`}</div>
+  const selected = c.music_track && c.music_track !== "default" ? c.music_track : "";
+  const q = _musicQuery.trim().toLowerCase();
+  const filtered = q ? tracks.filter((t) => (t.name || "").toLowerCase().includes(q) || (t.id || "").toLowerCase().includes(q)) : tracks;
+  const renderKey = JSON.stringify([tracks.length, tracks[0]?.id || "", selected, vol, _musicQuery, _bgmPlaying, _musicBusy, !!store.busy]);
+  if (!force && box.dataset.renderKey === renderKey) return;
+  box.dataset.renderKey = renderKey;
+
+  const listEl = box.querySelector(".music-list");
+  const prevScroll = listEl ? listEl.scrollTop : 0;
+  const hadSearchFocus = document.activeElement?.id === "music-search";
+  const selStart = hadSearchFocus ? document.activeElement.selectionStart : null;
+  const selEnd = hadSearchFocus ? document.activeElement.selectionEnd : null;
+
+  const rowsHtml = filtered.map((t) => {
+    const on = selected === t.id;
+    const playing = _bgmPlaying === t.id;
+    const dur = t.duration > 0 ? `<small>${fmt(t.duration)}</small>` : "";
+    return `<div class="music-row${on ? " on" : ""}">
+      <button type="button" class="music-pick" data-music="${esc(t.id)}" ${store.busy ? "disabled" : ""}>
+        <span class="ell">${esc(t.name)}</span>${dur}
+      </button>
+      <button type="button" class="music-play${playing ? " playing" : ""}" data-music-play="${esc(t.id)}" title="${playing ? "Dừng nghe thử" : "Nghe thử"}" aria-label="${playing ? "Dừng nghe thử" : "Nghe thử"}">${playing ? "⏸" : "▶"}</button>
+    </div>`;
+  }).join("");
+
+  box.innerHTML = `<div class="music-tools">
+      <input id="music-search" class="in" type="search" value="${esc(_musicQuery)}" placeholder="Tìm nhạc từ R2 (${tracks.length} bài)…" aria-label="Tìm nhạc nền">
+      <button type="button" class="small-btn music-refresh" id="music-refresh-btn" title="Tải lại danh sách nhạc từ R2" ${_musicBusy ? "disabled" : ""}>${_musicBusy ? "…" : "↻"}</button>
+    </div>
+    <div class="music-list">
+      <button type="button" class="opt music-auto${!selected ? " on" : ""}" data-music="" ${store.busy ? "disabled" : ""}>
+        <b>Ngẫu nhiên · mỗi video một bài</b><small>${tracks.length ? `${tracks.length} bài trên R2` : ""}</small>
+      </button>
+      ${rowsHtml || `<p class="hint" style="padding:6px 2px">${_musicBusy ? "Đang tải danh sách nhạc từ R2…" : tracks.length ? "Không tìm thấy bài phù hợp." : "Chưa có nhạc nền trên R2."}</p>`}
+    </div>
     <div class="field">Âm lượng nhạc<div class="range-row">
-      <input type="range" min="0" max="0.8" step="0.02" value="${vol}" data-music-vol><output>${Math.round(vol * 100)}%</output></div></div>
+      <input type="range" min="0" max="0.8" step="0.02" value="${vol}" data-music-vol ${store.busy ? "disabled" : ""}><output>${Math.round(vol * 100)}%</output></div></div>
     <p class="hint">Chưa chọn bài thì mỗi video lấy một bài khác nhau. Có giọng thì nhạc tự hạ.</p>`;
+
+  const newList = box.querySelector(".music-list");
+  if (newList && prevScroll) newList.scrollTop = prevScroll;
+  if (hadSearchFocus) {
+    const inp = $("music-search");
+    if (inp) {
+      inp.focus();
+      if (selStart !== null && selEnd !== null) inp.setSelectionRange(selStart, selEnd);
+    }
+  }
+
   const pick = (partial) => {
     store.draftSettings = { ...(store.draftSettings || {}), ...partial };
     if (store.job && !store.busy) actions.settings(partial);
-    else paintScriptAudio();
+    else paintScriptAudio(true);
   };
+  box.querySelector("#music-search")?.addEventListener("input", (e) => {
+    _musicQuery = e.target.value;
+    paintScriptAudio(true);
+  });
+  box.querySelector("#music-refresh-btn")?.addEventListener("click", async () => {
+    _musicBusy = true;
+    paintScriptAudio(true);
+    try {
+      const r = await api.music(true);
+      if (Array.isArray(r?.tracks)) {
+        store.boot = { ...(store.boot || {}), music: r.tracks };
+        toast(`Đã tải ${r.tracks.length} bài nhạc từ R2`, false);
+      }
+    } catch (err) {
+      toast(`Tải nhạc R2: ${err.message}`);
+    } finally {
+      _musicBusy = false;
+      paintScriptAudio(true);
+    }
+  });
   box.querySelectorAll("[data-music]").forEach((btn) => btn.addEventListener("click", () => pick({ music_track: btn.dataset.music })));
+  box.querySelectorAll("[data-music-play]").forEach((btn) => btn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    toggleMusicPreview(btn.dataset.musicPlay);
+  }));
   const range = box.querySelector("[data-music-vol]");
   range?.addEventListener("input", () => {
     const out = range.parentElement?.querySelector("output");

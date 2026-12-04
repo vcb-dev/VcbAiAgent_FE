@@ -48,6 +48,7 @@ export const api = {
   undo: (id) => call(`${job(id)}/undo`, { method: "POST" }),
   packageUrl: (id) => `${job(id)}/package`,
   aiModels: () => call("/api/ai-models"),
+  music: (refresh = false) => call(refresh ? "/api/music?refresh=1" : "/api/music"),
   outros: () => call("/api/outros"),
   setOutro: (id, clipId) => call(`${job(id)}/outro`, { method: "PUT", body: JSON.stringify({ clip_id: clipId }) }),
   content: () => call("/api/content"),
