@@ -33,6 +33,18 @@ export function renderAudioTab(s) {
 
 export function renderTextTab(s) {
   const on = cfg(s).subtitles !== false;
+  const c = cfg(s);
+  const FONTS = [
+    ["be-vietnam-pro", "Be Vietnam Pro"],
+    ["roboto", "Roboto"],
+    ["montserrat", "Montserrat"],
+    ["nunito", "Nunito"],
+    ["merriweather", "Merriweather"],
+    ["oswald", "Oswald"],
+    ["playfair", "Playfair Display"],
+  ];
+  const curFont = c.subtitle_font || "be-vietnam-pro";
+  const fontOpts = FONTS.map(([v, l]) => `<option value="${v}" ${curFont === v ? "selected" : ""}>${l}</option>`).join("");
   return `<div class="sec"><div class="sec-title">Chữ trên video</div>${toggle(s, "subtitles", "Hiện phụ đề", "Tắt là bỏ chữ khỏi video")}
       ${on ? "" : `<p class="hint">Phụ đề đang tắt. Bật lại để chỉnh nền, màu và cỡ chữ.</p>`}
       <div class="opt-grid" style="margin-top:8px${on ? "" : ";opacity:.45;pointer-events:none"}">
@@ -45,7 +57,10 @@ export function renderTextTab(s) {
         ${opt(s, "subtitle_size", "md", "Cỡ vừa", "")}
         ${opt(s, "subtitle_size", "lg", "Cỡ lớn", "")}
       </div>
-      <p class="cap-demo ${esc(cfg(s).subtitle_style || "box")} cap-${esc(cfg(s).subtitle_size || "md")}" aria-hidden="true">Nền và chữ xem trước</p>
+      <div class="field" style="margin-top:8px${on ? "" : ";opacity:.45;pointer-events:none"}">
+        <label>Phông chữ<select class="in" data-set="subtitle_font" style="min-height:34px" ${locked(s)}>${fontOpts}</select></label>
+      </div>
+      <p class="cap-demo ${esc(cfg(s).subtitle_style || "box")} cap-${esc(cfg(s).subtitle_size || "md")}" style="font-family:'${esc(FONTS.find(([v]) => v === curFont)?.[1] || "Be Vietnam Pro")}',sans-serif" aria-hidden="true">Nền và chữ xem trước</p>
     </div>
     <div class="sec"><div class="sec-title">Chữ hook (0–5s)</div>${toggle(s, "hook_text", "Hiện câu hook đầu video", "8 từ đầu của kịch bản, chữ vàng phía trên")}</div>`;
 }

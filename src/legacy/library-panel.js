@@ -150,8 +150,8 @@ export function renderLibrary(s) {
   if (pages[s.libTab]) {
     const root = $(`lib-${s.libTab}`);
     root.innerHTML = pages[s.libTab](s);
-    root.querySelectorAll("[data-set]").forEach((el) => el.addEventListener(el.type === "range" ? "change" : "click", () => {
-      const value = el.type === "range" ? Number(el.value) : JSON.parse(el.dataset.value);
+    root.querySelectorAll("[data-set]").forEach((el) => el.addEventListener(el.type === "range" || el.tagName === "SELECT" ? "change" : "click", () => {
+      const value = el.type === "range" ? Number(el.value) : el.tagName === "SELECT" ? el.value : JSON.parse(el.dataset.value);
       const partial = { [el.dataset.set]: value };
       store.draftSettings = { ...(store.draftSettings || {}), ...partial };
       if (store.job && !store.busy) actions.settings(partial);
