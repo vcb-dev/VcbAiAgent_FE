@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import AgentChat from "./components/AgentChat";
 import Rail from "./components/Rail";
+import { studioOnly } from "./features/auth/access";
 import { AuthProvider, useAuth } from "./features/auth/AuthContext";
 import AdminHost from "./pages/AdminHost";
 import LoginPage from "./pages/LoginPage";
@@ -12,6 +13,7 @@ import { refreshRailBadges } from "./legacy/shell.js";
 function Shell() {
   const auth = useAuth();
   const { pathname } = useLocation();
+  const onlyStudio = studioOnly(auth.user);
   const studio = pathname === "/" || pathname === "/studio" || pathname.startsWith("/studio/");
   const [seenStudio, setSeenStudio] = useState(studio);
   const [seenAdmin, setSeenAdmin] = useState(!studio);
@@ -27,6 +29,8 @@ function Shell() {
     const timer = setInterval(refreshRailBadges, 15000);
     return () => clearInterval(timer);
   }, []);
+
+  if (onlyStudio && !studio) return <Navigate to="/studio" replace />;
 
   return (
     <div className={studio ? "studio-app" : "app"}>

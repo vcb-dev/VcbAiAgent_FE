@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Navigate, useNavigate, useSearchParams } from "react-router-dom";
+import { studioOnly } from "../features/auth/access";
 import { useAuth } from "../features/auth/AuthContext";
 import logo from "../../logo-mark.png";
 
@@ -18,7 +19,7 @@ export default function LoginPage() {
   const next = nextPath(params.get("next"));
 
   if (auth.status === "loading") return <div className="auth-splash">Đang kiểm tra phiên…</div>;
-  if (auth.status === "ready") return <Navigate to={next} replace />;
+  if (auth.status === "ready") return <Navigate to={studioOnly(auth.user) ? "/studio" : next} replace />;
 
   async function submit(event) {
     event.preventDefault();
@@ -33,7 +34,7 @@ export default function LoginPage() {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.message || data.detail || "Đăng nhập thất bại");
       auth.setUser(data.user);
-      navigate(next, { replace: true });
+      navigate(studioOnly(data.user) ? "/studio" : next, { replace: true });
     } catch (err) {
       setError(err.message);
     } finally {

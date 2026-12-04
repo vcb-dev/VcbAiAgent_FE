@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { NavLink, useLocation } from "react-router-dom";
+import { studioOnly } from "../features/auth/access.js";
 import { LANGS, lang } from "../legacy/i18n.js";
 import { langMenu } from "../legacy/shell.js";
 import logo from "../../logo-mark.png";
@@ -70,7 +71,10 @@ export default function Rail({ user, onLogout }) {
     try { return localStorage.getItem(RAIL_KEY) === "1"; } catch { return false; }
   });
   const [tip, setTip] = useState(null);
-  const tab = TABS.some(([key]) => key === section) ? section : "more";
+  const onlyStudio = studioOnly(user);
+  const items = onlyStudio ? ITEMS.filter(([key]) => key === "studio") : ITEMS;
+  const tabs = onlyStudio ? TABS.filter(([key]) => key === "studio") : TABS;
+  const tab = tabs.some(([key]) => key === section) ? section : (onlyStudio ? "studio" : "more");
   const code = (LANGS.find((item) => item[0] === lang()) || LANGS[0])[2];
 
   const toggleTheme = () => {
@@ -148,15 +152,17 @@ export default function Rail({ user, onLogout }) {
         <NavLink className="mark" to="/studio" aria-label="VCB Video Agent">
           <img src={logo} alt="" width="36" height="36" />
         </NavLink>
-        {ITEMS.map(([key, label, to]) => (
+        {items.map(([key, label, to]) => (
           <NavLink key={key} className={({ isActive }) => `ri${isActive ? " on" : ""}`} to={to} data-key={key} data-tip={label} aria-label={label} onMouseEnter={showTip}>
             {row(key, label, key === "review" ? <span className="nb" id="nb-review" /> : key === "content" ? <span className="nb" id="nb-content" /> : null)}
           </NavLink>
         ))}
         <div className="grow" />
-        <NavLink className={({ isActive }) => `ri${isActive ? " on" : ""}`} to="/ai" data-key="ai" data-tip="AI · hệ thống" aria-label="AI · hệ thống" onMouseEnter={showTip}>
-          {row("ai", "AI · hệ thống")}
-        </NavLink>
+        {onlyStudio ? null : (
+          <NavLink className={({ isActive }) => `ri${isActive ? " on" : ""}`} to="/ai" data-key="ai" data-tip="AI · hệ thống" aria-label="AI · hệ thống" onMouseEnter={showTip}>
+            {row("ai", "AI · hệ thống")}
+          </NavLink>
+        )}
         <button className="ri" id="theme-btn" type="button" data-tip="Sáng / tối" aria-label="Đổi giao diện sáng tối" onClick={toggleTheme} onMouseEnter={showTip}>
           {row(theme === "dark" ? "sun" : "moon", "Sáng / tối")}
         </button>
@@ -175,7 +181,7 @@ export default function Rail({ user, onLogout }) {
       ) : null}
       {tip && !open ? <div className="rail-tip" style={{ top: tip.top, left: tip.left }}>{tip.text}</div> : null}
       <nav className="tabbar" id="tabbar" aria-label="Điều hướng chính">
-        {TABS.map(([key, label, to]) => (
+        {tabs.map(([key, label, to]) => (
           <NavLink key={key} className={() => `tb${tab === key ? " on" : ""}`} to={to} data-tab={key}>
             <span className="tbi"><Icon name={key} /></span>
             {label}
