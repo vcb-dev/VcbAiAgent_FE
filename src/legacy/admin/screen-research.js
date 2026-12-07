@@ -1,6 +1,6 @@
 // Nghiên cứu đối thủ: thêm kênh (link) → TikHub crawl → AI gắn tag (content / sản phẩm, tuyến, loại SP) → video win
 // → đọc kịch bản (phụ đề / Whisper / Gemini) → AI viết 3 bản HuyK → lưu vào Kho content / dựng video.
-import { api, esc, toast } from "./admin-api.js";
+import { api, esc, swr, toast } from "./admin-api.js";
 import * as DR from "./date-range.js";
 
 const PF = { tiktok: ["TT", "#E11D48", "TikTok"], douyin: ["DY", "#7C3AED", "Douyin"], instagram: ["IG", "#C13584", "Instagram"],
@@ -238,7 +238,11 @@ export async function render(view, ctx) {
   el.style.cssText = "display:flex;flex-direction:column;min-height:100vh";
   view.replaceChildren(el);
   DR.wire(el, (_, r) => { st.dr = r; st.shown = 48; paint(); });
-  let d = await api.research();
+  let d = await swr("research", () => api.research(), (fresh) => {
+    if (!el.isConnected || st.key || ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) return;
+    d = fresh;
+    paint();
+  });
   let v = null, poll = null;
   const products = (ctx.boot?.products || []).slice().sort((a, b) => a.sku.localeCompare(b.sku));
   const route = (params) => {

@@ -2,7 +2,7 @@
 // so the team plans videos for what is in stock. The top (title, numbers, tabs, filters) stays put while the table
 // scrolls; columns sort; a click on a product opens its card (numbers, posted videos, video plan) in a popup; several
 // products can be ticked at once; "Quy tắc lên kế hoạch" makes videos by itself when the stock matches a rule.
-import { api, appUrl, esc, toast } from "./admin-api.js";
+import { api, appUrl, esc, swr, toast } from "./admin-api.js";
 import { money as fmtMoney } from "../i18n.js";
 
 const st = { tab: "prio", q: "", group: "", loc: "", op: "", val: "", src: false, sort: { k: "", dir: -1 }, chk: new Set(), shown: 120,
@@ -182,7 +182,11 @@ export async function render(view, ctx) {
   const el = document.createElement("div");
   el.className = "fscreen inv2";
   view.replaceChildren(el);
-  let [d, R] = await Promise.all([api.inventory(), api.planRules().catch(() => ({ rules: [], stats: {}, fields: {}, ops: [], every: {}, weekdays: [] }))]);
+  let [d, R] = await swr("inventory", () => Promise.all([api.inventory(), api.planRules().catch(() => ({ rules: [], stats: {}, fields: {}, ops: [], every: {}, weekdays: [] }))]), ([dRes, rRes]) => {
+    if (!el.isConnected || st.pop || st.rulesOpen || ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) return;
+    d = dRes; R = rRes;
+    paint();
+  });
   let wfs = [];
   let vids = null, draft = null, prev = null, prevT = 0;
   api.workflows().then((x) => { wfs = x.workflows || []; }).catch(() => {});

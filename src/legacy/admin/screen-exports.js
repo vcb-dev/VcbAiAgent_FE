@@ -1,6 +1,6 @@
 // Đã xuất: every finished video in the output folder (YYMMDD_<nhóm>_<mã SP>_<tên content>[_EN].mp4) — browse, filter by
 // group / language / day, replay, and send one or many to the Telegram bot.
-import { api, appUrl, esc, toast } from "./admin-api.js";
+import { api, appUrl, esc, swr, toast } from "./admin-api.js";
 import { money, isVi } from "../i18n.js";
 import * as DR from "./date-range.js";
 
@@ -98,7 +98,11 @@ export async function render(view, ctx) {
   const el = document.createElement("div");
   el.style.cssText = "display:flex;flex-direction:column;min-height:100vh";
   view.replaceChildren(el);
-  let [data, tg] = await Promise.all([api.exports(), api.telegramStatus().catch(() => ({ ready: false, log: [], sent: {} }))]);
+  let [data, tg] = await swr("exports", () => Promise.all([api.exports(), api.telegramStatus().catch(() => ({ ready: false, log: [], sent: {} }))]), ([dRes, tRes]) => {
+    if (!el.isConnected || selecting || el.querySelector("#x-q") === document.activeElement) return;
+    data = dRes; tg = tRes;
+    paint();
+  });
   if (ctx.params?.[0]) { picked = ctx.params[0]; selecting = false; }   // #/exports/<file name>: open that video
   const days = () => [...new Set(data.items.map((x) => x.made))].slice(0, 60);
   const selbar = () => selecting ? `<div class="box xsel"><strong>${chosen.size} video đã chọn</strong>

@@ -1,6 +1,6 @@
 // Cấu hình quy tắc: content (5A / A4A5 / ngoài VN) và dựng A4.
 // Tab content đọc dạng thẻ + danh sách + bảng; sửa từng mục khi cần.
-import { api, esc, toast } from "./admin-api.js";
+import { api, esc, swr, toast } from "./admin-api.js";
 
 const TABS = [
   ["content", "Quy tắc content"],
@@ -265,7 +265,11 @@ export async function render(view, ctx) {
   el.className = "rscreen";
   view.replaceChildren(el);
   let tab = (ctx.params && ctx.params[0]) === "a4" ? "a4" : "content";
-  let data = await api.rules();
+  let data = await swr("rules", () => api.rules(), (fresh) => {
+    if (!el.isConnected || editing || ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) return;
+    data = fresh;
+    paint();
+  });
   let busy = false;
   let editing = "";
   let docId = (data.content?.docs || [])[0]?.id || "framework";

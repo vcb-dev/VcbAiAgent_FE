@@ -4,6 +4,38 @@ import { appUrl, esc, fmtTime, media, money } from "../format-helpers.js";
 
 export { appUrl, esc, fmtTime, media, money };
 
+const SWR_PREFIX = "vcb-swr-";
+
+export function clearSwrCache() {
+  try {
+    for (let i = sessionStorage.length - 1; i >= 0; i -= 1) {
+      const k = sessionStorage.key(i);
+      if (k && (k.startsWith(SWR_PREFIX) || k.startsWith("vcb-cache-") || k === "vcb-boot-v1")) {
+        sessionStorage.removeItem(k);
+      }
+    }
+  } catch { /* ignore */ }
+}
+
+/** Stale-While-Revalidate qua sessionStorage: trả cache ngay khi reload, nền fetch bản mới và gọi onFresh(fresh). */
+export async function swr(key, fetcher, onFresh) {
+  let cached = null;
+  try {
+    const raw = sessionStorage.getItem(SWR_PREFIX + key);
+    if (raw) cached = JSON.parse(raw);
+  } catch { /* ignore */ }
+  const run = async () => {
+    const fresh = await fetcher();
+    try { sessionStorage.setItem(SWR_PREFIX + key, JSON.stringify(fresh)); } catch { /* quota */ }
+    return fresh;
+  };
+  if (cached !== null) {
+    run().then((fresh) => onFresh?.(fresh)).catch(() => {});
+    return cached;
+  }
+  return run();
+}
+
 async function call(path, options = {}) {
   const { timeoutMs, ...rest } = options;
   const method = String(rest.method || "GET").toUpperCase();

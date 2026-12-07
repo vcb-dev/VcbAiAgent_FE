@@ -22,17 +22,44 @@ const ALIAS = { g2: "review" };
 const same = (a, b) => a.length === b.length && a.every((item, index) => item === b[index]);
 
 const boot = { current: null, inflight: null };
+const BOOT_KEY = "vcb-boot-v1";
 const EMPTY_BOOT = { library: [], products: [], templates: [], samples: [], clip_count: 0, music: [], emotions: {}, settings_defaults: {} };
 const NEEDS_BOOT = new Set(["fx", "inventory", "research", "ai"]);
 
+function readBootCache() {
+  try {
+    const raw = sessionStorage.getItem(BOOT_KEY);
+    if (!raw) return null;
+    const obj = JSON.parse(raw);
+    if (obj && Date.now() - (obj.at || 0) < 5 * 60 * 1000 && obj.data) return obj.data;
+  } catch { /* ignore */ }
+  return null;
+}
+function writeBootCache(data) {
+  try { sessionStorage.setItem(BOOT_KEY, JSON.stringify({ at: Date.now(), data })); } catch { /* quota */ }
+}
+
 async function ensureBoot() {
   if (boot.current) return boot.current;
+  const cached = readBootCache();
+  if (cached) {
+    boot.current = cached;
+    if (!boot.inflight) {
+      boot.inflight = api.bootstrap(true).then((fresh) => {
+        boot.current = fresh;
+        writeBootCache(fresh);
+        return fresh;
+      }).catch(() => boot.current).finally(() => { boot.inflight = null; });
+    }
+    return boot.current;
+  }
   if (!boot.inflight) {
     boot.inflight = (async () => {
       let last = null;
       for (let i = 0; i < 3; i++) {
         try {
           boot.current = await api.bootstrap(true);
+          writeBootCache(boot.current);
           return boot.current;
         } catch (err) {
           last = err;
@@ -57,10 +84,6 @@ async function openScreen(view, bar, state, pathname) {
   const name = ALIAS[parts[0]] || parts[0] || "content";
   const key = SCREENS[name] ? name : "content";
   const params = parts.slice(1).map(decodeURIComponent);
-  if (key === "fx" || key === "jobs" || key === "workflow") {
-    const stale = state.alive.get(key);
-    if (stale) { stale.cleanup?.(); stale.stage.remove(); state.alive.delete(key); }
-  }
   const cached = state.alive.get(key);
   if (cached) {
     let ok = same(cached.params, params);

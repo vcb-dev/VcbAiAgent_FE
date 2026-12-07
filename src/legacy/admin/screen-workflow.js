@@ -1,6 +1,6 @@
 // Workflow: khớp Job · tự động — một lịch = một tiếng + một tuyến A1…A5.
 // Sơ đồ: lịch → ngôn ngữ & giọng → nhạc → content → footage A4 → dựng → duyệt nháp → AI chấm → đăng → học.
-import { api, esc, toast } from "./admin-api.js";
+import { api, esc, swr, toast } from "./admin-api.js";
 
 const G = { trig: "g-trig", content: "g-content", build: "g-build", check: "g-check", out: "g-out", learn: "g-learn", warn: "g-warn" };
 const DAYS = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
@@ -633,8 +633,18 @@ export async function render(view, ctx) {
   const el = document.createElement("div");
   el.style.cssText = "display:flex;flex-direction:column;height:100vh";
   view.replaceChildren(el);
-  let D = await api.workflows();
-  try { D.win = (await api.social()).settings.win_views; } catch { D.win = 100000; }
+  let D = await swr("workflow", async () => {
+    const [wf, soc] = await Promise.allSettled([api.workflows(), api.social()]);
+    if (wf.status !== "fulfilled") throw wf.reason;
+    const out = wf.value;
+    out.win = soc.status === "fulfilled" ? (soc.value?.settings?.win_views ?? 100000) : 100000;
+    return out;
+  }, (fresh) => {
+    if (!el.isConnected || dirty || ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) return;
+    D = fresh;
+    pick();
+    paint();
+  });
   let w = null, dirty = false;
   const pick = () => {
     S.cat = catalog(D);

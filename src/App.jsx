@@ -8,6 +8,7 @@ import AdminHost from "./pages/AdminHost";
 import LoginPage from "./pages/LoginPage";
 import StudioPage from "./pages/StudioPage";
 import { initI18n } from "./legacy/i18n.js";
+import { clearSwrCache } from "./legacy/admin/admin-api.js";
 import { refreshRailBadges } from "./legacy/shell.js";
 
 function Shell() {
@@ -25,8 +26,8 @@ function Shell() {
 
   useEffect(() => {
     initI18n();
-    const initial = setTimeout(refreshRailBadges, 350);
-    const timer = setInterval(refreshRailBadges, 15000);
+    const initial = setTimeout(refreshRailBadges, 800);
+    const timer = setInterval(refreshRailBadges, 30000);
     return () => { clearTimeout(initial); clearInterval(timer); };
   }, []);
 
@@ -38,7 +39,7 @@ function Shell() {
         await fetch("/api/v1/auth/logout", { method: "POST" });
         try {
           localStorage.removeItem("vcb-footage-skus");
-          sessionStorage.removeItem("vcb-cache-content-v1");
+          clearSwrCache();
         } catch { /* ignore */ }
         auth.clear();
       }} />

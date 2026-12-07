@@ -1,6 +1,6 @@
 // Duyệt: Video (hàng chờ · xem · kiểm tra · duyệt/sửa/loại) và Gắn nhãn clip (AI đoán công đoạn, bấm Đúng / Loại).
 // Replaces the old "Hàng duyệt" + "Bàn duyệt G2" screens; #/g2/<job> links land here.
-import { api, appUrl, esc, media, thumbImg, toast } from "./admin-api.js";
+import { api, appUrl, esc, media, swr, thumbImg, toast } from "./admin-api.js";
 import { money } from "../i18n.js";
 
 const QUEUE = ["waiting_g2", "missing_asset", "rendering", "created"];
@@ -109,7 +109,11 @@ export async function render(view, ctx) {
   const el = document.createElement("div");
   el.style.cssText = "display:flex;flex-direction:column;min-height:100vh";
   view.replaceChildren(el);
-  let [q, { jobs, reject_reasons: rejectReasons }] = await Promise.all([api.tagQueue(), api.jobs()]);
+  let [q, { jobs, reject_reasons: rejectReasons }] = await swr("review", () => Promise.all([api.tagQueue(), api.jobs()]), ([qRes, jRes]) => {
+    if (!el.isConnected) return;
+    q = qRes; jobs = jRes.jobs; rejectReasons = jRes.reject_reasons;
+    paint();
+  });
   cur = ctx.params[0] || null;
   opened = !!cur;
   if (cur) tab = "video";

@@ -1,5 +1,5 @@
 // FX: Template dựng · Nhạc nền (nghe thử) · Chữ & hiệu ứng (phụ đề, chuyển cảnh, màu, mặc định, quy tắc).
-import { api, appUrl, esc, toast } from "./admin-api.js";
+import { api, appUrl, esc, swr, toast } from "./admin-api.js";
 
 const ROLE_VI = { hook: "Hook", product_hero: "Sản phẩm", product_final: "Hoàn thiện", huyk_talk: "HuyK nói", craft: "Chế tác",
   content_illustration: "Minh họa", outro: "Outro", huyk_silent: "HuyK im", hook_visual: "Hook hình", stock: "Stock" };
@@ -127,7 +127,12 @@ export async function render(view, ctx) {
   const el = document.createElement("div");
   el.style.cssText = "display:flex;flex-direction:column;min-height:100vh";
   view.replaceChildren(el);
-  let info = await api.templates();
+  let info = await swr("fx", () => api.templates(), (fresh) => {
+    if (!el.isConnected || ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) return;
+    info = fresh;
+    ctx.boot.templates = info.templates;
+    paint();
+  });
   if (!draft && info.templates.length) startEdit(info, info.templates[0].id);
   const paint = () => {
     const t = (k, l) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${tab === k}">${l}</button>`;
