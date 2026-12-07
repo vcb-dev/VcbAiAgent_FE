@@ -92,9 +92,31 @@ export function renderTextTab(s) {
 
 export function renderEffectsTab(s) {
   return `<div class="sec"><div class="sec-title">Chuyển cảnh giữa các phần</div><div class="opt-grid">
-      ${opt(s, "transition", "cut", "Cắt thẳng", "nhịp nhanh")}${opt(s, "transition", "dip", "Mờ qua đen", "0,18s mỗi biên")}</div></div>
+      ${opt(s, "transition", "cut", "Cắt thẳng", "nhịp nhanh")}
+      ${opt(s, "transition", "dip", "Mờ qua đen", "fade đen 0,18s")}
+      ${opt(s, "transition", "fade", "Mờ hoà", "cross-fade 0,2s")}
+      ${opt(s, "transition", "slide", "Trượt ngang", "shot sau đẩy shot trước")}
+      ${opt(s, "transition", "zoom_in", "Zoom vào", "phóng dần rồi cắt")}
+      ${opt(s, "transition", "zoom_out", "Zoom ra", "thu dần rồi cắt")}
+      ${opt(s, "transition", "whip", "Whip pan", "lia máy mờ nhòe")}
+      ${opt(s, "transition", "flash", "Chớp sáng", "trắng chớp 0,08s")}</div></div>
+    <div class="sec"><div class="sec-title">Hiệu ứng trong cảnh</div><div class="opt-grid">
+      ${opt(s, "clip_fx", "none", "Không", "giữ nguyên")}
+      ${opt(s, "clip_fx", "ken_burns", "Ken Burns", "zoom chậm + pan")}
+      ${opt(s, "clip_fx", "slow_zoom", "Zoom chậm", "1.0 → 1.08")}
+      ${opt(s, "clip_fx", "shake", "Rung nhẹ", "vibe nhịp")}
+      ${opt(s, "clip_fx", "blur_vignette", "Mờ viền", "focus vào giữa")}
+      ${opt(s, "clip_fx", "glow", "Phát sáng", "highlight trang sức")}
+      ${opt(s, "clip_fx", "mirror", "Gương kép", "reflection nhẹ")}
+      ${opt(s, "clip_fx", "rgb_split", "Lệch RGB", "glitch digital")}</div>
+      <p class="hint" style="margin-top:6px">Áp cho mọi shot trong video (trừ outro). Có thể ghi đè từng shot ở timeline (lượt sau).</p></div>
     <div class="sec"><div class="sec-title">Bộ lọc màu</div><div class="opt-grid">
-      ${opt(s, "color", "none", "Gốc", "không chỉnh")}${opt(s, "color", "warm", "Trang sức ấm", "vàng, đá ấm")}${opt(s, "color", "cool", "Bạc lạnh", "bạc, đá xanh")}</div></div>
+      ${opt(s, "color", "none", "Gốc", "không chỉnh")}
+      ${opt(s, "color", "warm", "Trang sức ấm", "vàng, đá ấm")}
+      ${opt(s, "color", "cool", "Bạc lạnh", "bạc, đá xanh")}
+      ${opt(s, "color", "high_contrast", "Tương phản cao", "đậm · nổi khối")}
+      ${opt(s, "color", "soft_film", "Film mềm", "grain nhẹ")}
+      ${opt(s, "color", "bw", "Trắng đen", "cổ điển")}</div></div>
     <div class="sec"><div class="sec-title">Logo thương hiệu</div>${s.job && s.job.lang !== "vi"
       ? `<p class="hint">Bản ${(s.job.lang || "").toUpperCase()} không hiện logo. Logo chỉ gắn trên bản tiếng Việt (cùng outro HuyK).</p>`
       : toggle(s, "logo", "Logo HuyK ở outro", "chỉ phủ khi clip outro chưa có logo · không gắn lên cảnh chế tác · chỉ bản tiếng Việt")}</div>`;
