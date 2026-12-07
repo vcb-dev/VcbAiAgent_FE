@@ -7,7 +7,10 @@ const $ = (id) => document.getElementById(id);
 const tc = (s) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${(s % 60).toFixed(1).padStart(4, "0")}`;
 let loadedUrl = "";
 
-export function initPlayer() {
+export function initPlayer(signal) {
+  loadedUrl = "";
+  clearInterval(barTimer);
+  signal?.addEventListener("abort", () => clearInterval(barTimer), { once: true });
   const v = $("player");
   const sync = () => {
     const t = v.currentTime || 0;
@@ -22,7 +25,7 @@ export function initPlayer() {
     if (["TEXTAREA", "INPUT", "SELECT"].includes(e.target.tagName)) return;
     if (e.code === "Space") { e.preventDefault(); v.paused ? v.play() : v.pause(); }
     if ((e.metaKey || e.ctrlKey) && e.key === "z" && store.job?.history?.length && !store.busy) { e.preventDefault(); actions.undo(); }
-  });
+  }, signal ? { signal } : undefined);
 }
 
 let barTimer = 0;

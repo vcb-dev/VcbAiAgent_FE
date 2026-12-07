@@ -992,7 +992,8 @@ export function paintScriptAudio(force = false) {
   range?.addEventListener("change", () => pick({ music_volume: Number(range.value) }));
 }
 
-export async function initScriptPanel() {
+export async function initScriptPanel(signal) {
+  Object.assign(st, { items: [], content: null, voice: null, scriptAtVoice: "", lang: "vi", trSeq: 0, a4: null });
   combo($("product-select"));
   combo($("content-select"));
   combo($("template-select"));
@@ -1034,10 +1035,11 @@ export async function initScriptPanel() {
   }).catch(() => { st.items = []; contentOptions(); });
   api.voiceStatus().then((vs) => { st.omni = vs.omni; st.minimax = vs.minimax; paintVoice(); }).catch(() => {});
   const poll = setInterval(async () => {
-    if (st.minimax?.voices?.length) return clearInterval(poll);
+    if (signal?.aborted || st.minimax?.voices?.length) return clearInterval(poll);
     await refreshVoices();
     if (st.minimax?.voices?.length) clearInterval(poll);
   }, 5000);
+  signal?.addEventListener("abort", () => clearInterval(poll), { once: true });
   paintVoice();
   const q = new URLSearchParams(location.search);
   if (q.get("sku") && store.boot.products.some((p) => p.sku === q.get("sku"))) { $("product-select").value = q.get("sku"); showSteps(); }

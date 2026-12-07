@@ -1,7 +1,9 @@
 import { useEffect } from "react";
-import { startStudio } from "../legacy/studio-app.js";
+import { startStudio, stopStudio } from "../legacy/studio-app.js";
 
 export default function StudioPage({ hidden = false }) {
+  useEffect(() => () => stopStudio(), []);
+
   useEffect(() => {
     if (hidden) return undefined;
     startStudio().catch((err) => {

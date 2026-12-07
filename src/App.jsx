@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import AgentChat from "./components/AgentChat";
 import Rail from "./components/Rail";
-import { studioOnly } from "./features/auth/access";
+import { canAccess } from "./features/auth/access";
 import { AuthProvider, useAuth } from "./features/auth/AuthContext";
 import AdminHost from "./pages/AdminHost";
 import LoginPage from "./pages/LoginPage";
@@ -14,7 +14,8 @@ import { refreshRailBadges } from "./legacy/shell.js";
 function Shell() {
   const auth = useAuth();
   const { pathname } = useLocation();
-  const onlyStudio = studioOnly(auth.user);
+  const section = pathname === "/" ? "studio" : (pathname.split("/").filter(Boolean)[0] || "studio");
+  const allowed = canAccess(auth.user, section);
   const studio = pathname === "/" || pathname === "/studio" || pathname.startsWith("/studio/");
   const [seenStudio, setSeenStudio] = useState(studio);
   const [seenAdmin, setSeenAdmin] = useState(!studio);
@@ -31,7 +32,7 @@ function Shell() {
     return () => { clearTimeout(initial); clearInterval(timer); };
   }, []);
 
-  if (onlyStudio && !studio) return <Navigate to="/studio" replace />;
+  if (!allowed) return <Navigate to="/studio" replace />;
 
   return (
     <div className={studio ? "studio-app" : "app"}>
@@ -39,6 +40,7 @@ function Shell() {
         await fetch("/api/v1/auth/logout", { method: "POST" });
         try {
           localStorage.removeItem("vcb-footage-skus");
+          sessionStorage.removeItem("vcb-boot-v1");
           clearSwrCache();
         } catch { /* ignore */ }
         auth.clear();

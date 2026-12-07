@@ -60,12 +60,14 @@ function pullFootage(s) {
 }
 const $ = (id) => document.getElementById(id);
 
-export function initLibrary() {
+export function initLibrary(signal) {
+  footageKey = "";
+  footageShown = 60;
   $("lib-tabs").innerHTML = TABS.map(([id, label]) => `<button class="lib-tab" data-lib="${id}">${ICONS[id]}${label}</button>`).join("");
   $("lib-tabs").querySelectorAll("[data-lib]").forEach((b) => b.addEventListener("click", () => setUi({ libTab: b.dataset.lib })));
   $("lib-body").innerHTML = TABS.map(([id]) => `<div id="lib-${id}" class="lib-page"></div>`).join("");
   $("lib-script").innerHTML = scriptForm(store.boot);
-  initScriptPanel();
+  initScriptPanel(signal);
 }
 
 function summary(job) {

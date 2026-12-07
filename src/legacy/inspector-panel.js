@@ -82,6 +82,7 @@ function wireScene(el, part, shot) {
 }
 
 export function initInspector() {
+  lastKey = "";
   $("insp-tabs").innerHTML = TABS.map(([id, label]) => `<button class="insp-tab" data-insp="${id}">${label}</button>`).join("");
   $("insp-tabs").querySelectorAll("[data-insp]").forEach((b) => b.addEventListener("click", () => setUi({ inspTab: b.dataset.insp })));
 }
