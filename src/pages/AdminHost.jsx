@@ -23,6 +23,7 @@ const same = (a, b) => a.length === b.length && a.every((item, index) => item ==
 
 const boot = { current: null, inflight: null };
 const EMPTY_BOOT = { library: [], products: [], templates: [], samples: [], clip_count: 0, music: [], emotions: {}, settings_defaults: {} };
+const NEEDS_BOOT = new Set(["fx", "inventory", "research", "ai"]);
 
 async function ensureBoot() {
   if (boot.current) return boot.current;
@@ -95,7 +96,7 @@ async function openScreen(view, bar, state, pathname) {
   stage.innerHTML = `<div class="page"><p class="muted pad">Đang tải…</p></div>`;
   const late = setTimeout(swap, 400);
   try {
-    if (!boot.current) ensureBoot();
+    if (!boot.current && NEEDS_BOOT.has(key)) await ensureBoot();
     const mod = await SCREENS[key]();
     await mod.render(stage, {
       boot: boot.current || { ...EMPTY_BOOT },
@@ -105,8 +106,14 @@ async function openScreen(view, bar, state, pathname) {
       setUpdate: (fn) => { entry.update = fn; },
       setShow: (fn) => { entry.show = fn; },
     });
+    if (!boot.current) setTimeout(() => { ensureBoot().catch(() => {}); }, 1500);
   } catch (err) {
-    stage.innerHTML = `<div class="page"><div class="box pad"><h2>Không tải được màn hình</h2><p class="muted">${esc(err.message)}</p></div></div>`;
+    stage.innerHTML = `<div class="page"><div class="box pad"><h2>Không tải được màn hình</h2><p class="muted">${esc(err.message)}</p><button type="button" class="btn pri" data-host-retry>Thử lại</button></div></div>`;
+    stage.querySelector("[data-host-retry]")?.addEventListener("click", () => {
+      state.alive.delete(key);
+      stage.remove();
+      openScreen(view, bar, state, pathname).catch((e) => toast(e.message, true));
+    });
   }
   clearTimeout(slow);
   clearTimeout(late);
@@ -137,8 +144,11 @@ export default function AdminHost() {
 
   useEffect(() => {
     const go = () => Object.values(SCREENS).forEach((load) => load().catch(() => {}));
-    if ("requestIdleCallback" in window) requestIdleCallback(go, { timeout: 4000 });
-    else setTimeout(go, 1500);
+    const t = setTimeout(() => {
+      if ("requestIdleCallback" in window) requestIdleCallback(go, { timeout: 4000 });
+      else go();
+    }, 5000);
+    return () => clearTimeout(t);
   }, []);
 
   useEffect(() => {

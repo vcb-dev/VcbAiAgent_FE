@@ -25,9 +25,9 @@ function Shell() {
 
   useEffect(() => {
     initI18n();
-    refreshRailBadges();
+    const initial = setTimeout(refreshRailBadges, 350);
     const timer = setInterval(refreshRailBadges, 15000);
-    return () => clearInterval(timer);
+    return () => { clearTimeout(initial); clearInterval(timer); };
   }, []);
 
   if (onlyStudio && !studio) return <Navigate to="/studio" replace />;
@@ -36,7 +36,10 @@ function Shell() {
     <div className={studio ? "studio-app" : "app"}>
       <Rail user={auth.user} onLogout={async () => {
         await fetch("/api/v1/auth/logout", { method: "POST" });
-        try { localStorage.removeItem("vcb-footage-skus"); } catch { /* ignore */ }
+        try {
+          localStorage.removeItem("vcb-footage-skus");
+          sessionStorage.removeItem("vcb-cache-content-v1");
+        } catch { /* ignore */ }
         auth.clear();
       }} />
       {seenStudio ? <StudioPage hidden={!studio} /> : null}

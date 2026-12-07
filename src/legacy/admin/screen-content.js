@@ -297,21 +297,66 @@ function topicsView() {
 
 const fileB64 = (file) => new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = bad; r.readAsDataURL(file); });
 
+const CACHE_KEY = "vcb-cache-content-v1";
+function readContentCache() {
+  try {
+    const raw = sessionStorage.getItem(CACHE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch { return null; }
+}
+function writeContentCache(payload) {
+  try { sessionStorage.setItem(CACHE_KEY, JSON.stringify(payload)); } catch { /* quota */ }
+}
+
 export async function render(view, ctx) {
   const el = document.createElement("div");
   el.style.cssText = "display:flex;flex-direction:column;min-height:100vh";
   view.replaceChildren(el);
   DR.wire(el, (_, r) => { f.dr = r; paint(); });
-  const load = async () => {
-    const [c, a, st] = await Promise.all([api.content(), api.automation(), api.stories()]);
-    data = c; data.products = a.products; data.stories = st.items; data.storyTypes = st.types; data.storyWin = st.win;
-  };
-  await load();
   const paint = () => {
+    if (!data) return;
     el.innerHTML = header() + (tab === "scripts" ? scriptsView() : tab === "stories" ? storiesView() : topicsView());
     if (reviewOpen) el.querySelector(".ct-rev-dlg")?.focus();
   };
-  paint();
+  const applyLoaded = (c, st) => {
+    data = c;
+    data.products = c.products || ctx.boot?.products || [];
+    data.stories = st?.items || [];
+    data.storyTypes = st?.types || {};
+    data.storyWin = st?.win || "content_win";
+    writeContentCache({ c, st });
+  };
+  const load = async () => {
+    const [cRes, stRes] = await Promise.allSettled([api.content(), api.stories()]);
+    if (cRes.status !== "fulfilled") throw cRes.reason;
+    const c = cRes.value;
+    const st = stRes.status === "fulfilled" ? stRes.value : { items: data?.stories || [], types: data?.storyTypes || {}, win: data?.storyWin || "content_win" };
+    applyLoaded(c, st);
+  };
+  const showError = (err) => {
+    el.innerHTML = `<div class="page"><div class="box pad"><h2>Không tải được Kho content</h2><p class="muted">${esc(err?.message || "Lỗi kết nối")}</p><button type="button" class="btn pri" id="ct-retry">Thử lại</button></div></div>`;
+    el.querySelector("#ct-retry")?.addEventListener("click", () => {
+      el.innerHTML = `<div class="page"><p class="muted pad">Đang tải…</p></div>`;
+      load().then(paint).catch(showError);
+    });
+  };
+  const cached = readContentCache();
+  if (cached?.c?.items) {
+    applyLoaded(cached.c, cached.st);
+    paint();
+    load().then(() => {
+      if (!el.isConnected || editing || storyEdit || reviewOpen) return;
+      if (document.activeElement?.id === "c-q") return;
+      paint();
+    }).catch(() => {});
+  } else {
+    try {
+      await load();
+      paint();
+    } catch (err) {
+      showError(err);
+    }
+  }
   const reload = async () => { await load(); paint(); ctx.refreshBadges(); };
   const paintDetail = () => { const d = el.querySelector("#detail"); if (d) d.innerHTML = detail(openId ? data.items.find((c) => c.id === openId) : null); };
   const confirmDelete = (btn) => {
@@ -409,7 +454,7 @@ export async function render(view, ctx) {
       if (t.dataset.job) {
         const sku = el.querySelector("#d-sku").value;
         t.disabled = true; t.textContent = "Đang dựng…";
-        const job = await api.createJob({ content_id: t.dataset.job, sku, lang: el.querySelector("#d-lang")?.value || "vi", template_id: "auto", planner: ctx.boot.claude_available ? "claude" : "rules", render: true, preview: true });
+        const job = await api.createJob({ content_id: t.dataset.job, sku, lang: el.querySelector("#d-lang")?.value || "vi", template_id: "auto", planner: (data.claude_available ?? ctx.boot?.claude_available) ? "claude" : "rules", render: true, preview: true });
         toast("Đã tạo video · đang dựng"); location.hash = `#/review/${job.id}`; return;
       }
       if (t.id === "c-addtopic") { const n = el.querySelector("#c-newtopic").value; await api.topicAdd(n); await reload(); toast("Đã thêm chủ đề"); return; }
