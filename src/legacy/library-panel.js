@@ -3,10 +3,10 @@ import { api } from "./api-client.js";
 import { actions, currentPart, currentShot, setUi, store } from "./editor-store.js";
 import { ICONS } from "./editor-icons.js";
 import { esc, media, money } from "./format-helpers.js";
-import { renderTextTab, renderEffectsTab, renderAiTab } from "./library-option-tabs.js";
+import { renderTextTab, renderEffectsTab } from "./library-option-tabs.js";
 import { initScriptPanel, paintScriptAudio, scriptForm } from "./script-panel.js";
 
-const TABS = [["script", "Kịch bản"], ["text", "Văn bản"], ["effects", "Hiệu ứng"], ["ai", "AI"]];
+const TABS = [["script", "Kịch bản"], ["text", "Văn bản"], ["effects", "Hiệu ứng"]];
 // Two footage libraries: product craft source (per SKU) and HuyK character source (D:\SOURCE\HuyK\1. VN).
 const SCOPES = [["upload", "Tải lên"], ["sku", "SP · đúng SPU"], ["product", "SP · tất cả"], ["huyk", "HuyK"], ["illus", "Minh hoạ AI"], ["web", "Từ mạng"], ["collected", "Sưu tầm"]];
 const scopeOf = (c) => (c.library === "upload" ? "upload" : c.library === "web" ? "web" : c.library === "illus" ? "illus" : c.library === "huyk" ? "huyk" : c.rights === "collected" ? "collected" : c.product_set ? "product" : "shared");
@@ -146,7 +146,7 @@ export function renderLibrary(s) {
   if (s.job) $("job-summary").innerHTML = summary(s.job);
   $("build-btn").disabled = !!s.busy;
   paintScriptAudio();
-  const pages = { text: renderTextTab, effects: renderEffectsTab, ai: renderAiTab };
+  const pages = { text: renderTextTab, effects: renderEffectsTab };
   if (pages[s.libTab]) {
     const root = $(`lib-${s.libTab}`);
     root.innerHTML = pages[s.libTab](s);
