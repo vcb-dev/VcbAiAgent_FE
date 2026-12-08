@@ -81,7 +81,7 @@ export const api = {
   collection: () => call("/api/collection"),
   collectionTopic: (name) => call("/api/collection/topics", { method: "POST", body: JSON.stringify({ name }) }),
   collectionUpload: async (file, topic) => {
-    const CHUNK = 32 * 1024 * 1024;
+    const CHUNK = 3 * 1024 * 1024;
     let uid = "";
     for (let off = 0; off < file.size || off === 0; off += CHUNK) {
       const last = off + CHUNK >= file.size ? 1 : 0;
@@ -93,6 +93,7 @@ export const api = {
       if (!res.ok) {
         let detail = res.statusText;
         try { detail = (await res.json()).detail || detail; } catch { /* non-JSON */ }
+        if (res.status === 413) detail = "File quá lớn cho một lần gửi. Thử lại video này.";
         throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
       }
       const data = await res.json();

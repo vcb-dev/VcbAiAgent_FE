@@ -3,7 +3,7 @@
 import { api, appUrl, esc, media, swr, thumbImg, toast } from "./admin-api.js";
 import { money } from "../i18n.js";
 
-const QUEUE = ["waiting_g2", "missing_asset", "rendering", "created"];
+const QUEUE = ["waiting_g2"];
 let tab = "video";
 let cur = null;
 let reasons = new Set();
@@ -55,7 +55,7 @@ function videoView(jobs, job, rejectReasons) {
   const list = queueList(jobs, job && jobs.find((j) => j.id === job.id));
   if (!job) {
     return `<div class="split"><aside class="side-l" aria-label="Hàng chờ">${list.map(qrow).join("") || '<div class="empty">Không có video chờ duyệt.</div>'}</aside>
-      <section class="stage"><div class="empty">${list.length ? "Chọn một video ở hàng chờ." : "Hết video chờ duyệt. Video mới vào đây khi dựng xong."}</div></section></div>`;
+      <section class="stage"><div class="empty">${list.length ? "Chọn một video ở hàng chờ." : "Chưa có job mới chờ duyệt. Video dựng trong Studio không vào đây."}</div></section></div>`;
   }
   const r = job.render;
   const hd = r.status === "done" && r.quality !== "preview";

@@ -12,7 +12,7 @@ const MODE_HINT = {
 };
 const COLS = [
   ["Nháp", ["draft", "created"], ""], ["Đang dựng", ["rendering"], "run"], ["Chờ duyệt", ["waiting_g2", "missing_asset"], "warn"],
-  ["Đã duyệt", ["passed", "capcut"], "ok"], ["Lỗi", ["render_error", "rejected"], "bad"],
+  ["Đã duyệt", ["passed", "capcut", "rendered"], "ok"], ["Lỗi", ["render_error", "rejected"], "bad"],
 ];
 const selected = new Set();
 let selecting = false;
@@ -489,7 +489,7 @@ function kcard(j) {
   const c = j.content;
   const title = c?.title || j.product_name || "Kịch bản tay";
   const busy = ["rendering", "created"].includes(j.state);
-  const note = j.state === "missing_asset" ? `${j.gaps || ""} phần thiếu cảnh` : j.state === "render_error" ? (j.error ? shortErr(j.error) : "Render lỗi") : j.state === "rejected" ? (j.review?.[0]?.reason || "Đã loại")
+  const note = j.state === "rendered" ? "Đã dựng" : j.state === "missing_asset" ? `${j.gaps || ""} phần thiếu cảnh` : j.state === "render_error" ? (j.error ? shortErr(j.error) : "Render lỗi") : j.state === "rejected" ? (j.review?.[0]?.reason || "Đã loại")
     : j.state === "waiting_g2" && j.quality === "preview" ? "Bản nháp 360p" : j.state === "passed" ? "Đã xuất HD" : "";
   return `<article class="kcard">
     ${selecting ? `<input type="checkbox" class="chk" data-sel="${esc(j.id)}" aria-label="Chọn" ${selected.has(j.id) ? "checked" : ""}>` : ""}
