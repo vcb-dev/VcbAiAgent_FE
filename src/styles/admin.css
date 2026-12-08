@@ -811,9 +811,9 @@ button.witem:hover { border-color: var(--accent); } .witem.sel { outline: 2px so
 .cc-side h2, .cc-head h2, .cc-form h2, .cc-pick-box h2, .cc-queue h3 { margin: 0; font-size: 15px; }
 .cc-add { display: flex; gap: 8px; align-items: center; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
 .cc-add .in { flex: 1; min-width: 0; min-height: 36px; }
-.cc-topics { display: flex; flex-direction: column; gap: 2px; }
+.cc-topics { display: flex; flex-direction: column; gap: 2px; position: relative; }
 .cc-side-empty { margin: 8px 4px; color: var(--muted); font-size: 13px; }
-.cc-topic { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: left; padding: 8px 10px; border-radius: 10px; border: 0; background: transparent; color: inherit; cursor: pointer; }
+.cc-topic { display: flex; flex: 0 0 auto; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: left; padding: 8px 10px; border-radius: 10px; border: 0; background: transparent; color: inherit; cursor: pointer; position: relative; }
 .cc-topic:hover { background: var(--chip-bg); }
 .cc-topic.on { background: var(--ink); color: var(--bg); }
 .cc-topic.on .muted { color: inherit; opacity: .75; }

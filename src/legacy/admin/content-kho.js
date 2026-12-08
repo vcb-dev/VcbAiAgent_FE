@@ -45,6 +45,59 @@ export function consumeDraft() {
 }
 
 const pinned = new Set();
+const savingTopic = new Set();
+let topicJob = null;
+
+function topicKey(name) {
+  return String(name || "").trim().toLocaleLowerCase("vi");
+}
+
+export function takeTopicJob() {
+  const job = topicJob;
+  topicJob = null;
+  return job;
+}
+
+export function beginTopic(name) {
+  const title = String(name || "").trim();
+  const key = topicKey(title);
+  if (!title) return null;
+  const same = (t) => topicKey(t.name) === key;
+  if (savingTopic.has(key)) {
+    const pending = (pack.topics || []).find(same);
+    if (pending) topicId = pending.id;
+    return pending ? { id: pending.id, done: Promise.resolve(pending) } : null;
+  }
+  const found = (pack.topics || []).find((t) => same(t) && !String(t.id).startsWith("new_"));
+  if (found) {
+    topicId = found.id;
+    composing = false;
+    return { id: found.id, done: Promise.resolve(found) };
+  }
+  const id = "new_" + Math.random().toString(36).slice(2, 10);
+  const topic = { id, name: title, owner_id: String(viewer().id || ""), user: viewer().name || "" };
+  topicId = id;
+  composing = false;
+  pinned.add(id);
+  savingTopic.add(key);
+  pack = { ...pack, topics: [topic, ...(pack.topics || []).filter((t) => t.id !== id)] };
+  const done = api.contentCollectTopic(title).then((saved) => {
+    savingTopic.delete(key);
+    pinned.delete(id);
+    if (saved?.id) pinned.add(saved.id);
+    if (topicId === id) topicId = saved.id;
+    pack = { ...pack, topics: [saved, ...(pack.topics || []).filter((t) => t.id !== id && t.id !== saved.id)] };
+    return saved;
+  }).catch(async (err) => {
+    savingTopic.delete(key);
+    pinned.delete(id);
+    pack = { ...pack, topics: (pack.topics || []).filter((t) => t.id !== id) };
+    if (topicId === id) topicId = (pack.topics || [])[0]?.id || "";
+    try { await load(); } catch { /* giữ danh sách vừa gỡ */ }
+    throw err;
+  });
+  return { id, done };
+}
 
 export async function load() {
   const data = await api.contentCollect();
@@ -113,7 +166,7 @@ function adminBar() {
 
 function topicList() {
   const rows = topics().map((t) => `<button type="button" class="cc-topic${t.id === topicId ? " on" : ""}" data-cc-topic="${esc(t.id)}"><b>${esc(t.name)}</b>${isAdmin() && t.user ? `<span class="muted small">${esc(t.user)}</span>` : ""}</button>`).join("");
-  const add = writingSelf() ? `<form id="cc-topic-form" class="cc-add"><input class="in" id="cc-topic-name" placeholder="Tên chủ đề" maxlength="80"><button class="btn sm" type="submit">Tạo</button></form>` : "";
+  const add = writingSelf() ? `<form id="cc-topic-form" class="cc-add" autocomplete="off"><input class="in" id="cc-topic-name" name="cc-topic-name" placeholder="Tên chủ đề" maxlength="80" autocomplete="off" enterkeyhint="done"><button class="btn sm" type="submit">Tạo</button></form>` : "";
   return `<aside class="cc-side"><div class="cc-side-h"><h2>Chủ đề</h2><span class="muted small">${topics().length}</span></div>${add}<div class="cc-topics">${rows || `<p class="cc-side-empty">Chưa có chủ đề.</p>`}</div></aside>`;
 }
 
@@ -214,13 +267,10 @@ export async function onSubmit(form) {
   if (form.id === "cc-topic-form") {
     const name = form.querySelector("#cc-topic-name")?.value.trim();
     if (!name) return "stop";
-    const topic = await api.contentCollectTopic(name);
-    topicId = topic.id;
-    if (topic.id) pinned.add(topic.id);
-    pack = { ...pack, topics: [topic, ...(pack.topics || []).filter((t) => t.id !== topic.id)] };
-    composing = false;
-    toast(`Đã tạo chủ đề ${topic.name}`);
-    return "reload";
+    const job = beginTopic(name);
+    if (!job) return "stop";
+    topicJob = job;
+    return "paint";
   }
   if (form.id === "cc-form") {
     const body = {

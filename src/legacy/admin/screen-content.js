@@ -422,6 +422,22 @@ export async function render(view, ctx) {
     }
     if (!hit) return;
     try {
+      if (hit === "paint") {
+        paint();
+        if (e.target?.id === "cc-topic-form") el.querySelector("#cc-topic-name")?.focus();
+        const job = kho.takeTopicJob();
+        job?.done?.then((saved) => {
+          if (!saved?.id || saved.id === job.id || !el.isConnected) return;
+          const btn = el.querySelector(`[data-cc-topic="${CSS.escape(job.id)}"]`);
+          if (btn) btn.dataset.ccTopic = saved.id;
+        }).catch((err) => {
+          toast(err.message, true);
+          if (!el.isConnected) return;
+          paint();
+          el.querySelector("#cc-topic-name")?.focus();
+        });
+        return;
+      }
       if (hit === "reload") { await kho.load(); paint(); }
     } catch (err) { toast(err.message, true); }
   });
