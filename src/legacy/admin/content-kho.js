@@ -9,6 +9,8 @@ let draftClip = null;
 let watchTeam = "";
 let watchUser = "";
 let armed = "";
+let editingTopic = "";
+let topicArmed = "";
 
 const viewer = () => pack.viewer || {};
 const isAdmin = () => !!viewer().admin;
@@ -46,6 +48,8 @@ export function consumeDraft() {
 
 const pinned = new Set();
 const savingTopic = new Set();
+const pendingDelete = new Set();
+const pendingName = new Map();
 let topicJob = null;
 
 function topicKey(name) {
@@ -101,13 +105,16 @@ export function beginTopic(name) {
 
 export async function load() {
   const data = await api.contentCollect();
-  const incoming = data.topics || [];
-  const kept = (pack.topics || []).filter((t) => t?.id && pinned.has(t.id) && !incoming.some((x) => x.id === t.id));
+  const incoming = (data.topics || [])
+    .filter((t) => t?.id && !pendingDelete.has(t.id))
+    .map((t) => (pendingName.has(t.id) ? { ...t, name: pendingName.get(t.id) } : t));
+  const kept = (pack.topics || []).filter((t) => t?.id && pinned.has(t.id) && !pendingDelete.has(t.id) && !incoming.some((x) => x.id === t.id));
+  const named = (row) => (pendingName.has(row.id) ? { ...row, name: pendingName.get(row.id) } : row);
   pack = {
-    topics: [...kept, ...incoming],
-    items: data.items || [],
+    topics: [...kept.map(named), ...incoming],
+    items: (data.items || []).filter((c) => !pendingDelete.has(c.topic_id)),
     team_items: data.team_items || [],
-    pending: data.pending || [],
+    pending: (data.pending || []).filter((c) => !pendingDelete.has(c.topic_id)),
     people: data.people || [],
     viewer: data.viewer || {},
   };
@@ -164,8 +171,19 @@ function adminBar() {
   </div>`;
 }
 
+function topicRow(t) {
+  const on = t.id === topicId ? " on" : "";
+  const live = (writingSelf() || isAdmin()) && t.id && !String(t.id).startsWith("new_");
+  if (editingTopic === t.id) {
+    return `<form class="cc-topic-row${on}" data-cc-rename="${esc(t.id)}" autocomplete="off"><input class="in" value="${esc(t.name)}" maxlength="80" aria-label="Tên chủ đề" autocomplete="off"><button class="btn sm" type="submit">Lưu</button></form>`;
+  }
+  const who = isAdmin() && t.user ? `<span class="muted small">${esc(t.user)}</span>` : "";
+  const acts = live ? `<span class="cc-topic-acts"><button type="button" class="cc-mini" data-cc-topic-edit="${esc(t.id)}">Sửa</button><button type="button" class="cc-mini" data-cc-topic-del="${esc(t.id)}">${topicArmed === t.id ? "Xoá?" : "Xoá"}</button></span>` : "";
+  return `<div class="cc-topic-row${on}"><button type="button" class="cc-topic" data-cc-topic="${esc(t.id)}"><b>${esc(t.name)}</b>${who}</button>${acts}</div>`;
+}
+
 function topicList() {
-  const rows = topics().map((t) => `<button type="button" class="cc-topic${t.id === topicId ? " on" : ""}" data-cc-topic="${esc(t.id)}"><b>${esc(t.name)}</b>${isAdmin() && t.user ? `<span class="muted small">${esc(t.user)}</span>` : ""}</button>`).join("");
+  const rows = topics().map(topicRow).join("");
   const add = writingSelf() ? `<form id="cc-topic-form" class="cc-add" autocomplete="off"><input class="in" id="cc-topic-name" name="cc-topic-name" placeholder="Tên chủ đề" maxlength="80" autocomplete="off" enterkeyhint="done"><button class="btn sm" type="submit">Tạo</button></form>` : "";
   return `<aside class="cc-side"><div class="cc-side-h"><h2>Chủ đề</h2><span class="muted small">${topics().length}</span></div>${add}<div class="cc-topics">${rows || `<p class="cc-side-empty">Chưa có chủ đề.</p>`}</div></aside>`;
 }
@@ -223,9 +241,53 @@ export function onChange(target) {
 }
 
 export async function act(t, el) {
+  if (t.dataset.ccTopicEdit) {
+    editingTopic = t.dataset.ccTopicEdit;
+    topicId = editingTopic;
+    topicArmed = "";
+    composing = false;
+    return "paint";
+  }
+  if (t.dataset.ccTopicDel) {
+    const id = t.dataset.ccTopicDel;
+    if (topicArmed !== id) { topicArmed = id; return "paint"; }
+    topicArmed = "";
+    editingTopic = "";
+    const prev = {
+      topics: pack.topics,
+      items: pack.items,
+      pending: pack.pending,
+      topicId,
+    };
+    pendingDelete.add(id);
+    pinned.delete(id);
+    pack = {
+      ...pack,
+      topics: (pack.topics || []).filter((row) => row.id !== id),
+      items: (pack.items || []).filter((row) => row.topic_id !== id),
+      pending: (pack.pending || []).filter((row) => row.topic_id !== id),
+    };
+    if (topicId === id) topicId = topics()[0]?.id || "";
+    topicJob = {
+      id,
+      done: api.contentCollectTopicDelete(id).then(() => {
+        pendingDelete.delete(id);
+        return { id };
+      }).catch(async (err) => {
+        pendingDelete.delete(id);
+        pack = { ...pack, topics: prev.topics, items: prev.items, pending: prev.pending };
+        topicId = prev.topicId;
+        try { await load(); } catch { /* giữ bản vừa trả lại */ }
+        throw err;
+      }),
+    };
+    return "paint";
+  }
   if (t.dataset.ccTopic) {
     topicId = t.dataset.ccTopic;
     composing = false;
+    editingTopic = "";
+    topicArmed = "";
     return "paint";
   }
   if (t.hasAttribute("data-cc-new")) {
@@ -270,6 +332,31 @@ export async function onSubmit(form) {
     const job = beginTopic(name);
     if (!job) return "stop";
     topicJob = job;
+    return "paint";
+  }
+  if (form.dataset.ccRename) {
+    const id = form.dataset.ccRename;
+    const name = form.querySelector("input")?.value.trim();
+    if (!name) return "stop";
+    const prev = (pack.topics || []).find((row) => row.id === id);
+    if (!prev) return "stop";
+    if (topicKey(prev.name) === topicKey(name)) { editingTopic = ""; return "paint"; }
+    pendingName.set(id, name);
+    editingTopic = "";
+    pack = { ...pack, topics: (pack.topics || []).map((row) => (row.id === id ? { ...row, name } : row)) };
+    topicJob = {
+      id,
+      done: api.contentCollectTopicRename(id, name).then((saved) => {
+        pendingName.delete(id);
+        if (saved?.name) pack = { ...pack, topics: (pack.topics || []).map((row) => (row.id === id ? { ...row, name: saved.name } : row)) };
+        return saved;
+      }).catch(async (err) => {
+        pendingName.delete(id);
+        pack = { ...pack, topics: (pack.topics || []).map((row) => (row.id === id ? prev : row)) };
+        try { await load(); } catch { /* giữ tên cũ */ }
+        throw err;
+      }),
+    };
     return "paint";
   }
   if (form.id === "cc-form") {

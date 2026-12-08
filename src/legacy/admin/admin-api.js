@@ -125,6 +125,8 @@ export const api = {
   contentCollect: () => call("/api/content-collect"),
   contentCollectPick: () => call("/api/content-collect?pick=1"),
   contentCollectTopic: (name) => call("/api/content-collect/topics", { method: "POST", body: JSON.stringify({ name }) }),
+  contentCollectTopicRename: (id, name) => call(`/api/content-collect/topics/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify({ name }) }),
+  contentCollectTopicDelete: (id) => call(`/api/content-collect/topics/${encodeURIComponent(id)}`, { method: "DELETE" }),
   contentCollectCreate: (body) => call("/api/content-collect/items", { method: "POST", body: JSON.stringify(body) }),
   contentCollectClip: (id, clip) => call(`/api/content-collect/items/${encodeURIComponent(id)}/clip`, { method: "POST", body: JSON.stringify({ clip }) }),
   contentCollectDelete: (id) => call(`/api/content-collect/items/${encodeURIComponent(id)}`, { method: "DELETE" }),

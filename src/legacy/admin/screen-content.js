@@ -456,7 +456,18 @@ export async function render(view, ctx) {
         return;
       }
       const khoHit = await kho.act(t, el);
-      if (khoHit === "paint" || khoHit === "stop") { if (khoHit === "paint") paint(); return; }
+      if (khoHit === "paint" || khoHit === "stop") {
+        if (khoHit === "paint") {
+          paint();
+          if (t.dataset.ccTopicEdit) el.querySelector(`[data-cc-rename="${CSS.escape(t.dataset.ccTopicEdit)}"] input`)?.focus();
+          kho.takeTopicJob()?.done?.catch((err) => {
+            toast(err.message, true);
+            if (!el.isConnected) return;
+            paint();
+          });
+        }
+        return;
+      }
       if (khoHit === "reload") { await kho.load(); paint(); return; }
       if (t.dataset.fam !== undefined && t.classList.contains("pill")) { f.family = t.dataset.fam; paint(); return; }
       if (t.dataset.cnt) { genCount = Math.max(1, Math.min(10, genCount + Number(t.dataset.cnt))); el.querySelector("#g-count").textContent = genCount; el.querySelector("#g-run").innerHTML = `${IC.pen}Viết ${genCount} bài`; return; }
