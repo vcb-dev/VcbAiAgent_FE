@@ -122,14 +122,14 @@ function emptyState(title, text) {
 }
 
 function composer() {
-  const opts = topics().map((t) => `<option value="${esc(t.id)}" ${t.id === topicId ? "selected" : ""}>${esc(t.name)}</option>`).join("");
+  const current = topics().find((t) => t.id === topicId);
   return `<form id="cc-form" class="cc-form">
     <h2>Viết content mới</h2>
     ${draftClip ? clipChip(draftClip) : ""}
-    <label>Chủ đề<select id="cc-form-topic" class="in" ${opts ? "" : "disabled"}>${opts || `<option value="">Tạo chủ đề trước</option>`}</select></label>
+    <p class="muted">Vào chủ đề ${esc(current?.name || "")}</p>
     <label>Tiêu đề<input id="cc-title" class="in" maxlength="160"></label>
     <label>Nội dung<textarea id="cc-body" class="in" rows="8"></textarea></label>
-    <span class="cc-acts"><button class="btn" type="button" data-cc-cancel>Huỷ</button><button class="btn pri" type="submit" ${opts ? "" : "disabled"}>Lưu vào kho sưu tầm</button></span>
+    <span class="cc-acts"><button class="btn" type="button" data-cc-cancel>Huỷ</button><button class="btn pri" type="submit" ${current ? "" : "disabled"}>Lưu vào kho sưu tầm</button></span>
   </form>`;
 }
 
@@ -165,10 +165,6 @@ export function onChange(target) {
     watchUser = target.value;
     topicId = "";
     return true;
-  }
-  if (target.id === "cc-form-topic") {
-    topicId = target.value;
-    return false;
   }
   return false;
 }
@@ -228,7 +224,7 @@ export async function onSubmit(form) {
   }
   if (form.id === "cc-form") {
     const body = {
-      topic_id: form.querySelector("#cc-form-topic")?.value || topicId,
+      topic_id: topicId,
       title: form.querySelector("#cc-title")?.value || "",
       body: form.querySelector("#cc-body")?.value || "",
       clip: draftClip,
