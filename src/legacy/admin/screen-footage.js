@@ -1267,7 +1267,7 @@ export async function render(view, ctx) {
         if (applySkuSnap(snap)) { st._loading = false; bump(); return true; }
         if (hasRows()) { st._loading = false; bump(); return true; }
         if (!snap?.pending) break;
-        await new Promise((r) => setTimeout(r, 1500));
+        await new Promise((r) => setTimeout(r, 400));
         if (gen !== navGen) return false;
       }
       return hasRows();
