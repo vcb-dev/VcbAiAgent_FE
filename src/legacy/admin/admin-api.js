@@ -123,6 +123,7 @@ export const api = {
   collectionApprove: (id) => call(`/api/collection/clips/${encodeURIComponent(id)}/approve`, { method: "POST" }),
   collectionReject: (id, reason) => call(`/api/collection/clips/${encodeURIComponent(id)}/reject`, { method: "POST", body: JSON.stringify({ reason }) }),
   contentCollect: () => call("/api/content-collect"),
+  contentCollectPick: () => call("/api/content-collect?pick=1"),
   contentCollectTopic: (name) => call("/api/content-collect/topics", { method: "POST", body: JSON.stringify({ name }) }),
   contentCollectCreate: (body) => call("/api/content-collect/items", { method: "POST", body: JSON.stringify(body) }),
   contentCollectClip: (id, clip) => call(`/api/content-collect/items/${encodeURIComponent(id)}/clip`, { method: "POST", body: JSON.stringify({ clip }) }),

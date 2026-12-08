@@ -110,7 +110,11 @@ function adminBar() {
 function topicList() {
   const rows = topics().map((t) => `<button type="button" class="cc-topic${t.id === topicId ? " on" : ""}" data-cc-topic="${esc(t.id)}"><b>${esc(t.name)}</b>${isAdmin() && t.user ? `<span class="muted small">${esc(t.user)}</span>` : ""}</button>`).join("");
   const add = writingSelf() ? `<form id="cc-topic-form" class="cc-add"><input class="in" id="cc-topic-name" placeholder="Tên chủ đề" maxlength="80"><button class="btn sm" type="submit">Tạo</button></form>` : "";
-  return `<aside class="cc-side"><h2>Chủ đề</h2>${add}${rows || `<p class="muted small">Chưa có chủ đề.</p>`}</aside>`;
+  return `<aside class="cc-side"><div class="cc-side-h"><h2>Chủ đề</h2><span class="muted small">${topics().length}</span></div>${add}<div class="cc-topics">${rows || `<p class="cc-side-empty">Chưa có chủ đề.</p>`}</div></aside>`;
+}
+
+function emptyState(title, text) {
+  return `<div class="cc-empty"><b>${title}</b><p>${text}</p></div>`;
 }
 
 function composer() {
@@ -129,12 +133,20 @@ export function view(mode) {
   const team = mode === "team";
   const list = team ? itemsOf(pack.team_items) : itemsOf(pack.items);
   const pending = (pack.pending || []).filter(inScope);
+  const current = topics().find((t) => t.id === topicId);
   const head = team
-    ? `<div class="cc-head"><h2>Kho team</h2><p class="muted">${list.length} content đã duyệt${viewer().leader ? ` · ${pending.length} chờ duyệt` : ""}</p></div>`
-    : `<div class="cc-head"><div><h2>${esc(topics().find((t) => t.id === topicId)?.name || "Chọn chủ đề")}</h2><p class="muted">${list.length} content</p></div>
-      ${writingSelf() && topicId ? `<button class="btn pri" type="button" data-cc-new>Viết content</button>` : ""}</div>`;
+    ? `<div class="cc-head"><div><h2>Kho team</h2><p class="muted">${list.length} content đã duyệt${viewer().leader ? ` · ${pending.length} chờ duyệt` : ""}</p></div></div>`
+    : current
+      ? `<div class="cc-head"><div><h2>${esc(current.name)}</h2><p class="muted">${list.length} content</p></div>
+      ${writingSelf() && topicId ? `<button class="btn pri" type="button" data-cc-new>Viết content</button>` : ""}</div>`
+      : "";
+  const blank = !topics().length
+    ? emptyState(team ? "Kho team còn trống" : "Chưa có chủ đề", team ? "Content vào đây khi leader duyệt." : "Đặt tên chủ đề bên trái, rồi viết content vào đó.")
+    : !list.length && !(composing && !team) && !(pending.length && team)
+      ? emptyState(team ? "Chưa có content trong kho team" : "Chủ đề chưa có content", team ? "Bài được duyệt sẽ hiện ở đây." : "Bấm Viết content để thêm bài vào chủ đề này.")
+      : "";
   const body = composing && !team ? composer() : `${pending.length && team ? `<div class="cc-queue"><h3>Chờ duyệt</h3>${pending.map(reviewCard).join("")}</div>` : ""}
-    <div class="cc-grid">${list.map((c) => card(c, team)).join("") || `<p class="muted">${team ? "Chưa có content trong kho team." : "Chủ đề chưa có content."}</p>`}</div>`;
+    ${blank || `<div class="cc-grid">${list.map((c) => card(c, team)).join("")}</div>`}`;
   return `<section class="cc-kho">${adminBar()}<div class="cc-split">${topicList()}${`<div class="cc-main">${head}${body}</div>`}</div></section>`;
 }
 

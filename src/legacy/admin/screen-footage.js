@@ -1553,24 +1553,48 @@ export async function render(view, ctx) {
       ? items.map((c) => `<option value="${esc(c.id)}">${esc(c.title)}</option>`).join("")
       : `<option value="">Chủ đề chưa có content</option>`;
   };
-  const openContentPick = async (clip) => {
+  const paintContentPick = (clip, rows) => {
+    const box = el.querySelector("#cc-pick");
+    if (!box || collectRef._ccClip !== clip) return;
+    const topicSel = box.querySelector("#cc-pick-topic");
+    const addBtn = box.querySelector("[data-cc-pick]");
+    if (topicSel) {
+      topicSel.disabled = !rows.length;
+      topicSel.innerHTML = rows.length
+        ? rows.map((t) => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join("")
+        : `<option value="">Chưa có chủ đề content</option>`;
+    }
+    if (addBtn) addBtn.disabled = !rows.length;
+    fillContentItems(rows[0]?.id || "");
+    const itemSel = box.querySelector("#cc-item");
+    if (itemSel) itemSel.disabled = !rows.length;
+  };
+  const openContentPick = (clip) => {
     collectRef._ccClip = clip;
-    let data = { topics: [], items: [] };
-    try { data = await api.contentCollect(); } catch (err) { toast(err.message, true); return; }
-    collectRef._ccItems = data.items || [];
-    const rows = data.topics || [];
+    const cached = collectRef._ccTopics || [];
     el.querySelector("#cc-pick")?.remove();
     el.insertAdjacentHTML("beforeend", `<div id="cc-pick" class="cc-pick">
       <button type="button" class="cc-pick-scrim" data-cc-close aria-label="Đóng"></button>
       <div class="cc-pick-box">
         <h2>Thêm vào kho content</h2>
         <p class="muted small">${esc(String(clip.name || "").replace(/\.[^.]+$/, ""))}</p>
-        <label>Chủ đề<select id="cc-pick-topic" class="in">${rows.map((t) => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join("") || `<option value="">Chưa có chủ đề content</option>`}</select></label>
-        <label>Content<select id="cc-item" class="in"></select></label>
-        <span class="cc-acts"><button class="btn" type="button" data-cc-close>Huỷ</button><button class="btn pri" type="button" data-cc-pick ${rows.length ? "" : "disabled"}>Thêm</button></span>
+        <label>Chủ đề<select id="cc-pick-topic" class="in" ${cached.length ? "" : "disabled"}>${cached.length ? cached.map((t) => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join("") : `<option>Đang tải…</option>`}</select></label>
+        <label>Content<select id="cc-item" class="in" ${cached.length ? "" : "disabled"}></select></label>
+        <span class="cc-acts"><button class="btn" type="button" data-cc-close>Huỷ</button><button class="btn pri" type="button" data-cc-pick ${cached.length ? "" : "disabled"}>Thêm</button></span>
       </div>
     </div>`);
-    fillContentItems(rows[0]?.id || "");
+    if (cached.length) fillContentItems(cached[0].id);
+    const seq = (collectRef._ccSeq = (collectRef._ccSeq || 0) + 1);
+    api.contentCollectPick().then((data) => {
+      if (seq !== collectRef._ccSeq) return;
+      collectRef._ccItems = data.items || [];
+      collectRef._ccTopics = data.topics || [];
+      paintContentPick(clip, collectRef._ccTopics);
+    }).catch((err) => {
+      if (seq !== collectRef._ccSeq) return;
+      toast(err.message, true);
+      if (!cached.length) el.querySelector("#cc-pick")?.remove();
+    });
   };
   el.addEventListener("change", async (e) => {
     if (e.target.id === "cc-pick-topic") { fillContentItems(e.target.value); return; }
