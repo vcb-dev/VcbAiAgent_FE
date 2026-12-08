@@ -30,7 +30,7 @@ const ICONS = {
 const ITEMS = [
   ["studio", "Studio", "/studio"],
   ["content", "Kho content", "/content"],
-  ["footage", "Kho footage", "/footage"],
+  ["footage", "Kho", "/footage"],
   ["jobs", "Job · tự động", "/jobs"],
   ["review", "Duyệt", "/review"],
   ["exports", "Đã xuất", "/exports"],

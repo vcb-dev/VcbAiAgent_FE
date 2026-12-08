@@ -78,6 +78,29 @@ export const api = {
   sourceStatus: () => call("/api/source/status"),
   sourceScan: (only = "", folder = "") => call(`/api/source/scan?only=${encodeURIComponent(only)}&folder=${encodeURIComponent(folder)}`, { method: "POST" }),
   sourceScanCancel: () => call("/api/source/scan/cancel", { method: "POST" }),
+  collection: () => call("/api/collection"),
+  collectionTopic: (name) => call("/api/collection/topics", { method: "POST", body: JSON.stringify({ name }) }),
+  collectionUpload: async (file, topic) => {
+    const CHUNK = 32 * 1024 * 1024;
+    let uid = "";
+    for (let off = 0; off < file.size || off === 0; off += CHUNK) {
+      const last = off + CHUNK >= file.size ? 1 : 0;
+      const res = await fetch(`/api/collection/uploads?topic=${encodeURIComponent(topic)}&uid=${encodeURIComponent(uid)}&last=${last}`, {
+        method: "POST",
+        headers: { "X-Filename": encodeURIComponent(file.name), "Content-Type": "application/octet-stream" },
+        body: file.slice(off, off + CHUNK),
+      });
+      if (!res.ok) {
+        let detail = res.statusText;
+        try { detail = (await res.json()).detail || detail; } catch { /* non-JSON */ }
+        throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+      }
+      const data = await res.json();
+      uid = data.uid;
+      if (last) return data.clip;
+    }
+    return null;
+  },
   deleteJob: (id) => call(`/api/jobs/${encodeURIComponent(id)}`, { method: "DELETE" }),
   bulkJobs: (body) => call("/api/jobs/bulk", { method: "POST", body: JSON.stringify(body) }),
   content: () => call("/api/content"),

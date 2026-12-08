@@ -8,7 +8,7 @@ const TILES = [
   ["content", "Kho content", "/content", '<path d="M6 3h9l4 4v14H6z"/><path d="M9 12h7M9 16h5"/>'],
   ["inventory", "Kho hàng", "/inventory", '<path d="M3 8l9-5 9 5v8l-9 5-9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>'],
   ["research", "Nghiên cứu đối thủ", "/research", '<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/><path d="M8.5 11.5l1.8-2 1.6 1.8 1.8-2.3"/>'],
-  ["footage", "Kho footage", "/footage", '<rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/>'],
+  ["footage", "Kho", "/footage", '<rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/>'],
   ["workflow", "Workflow", "/workflow", '<rect x="3" y="4" width="6" height="5" rx="1.5"/><rect x="15" y="15" width="6" height="5" rx="1.5"/><path d="M9 6.5h4a2 2 0 0 1 2 2v6.5"/>'],
   ["fx", "FX · nhạc", "/fx", '<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>'],
   ["rules", "Cấu hình quy tắc", "/rules", '<path d="M8 4h10a2 2 0 0 1 2 2v14H8a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/><path d="M11 9h6M11 13h6M11 17h4"/>'],

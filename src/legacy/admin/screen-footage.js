@@ -1,7 +1,7 @@
 // Kho footage theo mã SP: chọn SKU rồi xếp công đoạn của đúng mã đó (không gộp mọi mã chung một cột).
 import { api, esc, media, thumbImg, toast } from "./admin-api.js";
 
-const st = { lib: "product", cat: "", sku: "", origin: "", step: "", group: "", q: "", letter: "", shown: 60, picked: null,
+const st = { kho: "footage", lib: "product", cat: "", sku: "", origin: "", step: "", group: "", q: "", letter: "", shown: 60, picked: null,
   hideStill: false, composer: null, boardErr: "", checked: new Set(), lastTick: "", expand: new Set(),
   dirty: false, saving: false };
 const clearTicks = () => { st.checked = new Set(); st.lastTick = ""; };
@@ -43,7 +43,10 @@ const isCraftOrigin = () => ORIGINS.find((o) => o.key === st.origin)?.kind === "
 const canSort = () => st.lib === "product" && !!st.sku && (isCraftOrigin() || st.origin === "huyk");
 const isFinished = (c) => c.craft_step === "hoan_thien" || (c.roles?.product_final || 0) >= 0.5;
 let covRef = { rows: [], columns: [] };
-let summaryRef = { huyk: 0, outro: 0, illus: 0, skus: {} };
+let summaryRef = { huyk: 0, outro: 0, illus: 0, collected: 0, skus: {} };
+let collectRef = { topics: [], clips: [] };
+const isCollect = () => st.kho === "collect";
+const collectKey = (c) => String(c.folder || c.step_label || "Chung").trim() || "Chung";
 let extraFolders = [];
 const SKU_KIND = { N: "nhan", L: "lac_tay", B: "bong_tai", K: "day_chuyen", D: "day_chuyen", O: "bong_tai" };
 const skuKind = (sku) => SKU_KIND[String(sku || "").trim().charAt(0).toUpperCase()] || "khac";
@@ -89,6 +92,7 @@ function originStats(of) {
   return ORIGINS.filter((o) => o.kind === "craft").map((o) => ({ ...o, ...pack(o.key) })).filter((o) => o.n > 0);
 }
 function inLib(c) {
+  if (isCollect()) return c.rights === "collected" || c.library === "broll" || c.library === "collected";
   if (st.lib !== "product") return libOf(c) === st.lib;
   if (!st.sku) return libOf(c) === "product" && shownProduct(c);
   if (st.origin === "huyk") return libOf(c) === "huyk";
@@ -185,6 +189,12 @@ function originRows(lib) {
   ];
 }
 function groups(lib, cov) {
+  if (isCollect()) {
+    return (collectRef.topics || []).map((t) => {
+      const list = (collectRef.clips || []).filter((c) => c.topic_id === t.id);
+      return { key: t.id, label: t.name, sub: t.user ? `Tạo bởi ${t.user}` : "", n: list.length, thumb: list[0]?.thumb };
+    });
+  }
   if (st.lib === "product") {
     if (!st.sku) return skuRows(lib, cov);
     if (!st.origin) return originRows(lib);
@@ -226,6 +236,7 @@ function matchesStep(c, key) {
   return c.craft_step === key;
 }
 function inGroup(c) {
+  if (isCollect()) return !st.group || collectKey(c) === st.group;
   if (st.lib === "product") {
     if (!st.sku || !st.origin) return false;
     if (st.origin === "huyk") return !st.group || gkey(c) === st.group;
@@ -241,6 +252,11 @@ function inGroup(c) {
 }
 function clipsOf(lib) {
   const q = st.q.trim().toLowerCase();
+  if (isCollect()) {
+    if (!st.group) return [];
+    return (collectRef.clips || []).filter((c) => c.topic_id === st.group
+      && (!q || `${c.name} ${c.description_vi || ""} ${c.owner || ""}`.toLowerCase().includes(q)));
+  }
   if (st.lib === "product" && (!st.sku || !st.origin)) return [];
   return lib.filter((c) => inLib(c) && inGroup(c)
     && (st.lib === "product" && !st.sku ? true : !q || `${c.name} ${c.description_vi} ${c.step_label || ""} ${STEP_VI[c.craft_step] || ""} ${c.product_set || ""}`.toLowerCase().includes(q)));
@@ -257,23 +273,32 @@ function header(lib, src) {
     return lib.filter((c) => libOf(c) === k).length;
   };
   const busy = src.state === "scanning";
-  const skuBrowse = st.lib === "product" && !st.origin;
-  return `<header class="ph-bar"><h1>Kho footage</h1>
-    <div class="seg" role="tablist" aria-label="Kho">${Object.entries(LIBS).map(([k, v]) => `<button type="button" role="tab" data-lib="${k}" aria-selected="${st.lib === k}">${v} · ${n(k)}</button>`).join("")}</div>
+  const skuBrowse = !isCollect() && st.lib === "product" && !st.origin;
+  const khoSeg = `<div class="seg" role="tablist" aria-label="Kho">${[
+    ["footage", "Kho footage"],
+    ["collect", `Kho sưu tầm · ${(collectRef.clips || []).length}`],
+  ].map(([k, v]) => `<button type="button" role="tab" data-kho="${k}" aria-selected="${st.kho === k}">${v}</button>`).join("")}</div>`;
+  const libSeg = isCollect() ? "" : `<div class="seg" role="tablist" aria-label="Kho footage">${Object.entries(LIBS).map(([k, v]) => `<button type="button" role="tab" data-lib="${k}" aria-selected="${st.lib === k}">${v} · ${n(k)}</button>`).join("")}</div>`;
+  return `<header class="ph-bar"><h1>Kho</h1>
+    ${khoSeg}
+    ${libSeg}
     <div class="sp"></div>
     ${skuBrowse ? "" : searchField()}
-    <span class="muted small" title="Phần mềm tự kiểm tra thư mục SOURCE mỗi 10 phút và quét file mới">${src.auto_paused_until ? `Tự quét tạm dừng đến ${src.auto_paused_until}` : "Tự quét · 10 phút"}</span>
+    ${isCollect() ? `<button class="btn pri" id="col-add" type="button" ${st.group ? "" : "disabled"} title="${st.group ? "Thêm video vào chủ đề đang chọn" : "Chọn chủ đề trước"}">Thêm video</button>
+      <input id="col-file" type="file" accept="video/mp4,video/quicktime,video/webm,video/x-matroska,.mp4,.mov,.mkv,.webm" multiple hidden>` : `<span class="muted small" title="Phần mềm tự kiểm tra thư mục SOURCE mỗi 10 phút và quét file mới">${src.auto_paused_until ? `Tự quét tạm dừng đến ${src.auto_paused_until}` : "Tự quét · 10 phút"}</span>
     <button class="btn" id="src-scan" type="button" ${busy || !src.exists ? "disabled" : ""} title="${esc(src.source_dir || "")}">${scanLabel(lib, src)}</button>
-    ${busy ? '<button class="btn danger" id="src-cancel" type="button" title="Dừng quét · clip đã quét xong vẫn giữ lại">Hủy quét</button>' : ""}
+    ${busy ? '<button class="btn danger" id="src-cancel" type="button" title="Dừng quét · clip đã quét xong vẫn giữ lại">Hủy quét</button>' : ""}`}
   </header>
     ${skuBrowse ? catBar(lib) : ""}`;
 }
 function searchField() {
-  const skuBrowse = st.lib === "product" && !st.origin;
+  const skuBrowse = !isCollect() && st.lib === "product" && !st.origin;
+  const ph = isCollect() ? "Tìm clip sưu tầm" : skuBrowse ? "Tìm mã SP hoặc tên" : "Tìm clip, công đoạn";
   return `<label class="search${skuBrowse ? " fsearch" : ""}"${skuBrowse ? "" : ' style="width:240px"'}><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
-      <span class="sr">Tìm footage</span><input id="f-q" type="search" placeholder="${skuBrowse ? "Tìm mã SP hoặc tên" : "Tìm clip, công đoạn"}" value="${esc(st.q)}"></label>`;
+      <span class="sr">Tìm footage</span><input id="f-q" type="search" placeholder="${ph}" value="${esc(st.q)}"></label>`;
 }
 function scanTarget(lib, src) {
+  if (isCollect()) return { only: "broll", label: "Kho sưu tầm" };
   if (st.lib === "product" && st.cat) {
     const c = cats(lib).find((x) => x.key === st.cat);
     if (c?.folder) return { folder: c.folder, label: c.label };
@@ -282,7 +307,7 @@ function scanTarget(lib, src) {
 }
 function scanLabel(lib, src) {
   if (src.state === "scanning") {
-    const what = src.folder ? src.folder.replace(/^\d+\.\s*/, "") + " " : src.only ? LIBS[src.only] || "" : "";
+    const what = src.folder ? src.folder.replace(/^\d+\.\s*/, "") + " " : src.only ? (LIBS[src.only] || (src.only === "broll" ? "Kho sưu tầm" : "")) : "";
     return src.step || `Đang quét ${what}${src.done}/${src.total}`;
   }
   return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 12a8 8 0 0 1 14-5.3L20 9M20 4v5h-5M20 12a8 8 0 0 1-14 5.3L4 15M4 20v-5h5"/></svg>Quét ${esc(scanTarget(lib, src).label)}`;
@@ -308,6 +333,15 @@ function catBar(lib) {
     </div></div>`;
 }
 function sideList(lib, gs) {
+  if (isCollect()) {
+    const row = (g) => `<button type="button" class="lrow${st.group === g.key ? " on" : ""}${g.n ? "" : " empty"}" data-group="${esc(g.key)}">
+      ${listIc(g.thumb)}
+      <span class="bd"><span class="t1"><b>${esc(g.label)}</b><span class="muted small">${g.n} video</span></span>
+        ${g.sub ? `<span class="muted small">${esc(g.sub)}</span>` : ""}</span></button>`;
+    return `<form id="f-topic-form" class="ffilter" style="display:flex;gap:8px;align-items:center">
+      <input id="f-topic-name" class="in" type="text" maxlength="80" placeholder="Tên chủ đề" aria-label="Tên chủ đề" required>
+      <button class="btn sm pri" type="submit">Tạo</button></form>${gs.map(row).join("")}`;
+  }
   if (st.lib === "product" && !st.origin) {
     const row = (g) => `<button type="button" class="lrow${st.sku === g.key ? " on" : ""}${g.n ? "" : " empty"}" data-sku="${esc(g.key)}">
       ${listIc(g.thumb)}
@@ -343,6 +377,11 @@ function sideList(lib, gs) {
   return `${all}${gs.map(row).join("")}`;
 }
 function mainHead(lib, gs) {
+  if (isCollect()) {
+    const g = gs.find((x) => x.key === st.group);
+    return `<div class="fhead"><div class="fhead-t"><h2>${esc(g ? g.label : "Kho sưu tầm")}</h2>
+      <p>${clipsOf(lib).length} clip</p></div></div>`;
+  }
   if (st.lib === "product" && !st.sku) return "";
   if (st.lib === "product" && st.sku && !st.origin) {
     const meta = (covRef.rows || []).find((r) => r.sku === st.sku);
@@ -382,11 +421,12 @@ function card(c, lb) {
       <span class="meta"><span>${esc(clipTitle(c))}</span><span class="dot ${c.tags?.aesthetic >= 3 ? "ok" : "warn"}"></span></span></button>`;
 }
 const clipTitle = (c) => {
+  if (isCollect()) return c.description_vi || c.step_label || c.name;
   if (st.lib === "outro") return c.step_label || c.name;
   const step = STEP_VI[c.craft_step] || (unsorted(c) ? (c.step_label || "Chưa xếp") : "");
   return step || c.description_vi || c.name;
 };
-const LB = (c) => (c?.library === "broll" ? "SƯU TẦM" : libOf(c) === "outro" || st.origin === "outro" ? "OUTRO" : libOf(c) === "huyk" || st.origin === "huyk" ? "HUYK"
+const LB = (c) => (isCollect() || c?.library === "broll" ? "SƯU TẦM" : libOf(c) === "outro" || st.origin === "outro" ? "OUTRO" : libOf(c) === "huyk" || st.origin === "huyk" ? "HUYK"
   : isFinished(c) || st.origin === "final" ? "HOÀN THIỆN" : originOf(c) === "huyk_sp" ? "HUYK CT" : originOf(c) === "tho" ? "THỢ" : isCraft(c) ? "CHẾ TÁC" : "SP");
 const moreRow = (shown, total) => (total > shown ? `<div class="pager fmore" style="justify-content:center"><span class="muted small">${shown}/${total} · kéo xuống để xem thêm</span></div>` : total > PAGE ? `<div class="pager" style="justify-content:center"><span class="muted small">Đã hiện hết ${total} clip</span></div>` : "");
 
@@ -568,6 +608,17 @@ function craftBoard(lib) {
   return `<div class="fboard">${tools}<div class="fsteps">${body}</div></div>`;
 }
 function grid(lib) {
+  if (isCollect()) {
+    const list = clipsOf(lib);
+    if (!list.length) {
+      const msg = st._loading ? "Đang tải kho sưu tầm…"
+        : !collectRef.topics.length ? "Tạo chủ đề trước. Video chỉ thêm vào một chủ đề, không thêm bừa."
+        : !st.group ? "Chọn một chủ đề bên trái, rồi bấm Thêm video."
+        : "Chủ đề này chưa có video. Bấm Thêm video.";
+      return `<div class="empty${st._loading ? " is-busy" : ""}">${msg}</div>`;
+    }
+    return `<div class="cgrid">${list.slice(0, st.shown).map((c) => card(c, LB(c))).join("")}</div><div id="fpager">${moreRow(st.shown, list.length)}</div>`;
+  }
   if (st.lib === "product" && st.sku && (isCraftOrigin() || st.origin === "huyk")) {
     const ready = st.origin === "huyk" ? lib.filter((c) => libOf(c) === "huyk") : skuClips(lib);
     if (st._loading && !ready.length) return `<div class="empty is-busy">Đang tải clip…</div>`;
@@ -639,6 +690,14 @@ export async function render(view, ctx) {
     ctx.boot.library = out;
     return out;
   };
+  const applyCollection = (data) => {
+    collectRef = { topics: data?.topics || [], clips: data?.clips || [] };
+    if (st.group && !collectRef.topics.some((t) => t.id === st.group)) st.group = "";
+    pools.set("collected", collectRef.clips);
+  };
+  const loadCollection = async () => {
+    applyCollection(await api.collection());
+  };
   const pull = async (key, params) => {
     if (pools.has(key) && (pools.get(key) || []).length) return pools.get(key);
     const data = await api.library({ limit: 800, ...params });
@@ -647,15 +706,16 @@ export async function render(view, ctx) {
     pools.set(key, clips);
     return clips;
   };
-  el.innerHTML = '<div class="empty is-busy">Đang tải kho footage…</div>';
+  el.innerHTML = '<div class="empty is-busy">Đang tải kho…</div>';
   let lib = mergeLib();
   let src = { configured: false };
   let cov = { rows: [], columns: [] };
-  let summary = { huyk: 0, outro: 0, illus: 0, skus: {} };
+  let summary = { huyk: 0, outro: 0, illus: 0, collected: 0, skus: {} };
   const folderMemo = new Map();
   const dirtyAt = new Set();
   let navGen = 0;
   const viewKey = () => {
+    if (isCollect()) return "collected";
     if (st.lib === "huyk" || st.origin === "huyk") return "huyk";
     if (st.lib === "outro" || st.origin === "outro") return "outro";
     if (st.lib === "illus") return "illus";
@@ -666,7 +726,8 @@ export async function render(view, ctx) {
   const fillView = async () => {
     try {
       const key = viewKey();
-      if (key === "huyk" || key === "outro" || key === "illus") await pull(key, { library: key });
+      if (key === "collected") await loadCollection();
+      else if (key === "huyk" || key === "outro" || key === "illus") await pull(key, { library: key });
       else if (st.sku && st.origin && isCraftOrigin()) await pull(key, { sku: st.sku, origin: st.origin, limit: 800 });
       else if (st.sku) await pull(key, { sku: st.sku, limit: 800 });
     } catch { /* lưới vẫn vẽ từ coverage */ }
@@ -1027,6 +1088,7 @@ export async function render(view, ctx) {
       huyk: Number(snap.huyk || 0),
       outro: Number(snap.outro || 0),
       illus: Number(snap.illus || 0),
+      collected: Number(summaryRef.collected || 0),
     };
     summaryRef = summary;
     try {
@@ -1045,6 +1107,7 @@ export async function render(view, ctx) {
     const bump = () => { if (gen === navGen) paint(); };
     const hasRows = () => !!(readyRows().length || Object.keys(summaryRef.skus || {}).length);
     keep(api.sourceStatus(), src).then((v) => { src = v; bump(); });
+    keep(api.collection(), { topics: [], clips: [] }).then((v) => { applyCollection(v); bump(); });
     keep(api.footageUsage(), usage).then((v) => { usage = v; bump(); });
     const pullSkus = async () => {
       for (let i = 0; i < 20; i++) {
@@ -1302,12 +1365,43 @@ export async function render(view, ctx) {
   window.addEventListener("pointerup", onUp);
   window.addEventListener("pointercancel", onUp);
   el.addEventListener("dragstart", (e) => e.preventDefault());
-  el.addEventListener("submit", (e) => {
+  el.addEventListener("submit", async (e) => {
+    if (e.target.id === "f-topic-form") {
+      e.preventDefault();
+      const input = e.target.querySelector("#f-topic-name");
+      const name = input?.value.trim();
+      if (!name) return;
+      try {
+        const topic = await api.collectionTopic(name);
+        collectRef = { topics: [topic, ...(collectRef.topics || []).filter((t) => t.id !== topic.id)], clips: collectRef.clips || [] };
+        st.group = topic.id;
+        st.q = "";
+        paint();
+        toast(`Đã tạo chủ đề ${topic.name}`);
+      } catch (err) { toast(err.message, true); }
+      return;
+    }
     if (e.target.id !== "f-step-form") return;
     e.preventDefault();
     commitComposer();
   });
-  el.addEventListener("change", (e) => {
+  el.addEventListener("change", async (e) => {
+    if (e.target.id === "col-file") {
+      const files = [...e.target.files];
+      e.target.value = "";
+      if (!st.group || !files.length) return;
+      const topic = st.group;
+      try {
+        for (const file of files) {
+          toast(`Đang tải ${file.name}…`);
+          const clip = await api.collectionUpload(file, topic);
+          if (clip) collectRef = { topics: collectRef.topics, clips: [clip, ...(collectRef.clips || []).filter((c) => c.id !== clip.id)] };
+        }
+        paint();
+        toast("Đã thêm video vào chủ đề");
+      } catch (err) { toast(err.message, true); }
+      return;
+    }
     if (e.target.id === "f-letter") {
       st.letter = e.target.value;
       paintSkuBrowse();
@@ -1326,7 +1420,7 @@ export async function render(view, ctx) {
     if (e.target.id !== "f-q") return;
     st.q = e.target.value;
     st.shown = PAGE;
-    if (st.lib === "product" && !st.origin) paintSkuBrowse();
+    if (!isCollect() && st.lib === "product" && !st.origin) paintSkuBrowse();
     else {
       el.querySelector("#fgrid").innerHTML = grid(lib);
       el.querySelector("#fmain").scrollTop = 0;
@@ -1338,6 +1432,7 @@ export async function render(view, ctx) {
     if (sku) pull(`sku:${sku}`, { sku }).catch(() => {});
     const libk = e.target.closest("[data-lib]")?.dataset.lib;
     if (libk === "huyk" || libk === "outro" || libk === "illus") pull(libk, { library: libk }).catch(() => {});
+    if (e.target.closest("[data-kho]")?.dataset.kho === "collect") loadCollection().catch(() => {});
   });
   el.addEventListener("click", async (e) => {
     if (dragging || drag.on || rowDrag.on) { e.preventDefault(); e.stopPropagation(); return; }
@@ -1360,6 +1455,15 @@ export async function render(view, ctx) {
       ids.forEach((id) => (allOn ? st.checked.delete(id) : st.checked.add(id)));
       if (ids.length) st.lastTick = ids[ids.length - 1];
       paint();
+      return;
+    }
+    if (t.dataset.kho) {
+      if (t.dataset.kho === st.kho) return;
+      go(() => {
+        st.kho = t.dataset.kho;
+        st.sku = ""; st.origin = ""; st.group = ""; st.cat = ""; st.letter = ""; st.step = ""; st.q = ""; st.shown = 60;
+        clearTicks();
+      });
       return;
     }
     if (t.dataset.lib) {
@@ -1447,6 +1551,11 @@ export async function render(view, ctx) {
       return;
     }
     if (t.hasAttribute("data-close")) { st.picked = null; el.querySelector("#fprev").innerHTML = ""; return; }
+    if (t.id === "col-add") {
+      if (!st.group) { toast("Chọn chủ đề trước khi thêm video", true); return; }
+      el.querySelector("#col-file")?.click();
+      return;
+    }
     if (t.id === "src-scan") {
       const tg = scanTarget(lib, src);
       try { src = { ...src, ...(await api.sourceScan(tg.only || "", tg.folder || "")) }; wasBusy = true; paint(); toast(`Đang quét ${tg.label}`); } catch (err) { toast(err.message, true); }

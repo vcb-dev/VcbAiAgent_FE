@@ -23,7 +23,7 @@ const ICONS = {
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
 };
 const ITEMS = [
-  ["studio", "Studio", "/"], ["content", "Kho content", "/admin#/content"], ["footage", "Kho footage", "/admin#/footage"],
+  ["studio", "Studio", "/"], ["content", "Kho content", "/admin#/content"], ["footage", "Kho", "/admin#/footage"],
   ["jobs", "Job · tự động", "/admin#/jobs"], ["review", "Duyệt", "/admin#/review"], ["exports", "Đã xuất", "/admin#/exports"], ["inventory", "Kho hàng", "/admin#/inventory"], ["social", "Đăng & hiệu quả", "/admin#/social"], ["research", "Nghiên cứu đối thủ", "/admin#/research"], ["workflow", "Workflow", "/admin#/workflow"], ["fx", "FX · template · nhạc", "/admin#/fx"], ["rules", "Cấu hình quy tắc", "/admin#/rules"],
 ];
 const svg = (name) => `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
