@@ -192,7 +192,7 @@ function groups(lib, cov) {
   if (isCollect()) {
     return (collectRef.topics || []).map((t) => {
       const list = (collectRef.clips || []).filter((c) => c.topic_id === t.id);
-      return { key: t.id, label: t.name, sub: t.user ? `Tạo bởi ${t.user}` : "", n: list.length, thumb: list[0]?.thumb };
+      return { key: t.id, label: t.name, sub: t.user ? `Tạo bởi ${t.user}` : "", n: list.length, thumb: list[0]?.thumb || "", poster: list[0]?.thumb ? "" : (list[0]?.proxy || "") };
     });
   }
   if (st.lib === "product") {
@@ -334,7 +334,7 @@ function catBar(lib) {
 function sideList(lib, gs) {
   if (isCollect()) {
     const row = (g) => `<button type="button" class="lrow${st.group === g.key ? " on" : ""}${g.n ? "" : " empty"}" data-group="${esc(g.key)}">
-      ${listIc(g.thumb)}
+      ${listIc(g.thumb, g.poster)}
       <span class="bd"><span class="t1"><b>${esc(g.label)}</b><span class="muted small">${g.n} video</span></span>
         ${g.sub ? `<span class="muted small">${esc(g.sub)}</span>` : ""}</span></button>`;
     return `<form id="f-topic-form" class="kho-side-form">
@@ -418,7 +418,8 @@ function card(c, lb) {
   const tick = canSort() && st.checked.has(c.id);
   const shot = c._preview
     ? `<video src="${esc(c._preview)}" muted playsinline preload="metadata"></video>`
-    : thumbImg(c.thumb, c.name);
+    : (c.thumb ? thumbImg(c.thumb, c.name)
+      : (isCollect() && c.proxy ? `<video src="${esc(media(c.proxy))}#t=0.5" muted playsinline preload="metadata"></video>` : thumbImg(c.thumb, c.name)));
   if (isCollect()) {
     const title = String(c.name || c.description_vi || "Video").replace(/\.[^.]+$/, "");
     return `<button type="button" class="cclip kho-card${st.picked === c.id ? " sel" : ""}${c._local ? " uploading" : ""}" data-clip="${esc(c.id)}">
@@ -448,7 +449,7 @@ const phImg = (thumb) => (thumb
 const skuPh = (thumb) => (thumb
   ? `<img src="${esc(media(thumb))}" alt="" loading="lazy" decoding="async" onerror="this.closest('.skucard')?.classList.add('no-ph');this.remove()">`
   : "");
-const listIc = (thumb) => `<span class="ic">${ICON}${phImg(thumb)}</span>`;
+const listIc = (thumb, poster = "") => `<span class="ic">${ICON}${thumb ? phImg(thumb) : (poster ? `<video src="${esc(media(poster))}#t=0.5" muted playsinline preload="metadata"></video>` : "")}</span>`;
 function skuCard(g) {
   return `<button type="button" class="skucard${g.thumb ? "" : " no-ph"}" data-sku="${esc(g.key)}">
       <span class="tmb">${skuPh(g.thumb)}<span class="tc">${g.n} clip</span></span>

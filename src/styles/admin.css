@@ -136,7 +136,7 @@ body.clip-dragging .fstep-act, body.step-dragging .fstep-act { pointer-events: n
 .cdrag-ghost { position: fixed; z-index: 80; left: 0; top: 0; padding: 8px 12px; border-radius: 8px; background: var(--accent, #b8892c);
   color: #fff; font: 700 13px var(--sans); pointer-events: none; box-shadow: 0 8px 24px rgba(0,0,0,.25); }
 .lrow .ic { width: 40px; height: 40px; flex: 0 0 40px; border-radius: 8px; background: var(--chip-bg); display: grid; place-items: center; color: var(--accent); overflow: hidden; position: relative; }
-.lrow .ic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.lrow .ic img, .lrow .ic video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .lrow .bd { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .lrow .bd > .muted { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lrow .t1 { display: flex; justify-content: space-between; gap: 6px; }
