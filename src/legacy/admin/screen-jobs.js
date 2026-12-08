@@ -1,6 +1,6 @@
 // Job · tự động: dải lịch tự động (bật/tắt, giờ, số video, chạy ngay) + bảng kanban theo trạng thái.
 // Sửa lịch mở ngăn bên phải; "Chọn nhiều" bật tích chọn để duyệt/render/xoá hàng loạt.
-import { api, esc, media, toast } from "./admin-api.js";
+import { api, esc, media, swr, toast } from "./admin-api.js";
 import { money } from "../i18n.js";
 
 const DAYS = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];          // Python weekday 0 = thứ 2
@@ -532,7 +532,11 @@ export async function render(view, ctx) {
   const el = document.createElement("div");
   el.className = "fscreen";
   view.replaceChildren(el);
-  let [{ jobs }, auto] = await Promise.all([api.jobs(), api.automation()]);
+  let [{ jobs }, auto] = await swr("jobs", () => Promise.all([api.jobs(), api.automation()]), ([jRes, aRes]) => {
+    if (!el.isConnected || drawer || selecting) return;
+    jobs = jRes.jobs; auto = aRes;
+    paint();
+  });
   const paint = () => {
     el.innerHTML = `<header class="ph-bar"><h1>Job · tự động</h1><div class="sp"></div>
         <button class="btn" type="button" id="sel-mode" aria-pressed="${selecting}">${selecting ? "Bỏ chọn" : "Chọn nhiều"}</button>

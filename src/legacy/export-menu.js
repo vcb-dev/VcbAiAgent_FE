@@ -170,7 +170,7 @@ function paint() {
   if (fid && $(fid)) { $(fid).focus(); try { if (caret != null) $(fid).setSelectionRange(caret, caret); } catch { /* date input */ } }
 }
 
-export function initExportMenu() {
+export function initExportMenu(signal) {
   const box = $("export-menu");
   box.classList.add("xp");
   $("export-btn").addEventListener("click", (e) => { e.stopPropagation(); X.open ? close() : openDialog(); });
@@ -190,7 +190,7 @@ export function initExportMenu() {
     if (e.target.id === "xp-tplname") X.tplName = e.target.value;
     if (e.target.id === "xp-chq") { X.chq = e.target.value; paint(); }
   });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && X.open) close(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && X.open) close(); }, signal ? { signal } : undefined);
 }
 
 /** Called on every store change (render status moves the progress / enables the button). */

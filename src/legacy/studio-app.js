@@ -1,6 +1,6 @@
 // Studio controller: bootstrap, wire panes to the store, top-bar tabs, deep links (?job=&part=&shot=&lib=&insp=).
 import { api } from "./api-client.js";
-import { actions, currentShot, emit, store, subscribe } from "./editor-store.js";
+import { actions, currentShot, emit, resetStore, store, subscribe } from "./editor-store.js";
 import { initExportMenu, renderExportMenu } from "./export-menu.js";
 import { esc } from "./format-helpers.js";
 import { refreshRailBadges } from "./shell.js";
@@ -50,6 +50,17 @@ async function applyDeepLink() {
 }
 
 let started = false;
+let studioAc = null;
+let startedRoot = null;
+
+export function stopStudio() {
+  studioAc?.abort();
+  studioAc = null;
+  started = false;
+  startedRoot = null;
+  outros = [];
+  resetStore();
+}
 
 const EMPTY_BOOT = {
   library: [], products: [], templates: [], samples: [], clip_count: 0, music: [],
@@ -59,7 +70,8 @@ const EMPTY_BOOT = {
 function applyBoot(b) {
   if (!b || typeof b !== "object") return;
   const lib = store.boot?.library || [];
-  store.boot = { ...EMPTY_BOOT, ...store.boot, ...b, library: lib };
+  const music = Array.isArray(b.music) && b.music.length ? b.music : (store.boot?.music || []);
+  store.boot = { ...EMPTY_BOOT, ...store.boot, ...b, library: lib, music };
   const sel = $("product-select");
   if (sel && (store.boot.products || []).length) {
     const cur = sel.value;
@@ -78,13 +90,18 @@ function applyBoot(b) {
 }
 
 export async function startStudio() {
-  if (started) return;
+  const root = document.getElementById("tab-studio");
+  if (!root || (started && startedRoot === root)) return;
+  stopStudio();
   started = true;
+  startedRoot = root;
+  studioAc = new AbortController();
+  const sig = studioAc.signal;
   store.boot = { ...EMPTY_BOOT };
-  initLibrary();
+  initLibrary(sig);
   initInspector();
-  initPlayer();
-  initExportMenu();
+  initPlayer(sig);
+  initExportMenu(sig);
   // phone: the editing panes stack under the player; one switch shows either the build steps or the selected scene
   const setPane = (k) => {
     document.body.dataset.mpane = k;
@@ -95,9 +112,10 @@ export async function startStudio() {
     const b = e.target.closest("[data-mpane]");
     if (b) setPane(b.dataset.mpane);
     else if (e.target.closest("#timeline .tl-block[data-shot]") && matchMedia("(max-width: 700px)").matches) setPane("insp");
-  });
+  }, { signal: sig });
   refreshRailBadges();
   api.outros().then((r) => {
+    if (sig.aborted) return;
     const items = r.items || [];
     const huyk = items.filter((o) => o.kind === "huyk");
     outros = huyk.length ? huyk : items;
@@ -113,6 +131,7 @@ export async function startStudio() {
   $("tl-delete").addEventListener("click", () => { const sh = currentShot(); if (sh) actions.deleteShot(sh.part_id, sh.index); });
   $("tl-zoom").addEventListener("input", (e) => { store.zoom = Number(e.target.value); emit(); });
   subscribe((s, kind) => {
+    if (sig.aborted || !document.getElementById("tab-studio")) return;
     if (kind === "seek") {
       renderPlayer(s);
       markTimelineActive(s);
@@ -121,9 +140,12 @@ export async function startStudio() {
     renderTopbar(s); renderLibrary(s); renderInspector(s); renderTimeline($("timeline"), s); renderPlayer(s); renderExportMenu(s);
   });
   emit();
-  api.bootstrap(true).then(applyBoot).catch(() => {});
+  api.bootstrap(true).then((b) => { if (!sig.aborted) applyBoot(b); }).catch(() => {});
+  api.music().then((r) => {
+    if (!sig.aborted && Array.isArray(r?.tracks) && r.tracks.length) applyBoot({ music: r.tracks });
+  }).catch(() => {});
   api.librarySkus().then((snap) => {
-    if (!snap?.rows?.length) return;
+    if (sig.aborted || !snap?.rows?.length) return;
     applyBoot({ products: snap.rows.map((r) => ({
       sku: r.sku, name: r.name || r.sku, clips: r.clips || 0, ready: true,
       steps: r.steps || [], step_labels: r.step_labels || [], step_detail: r.step_detail || [],
@@ -132,13 +154,14 @@ export async function startStudio() {
     })) });
   }).catch(() => {});
   await applyDeepLink();
-  window.addEventListener("resize", () => emit());
+  if (sig.aborted) return;
+  window.addEventListener("resize", () => emit(), { signal: sig });
   document.addEventListener("keydown", (e) => {                 // CapCut shortcuts: Ctrl+B split, Delete removes shot, Ctrl+Z undo
     if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName) || store.busy || !store.job) return;
     const shot = currentShot();
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b" && shot) { e.preventDefault(); actions.split(shot.part_id, shot.index); }
     else if (e.key === "Delete" && shot) { e.preventDefault(); actions.deleteShot(shot.part_id, shot.index); }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && store.job.history?.length) { e.preventDefault(); actions.undo(); }
-  });
+  }, { signal: sig });
 }
 

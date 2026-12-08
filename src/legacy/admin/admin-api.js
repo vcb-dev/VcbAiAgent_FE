@@ -4,18 +4,62 @@ import { appUrl, esc, fmtTime, media, money } from "../format-helpers.js";
 
 export { appUrl, esc, fmtTime, media, money };
 
+const SWR_PREFIX = "vcb-swr-";
+
+export function clearSwrCache() {
+  try {
+    for (let i = sessionStorage.length - 1; i >= 0; i -= 1) {
+      const k = sessionStorage.key(i);
+      if (k && (k.startsWith(SWR_PREFIX) || k.startsWith("vcb-cache-") || k === "vcb-boot-v1")) {
+        sessionStorage.removeItem(k);
+      }
+    }
+  } catch { /* ignore */ }
+}
+
+/** Stale-While-Revalidate qua sessionStorage: trả cache ngay khi reload, nền fetch bản mới và gọi onFresh(fresh). */
+export async function swr(key, fetcher, onFresh) {
+  let cached = null;
+  try {
+    const raw = sessionStorage.getItem(SWR_PREFIX + key);
+    if (raw) cached = JSON.parse(raw);
+  } catch { /* ignore */ }
+  const run = async () => {
+    const fresh = await fetcher();
+    try { sessionStorage.setItem(SWR_PREFIX + key, JSON.stringify(fresh)); } catch { /* quota */ }
+    return fresh;
+  };
+  if (cached !== null) {
+    run().then((fresh) => onFresh?.(fresh)).catch(() => {});
+    return cached;
+  }
+  return run();
+}
+
 async function call(path, options = {}) {
-  const res = await fetch(path, { headers: { "Content-Type": "application/json" }, ...options });
-  if (res.status === 401 && !location.hash.startsWith("#/login")) {
-    const next = encodeURIComponent(location.hash.replace(/^#/, "") || "/studio");
-    location.hash = `#/login?next=${next}`;
+  const { timeoutMs, ...rest } = options;
+  const method = String(rest.method || "GET").toUpperCase();
+  const ms = timeoutMs ?? (method === "GET" || method === "HEAD" ? 20000 : 120000);
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), ms);
+  try {
+    const res = await fetch(path, { headers: { "Content-Type": "application/json" }, signal: ctrl.signal, ...rest });
+    if (res.status === 401 && !location.hash.startsWith("#/login")) {
+      const next = encodeURIComponent(location.hash.replace(/^#/, "") || "/studio");
+      location.hash = `#/login?next=${next}`;
+    }
+    if (!res.ok) {
+      let detail = res.statusText;
+      try { detail = (await res.json()).detail || detail; } catch { /* non-JSON body */ }
+      throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+    }
+    return res.json();
+  } catch (err) {
+    if (err?.name === "AbortError") throw new Error("Máy chủ phản hồi quá lâu, vui lòng thử lại.");
+    throw err;
+  } finally {
+    clearTimeout(timer);
   }
-  if (!res.ok) {
-    let detail = res.statusText;
-    try { detail = (await res.json()).detail || detail; } catch { /* non-JSON body */ }
-    throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
-  }
-  return res.json();
 }
 
 export const api = {

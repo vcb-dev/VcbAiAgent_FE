@@ -7,6 +7,26 @@ const ZERO = () => (isVi() ? "0đ" : "$0");
 const cfg = (s) => ({ ...s.boot.settings_defaults, ...(s.draftSettings || {}), ...(s.job?.settings || {}) });
 const locked = (s) => (s.busy ? "disabled" : "");
 
+export const SUBTITLE_FONTS = [
+  ["be-vietnam-pro", "Be Vietnam Pro", "'Be Vietnam Pro', sans-serif", "Hiện đại"],
+  ["roboto", "Roboto", "'Roboto', sans-serif", "Phổ thông"],
+  ["montserrat", "Montserrat", "'Montserrat', sans-serif", "Thanh lịch"],
+  ["inter", "Inter", "'Inter', sans-serif", "Tối giản"],
+  ["nunito", "Nunito", "'Nunito', sans-serif", "Bo tròn"],
+  ["quicksand", "Quicksand", "'Quicksand', sans-serif", "Mềm mại"],
+  ["oswald", "Oswald", "'Oswald', sans-serif", "Cao · mạnh"],
+  ["anton", "Anton", "'Anton', sans-serif", "Cực đậm"],
+  ["barlow-condensed", "Barlow Condensed", "'Barlow Condensed', sans-serif", "Gọn · nổi"],
+  ["chakra-petch", "Chakra Petch", "'Chakra Petch', sans-serif", "Sắc nét"],
+  ["playfair", "Playfair Display", "'Playfair Display', serif", "Cổ điển"],
+  ["merriweather", "Merriweather", "'Merriweather', serif", "Trang trọng"],
+  ["lora", "Lora", "'Lora', serif", "Nhẹ nhàng"],
+  ["cormorant", "Cormorant Garamond", "'Cormorant Garamond', serif", "Luxury"],
+  ["patrick-hand", "Patrick Hand", "'Patrick Hand', cursive", "Viết tay"],
+  ["dancing-script", "Dancing Script", "'Dancing Script', cursive", "Thư pháp"],
+  ["pacifico", "Pacifico", "'Pacifico', cursive", "Cọ mềm"],
+];
+
 function opt(s, key, value, title, sub) {
   const on = cfg(s)[key] === value ? " on" : "";
   return `<button class="opt${on}" data-set="${key}" data-value='${JSON.stringify(value)}' ${locked(s)}><b>${title}</b><small>${sub || ""}</small></button>`;
@@ -20,7 +40,7 @@ function toggle(s, key, label, sub) {
 
 export function renderAudioTab(s) {
   const c = cfg(s);
-  const tracks = s.boot.music.map((t) => opt(s, "music_track", t.id, esc(t.name), `${t.duration}s`)).join("");
+  const tracks = s.boot.music.map((t) => opt(s, "music_track", t.id, esc(t.name), t.duration > 0 ? `${t.duration}s` : "")).join("");
   return `<div class="sec"><div class="sec-title">Giọng đọc (VO)</div><div class="opt-grid">
       ${opt(s, "voice", "huyk", "Giọng HuyK MiniMax", "clone MiniMax · speech-2.8-hd")}
       ${opt(s, "voice", "demo", "Giọng demo", "macOS “Linh” · offline")}</div>
@@ -34,42 +54,69 @@ export function renderAudioTab(s) {
 export function renderTextTab(s) {
   const on = cfg(s).subtitles !== false;
   const c = cfg(s);
-  const FONTS = [
-    ["be-vietnam-pro", "Be Vietnam Pro"],
-    ["roboto", "Roboto"],
-    ["montserrat", "Montserrat"],
-    ["nunito", "Nunito"],
-    ["merriweather", "Merriweather"],
-    ["oswald", "Oswald"],
-    ["playfair", "Playfair Display"],
-  ];
   const curFont = c.subtitle_font || "be-vietnam-pro";
-  const fontOpts = FONTS.map(([v, l]) => `<option value="${v}" ${curFont === v ? "selected" : ""}>${l}</option>`).join("");
+  const fontMeta = SUBTITLE_FONTS.find(([v]) => v === curFont) || SUBTITLE_FONTS[0];
+  const fontBtns = SUBTITLE_FONTS.map(([v, label, css, tag]) => {
+    const active = curFont === v ? " on" : "";
+    return `<button type="button" class="opt font-opt${active}" data-set="subtitle_font" data-value='${JSON.stringify(v)}' ${locked(s)}>
+      <b style="font-family:${css}">${esc(label)}</b>
+      <small>${esc(tag)}</small>
+    </button>`;
+  }).join("");
+
   return `<div class="sec"><div class="sec-title">Chữ trên video</div>${toggle(s, "subtitles", "Hiện phụ đề", "Tắt là bỏ chữ khỏi video")}
-      ${on ? "" : `<p class="hint">Phụ đề đang tắt. Bật lại để chỉnh nền, màu và cỡ chữ.</p>`}
-      <div class="opt-grid" style="margin-top:8px${on ? "" : ";opacity:.45;pointer-events:none"}">
-        ${opt(s, "subtitle_style", "box", "Nền đen · chữ trắng", "hộp như CapCut")}
-        ${opt(s, "subtitle_style", "outline", "Chữ trắng · viền đen", "không nền")}
-        ${opt(s, "subtitle_style", "gold", "Nền đen · chữ vàng", "chữ đậm")}
+      ${on ? "" : `<p class="hint">Phụ đề đang tắt. Bật lại để chỉnh nền, màu, cỡ và phông chữ.</p>`}
+      <div style="${on ? "" : "opacity:.45;pointer-events:none"}">
+        <div class="opt-grid" style="margin-top:8px">
+          ${opt(s, "subtitle_style", "box", "Nền đen · chữ trắng", "hộp như CapCut")}
+          ${opt(s, "subtitle_style", "outline", "Chữ trắng · viền đen", "không nền")}
+          ${opt(s, "subtitle_style", "gold", "Nền đen · chữ vàng", "chữ đậm")}
+        </div>
+        <div class="opt-grid" style="margin-top:8px">
+          ${opt(s, "subtitle_size", "sm", "Cỡ nhỏ", "")}
+          ${opt(s, "subtitle_size", "md", "Cỡ vừa", "")}
+          ${opt(s, "subtitle_size", "lg", "Cỡ lớn", "")}
+        </div>
+        <div class="cap-stage">
+          <p class="cap-demo ${esc(c.subtitle_style || "box")} cap-${esc(c.subtitle_size || "md")}" style="font-family:${fontMeta[2]}" aria-hidden="true">Nền và chữ xem trước · 18K</p>
+          <small class="cap-font-name">${esc(fontMeta[1])} · ${esc(fontMeta[3])}</small>
+        </div>
+        <div class="field" style="margin-top:10px">
+          <span class="sec-title" style="margin:0 0 4px">Phông chữ <span>${SUBTITLE_FONTS.length} kiểu</span></span>
+          <div class="font-grid">${fontBtns}</div>
+        </div>
       </div>
-      <div class="opt-grid" style="margin-top:8px${on ? "" : ";opacity:.45;pointer-events:none"}">
-        ${opt(s, "subtitle_size", "sm", "Cỡ nhỏ", "")}
-        ${opt(s, "subtitle_size", "md", "Cỡ vừa", "")}
-        ${opt(s, "subtitle_size", "lg", "Cỡ lớn", "")}
-      </div>
-      <div class="field" style="margin-top:8px${on ? "" : ";opacity:.45;pointer-events:none"}">
-        <label>Phông chữ<select class="in" data-set="subtitle_font" style="min-height:34px" ${locked(s)}>${fontOpts}</select></label>
-      </div>
-      <p class="cap-demo ${esc(cfg(s).subtitle_style || "box")} cap-${esc(cfg(s).subtitle_size || "md")}" style="font-family:'${esc(FONTS.find(([v]) => v === curFont)?.[1] || "Be Vietnam Pro")}',sans-serif" aria-hidden="true">Nền và chữ xem trước</p>
     </div>
     <div class="sec"><div class="sec-title">Chữ hook (0–5s)</div>${toggle(s, "hook_text", "Hiện câu hook đầu video", "8 từ đầu của kịch bản, chữ vàng phía trên")}</div>`;
 }
 
 export function renderEffectsTab(s) {
   return `<div class="sec"><div class="sec-title">Chuyển cảnh giữa các phần</div><div class="opt-grid">
-      ${opt(s, "transition", "cut", "Cắt thẳng", "nhịp nhanh")}${opt(s, "transition", "dip", "Mờ qua đen", "0,18s mỗi biên")}</div></div>
+      ${opt(s, "transition", "cut", "Cắt thẳng", "nhịp nhanh")}
+      ${opt(s, "transition", "dip", "Mờ qua đen", "fade đen 0,18s")}
+      ${opt(s, "transition", "fade", "Mờ hoà", "cross-fade 0,2s")}
+      ${opt(s, "transition", "slide", "Trượt ngang", "shot sau đẩy shot trước")}
+      ${opt(s, "transition", "zoom_in", "Zoom vào", "phóng dần rồi cắt")}
+      ${opt(s, "transition", "zoom_out", "Zoom ra", "thu dần rồi cắt")}
+      ${opt(s, "transition", "whip", "Whip pan", "lia máy mờ nhòe")}
+      ${opt(s, "transition", "flash", "Chớp sáng", "trắng chớp 0,08s")}</div></div>
+    <div class="sec"><div class="sec-title">Hiệu ứng trong cảnh</div><div class="opt-grid">
+      ${opt(s, "clip_fx", "none", "Không", "giữ nguyên")}
+      ${opt(s, "clip_fx", "ken_burns", "Ken Burns", "zoom chậm + pan")}
+      ${opt(s, "clip_fx", "slow_zoom", "Zoom chậm", "1.0 → 1.08")}
+      ${opt(s, "clip_fx", "shake", "Rung nhẹ", "vibe nhịp")}
+      ${opt(s, "clip_fx", "blur_vignette", "Mờ viền", "focus vào giữa")}
+      ${opt(s, "clip_fx", "glow", "Phát sáng", "highlight trang sức")}
+      ${opt(s, "clip_fx", "mirror", "Gương kép", "reflection nhẹ")}
+      ${opt(s, "clip_fx", "rgb_split", "Lệch RGB", "glitch digital")}</div>
+      <p class="hint" style="margin-top:6px">Áp cho mọi shot trong video (trừ outro). Có thể ghi đè từng shot ở timeline (lượt sau).</p></div>
     <div class="sec"><div class="sec-title">Bộ lọc màu</div><div class="opt-grid">
-      ${opt(s, "color", "none", "Gốc", "không chỉnh")}${opt(s, "color", "warm", "Trang sức ấm", "vàng, đá ấm")}${opt(s, "color", "cool", "Bạc lạnh", "bạc, đá xanh")}</div></div>
+      ${opt(s, "color", "none", "Gốc", "không chỉnh")}
+      ${opt(s, "color", "warm", "Trang sức ấm", "vàng, đá ấm")}
+      ${opt(s, "color", "cool", "Bạc lạnh", "bạc, đá xanh")}
+      ${opt(s, "color", "high_contrast", "Tương phản cao", "đậm · nổi khối")}
+      ${opt(s, "color", "soft_film", "Film mềm", "grain nhẹ")}
+      ${opt(s, "color", "bw", "Trắng đen", "cổ điển")}</div></div>
     <div class="sec"><div class="sec-title">Logo thương hiệu</div>${s.job && s.job.lang !== "vi"
       ? `<p class="hint">Bản ${(s.job.lang || "").toUpperCase()} không hiện logo. Logo chỉ gắn trên bản tiếng Việt (cùng outro HuyK).</p>`
       : toggle(s, "logo", "Logo HuyK ở outro", "chỉ phủ khi clip outro chưa có logo · không gắn lên cảnh chế tác · chỉ bản tiếng Việt")}</div>`;

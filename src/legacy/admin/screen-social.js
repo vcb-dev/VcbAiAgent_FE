@@ -1,5 +1,5 @@
 // Đăng & hiệu quả: Video đã đăng · Lịch đăng theo page · Hiệu quả · Quảng cáo. Kết nối kênh nằm ở Cài đặt.
-import { api, appUrl, esc, toast } from "./admin-api.js";
+import { api, appUrl, esc, swr, toast } from "./admin-api.js";
 import { moneyShort } from "../i18n.js";
 import * as DR from "./date-range.js";
 import { downloadXlsx, printReport, hbars, daily, shares, K as KR, fmtN } from "./report-tools.js";
@@ -641,7 +641,16 @@ export async function render(view, ctx) {
   else if (TABS[p0]) st.tab = p0;
   if (!TABS[st.tab]) st.tab = "posts";
   st.psku = p0 === "posts" && ctx.params[1] === "sku" ? (ctx.params[2] || "").toUpperCase() : "";
-  let [d, lib] = await Promise.all([api.social(), api.socialLibrary()]);
+  const emptyLib = { rows: [], status: {}, pages: [], channels: [], teams: [], stats: {} };
+  let [d, lib] = await swr("social", async () => {
+    const [dRes, libRes] = await Promise.allSettled([api.social(), api.socialLibrary()]);
+    if (dRes.status !== "fulfilled") throw dRes.reason;
+    return [dRes.value, libRes.status === "fulfilled" ? libRes.value : emptyLib];
+  }, ([dRes, libRes]) => {
+    if (!el.isConnected || ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) return;
+    d = dRes; lib = libRes;
+    paint();
+  });
   let item = null, lessons = null, ex = null;
   const winViews = () => d.settings.win_views || 100000;
   const loadItem = async () => { item = st.key ? await api.socialItem(st.key).catch(() => null) : null; };

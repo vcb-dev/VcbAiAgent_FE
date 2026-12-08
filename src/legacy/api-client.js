@@ -1,17 +1,29 @@
 // Thin fetch wrapper for the MVP FastAPI backend.
 
 async function call(path, options = {}) {
-  const res = await fetch(path, { headers: { "Content-Type": "application/json" }, ...options });
-  if (res.status === 401 && !location.hash.startsWith("#/login")) {
-    const next = encodeURIComponent(location.hash.replace(/^#/, "") || "/studio");
-    location.hash = `#/login?next=${next}`;
+  const { timeoutMs, ...rest } = options;
+  const method = String(rest.method || "GET").toUpperCase();
+  const ms = timeoutMs ?? (method === "GET" || method === "HEAD" ? 20000 : 90000);
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), ms);
+  try {
+    const res = await fetch(path, { headers: { "Content-Type": "application/json" }, signal: ctrl.signal, ...rest });
+    if (res.status === 401 && !location.hash.startsWith("#/login")) {
+      const next = encodeURIComponent(location.hash.replace(/^#/, "") || "/studio");
+      location.hash = `#/login?next=${next}`;
+    }
+    if (!res.ok) {
+      let detail = res.statusText;
+      try { detail = (await res.json()).detail || detail; } catch { /* non-JSON error body */ }
+      throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+    }
+    return res.json();
+  } catch (err) {
+    if (err?.name === "AbortError") throw new Error("Máy chủ phản hồi quá lâu, vui lòng thử lại.");
+    throw err;
+  } finally {
+    clearTimeout(timer);
   }
-  if (!res.ok) {
-    let detail = res.statusText;
-    try { detail = (await res.json()).detail || detail; } catch { /* non-JSON error body */ }
-    throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
-  }
-  return res.json();
 }
 
 const job = (id) => `/api/jobs/${encodeURIComponent(id)}`;
@@ -48,6 +60,7 @@ export const api = {
   undo: (id) => call(`${job(id)}/undo`, { method: "POST" }),
   packageUrl: (id) => `${job(id)}/package`,
   aiModels: () => call("/api/ai-models"),
+  music: (refresh = false) => call(refresh ? "/api/music?refresh=1" : "/api/music"),
   outros: () => call("/api/outros"),
   setOutro: (id, clipId) => call(`${job(id)}/outro`, { method: "PUT", body: JSON.stringify({ clip_id: clipId }) }),
   content: () => call("/api/content"),

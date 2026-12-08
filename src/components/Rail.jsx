@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { NavLink, useLocation } from "react-router-dom";
-import { studioOnly } from "../features/auth/access.js";
+import { canAccess, studioOnly } from "../features/auth/access.js";
 import { LANGS, lang } from "../legacy/i18n.js";
 import { langMenu } from "../legacy/shell.js";
 import logo from "../../logo-mark.png";
@@ -72,9 +72,12 @@ export default function Rail({ user, onLogout }) {
   });
   const [tip, setTip] = useState(null);
   const onlyStudio = studioOnly(user);
-  const items = onlyStudio ? ITEMS.filter(([key]) => key === "studio") : ITEMS;
-  const tabs = onlyStudio ? TABS.filter(([key]) => key === "studio") : TABS;
-  const tab = tabs.some(([key]) => key === section) ? section : (onlyStudio ? "studio" : "more");
+  const items = ITEMS.filter(([key]) => canAccess(user, key));
+  const restrictedTabs = items.some(([key]) => key === "fx")
+    ? [["studio", "Studio", "/studio"], ["fx", "FX", "/fx"]]
+    : TABS.filter(([key]) => canAccess(user, key));
+  const tabs = onlyStudio ? restrictedTabs : TABS;
+  const tab = tabs.some(([key]) => key === section) ? section : (onlyStudio ? (canAccess(user, section) ? section : "studio") : "more");
   const code = (LANGS.find((item) => item[0] === lang()) || LANGS[0])[2];
 
   const toggleTheme = () => {

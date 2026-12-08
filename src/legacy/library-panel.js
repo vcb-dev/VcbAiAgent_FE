@@ -3,10 +3,10 @@ import { api } from "./api-client.js";
 import { actions, currentPart, currentShot, setUi, store } from "./editor-store.js";
 import { ICONS } from "./editor-icons.js";
 import { esc, media, money } from "./format-helpers.js";
-import { renderTextTab } from "./library-option-tabs.js";
+import { renderTextTab, renderEffectsTab } from "./library-option-tabs.js";
 import { initScriptPanel, paintScriptAudio, scriptForm } from "./script-panel.js";
 
-const TABS = [["script", "Kịch bản"], ["text", "Văn bản"]];
+const TABS = [["script", "Kịch bản"], ["text", "Văn bản"], ["effects", "Hiệu ứng"]];
 // Two footage libraries: product craft source (per SKU) and HuyK character source (D:\SOURCE\HuyK\1. VN).
 const SCOPES = [["upload", "Tải lên"], ["sku", "SP · đúng SPU"], ["product", "SP · tất cả"], ["huyk", "HuyK"], ["illus", "Minh hoạ AI"], ["web", "Từ mạng"], ["collected", "Sưu tầm"]];
 const scopeOf = (c) => (c.library === "upload" ? "upload" : c.library === "web" ? "web" : c.library === "illus" ? "illus" : c.library === "huyk" ? "huyk" : c.rights === "collected" ? "collected" : c.product_set ? "product" : "shared");
@@ -60,12 +60,14 @@ function pullFootage(s) {
 }
 const $ = (id) => document.getElementById(id);
 
-export function initLibrary() {
+export function initLibrary(signal) {
+  footageKey = "";
+  footageShown = 60;
   $("lib-tabs").innerHTML = TABS.map(([id, label]) => `<button class="lib-tab" data-lib="${id}">${ICONS[id]}${label}</button>`).join("");
   $("lib-tabs").querySelectorAll("[data-lib]").forEach((b) => b.addEventListener("click", () => setUi({ libTab: b.dataset.lib })));
   $("lib-body").innerHTML = TABS.map(([id]) => `<div id="lib-${id}" class="lib-page"></div>`).join("");
   $("lib-script").innerHTML = scriptForm(store.boot);
-  initScriptPanel();
+  initScriptPanel(signal);
 }
 
 function summary(job) {
@@ -146,7 +148,7 @@ export function renderLibrary(s) {
   if (s.job) $("job-summary").innerHTML = summary(s.job);
   $("build-btn").disabled = !!s.busy;
   paintScriptAudio();
-  const pages = { text: renderTextTab };
+  const pages = { text: renderTextTab, effects: renderEffectsTab };
   if (pages[s.libTab]) {
     const root = $(`lib-${s.libTab}`);
     root.innerHTML = pages[s.libTab](s);

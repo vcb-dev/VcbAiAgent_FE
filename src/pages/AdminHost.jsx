@@ -22,16 +22,44 @@ const ALIAS = { g2: "review" };
 const same = (a, b) => a.length === b.length && a.every((item, index) => item === b[index]);
 
 const boot = { current: null, inflight: null };
+const BOOT_KEY = "vcb-boot-v1";
 const EMPTY_BOOT = { library: [], products: [], templates: [], samples: [], clip_count: 0, music: [], emotions: {}, settings_defaults: {} };
+const NEEDS_BOOT = new Set(["fx", "inventory", "research", "ai"]);
+
+function readBootCache() {
+  try {
+    const raw = sessionStorage.getItem(BOOT_KEY);
+    if (!raw) return null;
+    const obj = JSON.parse(raw);
+    if (obj && Date.now() - (obj.at || 0) < 5 * 60 * 1000 && obj.data) return obj.data;
+  } catch { /* ignore */ }
+  return null;
+}
+function writeBootCache(data) {
+  try { sessionStorage.setItem(BOOT_KEY, JSON.stringify({ at: Date.now(), data })); } catch { /* quota */ }
+}
 
 async function ensureBoot() {
   if (boot.current) return boot.current;
+  const cached = readBootCache();
+  if (cached) {
+    boot.current = cached;
+    if (!boot.inflight) {
+      boot.inflight = api.bootstrap(true).then((fresh) => {
+        boot.current = fresh;
+        writeBootCache(fresh);
+        return fresh;
+      }).catch(() => boot.current).finally(() => { boot.inflight = null; });
+    }
+    return boot.current;
+  }
   if (!boot.inflight) {
     boot.inflight = (async () => {
       let last = null;
       for (let i = 0; i < 3; i++) {
         try {
           boot.current = await api.bootstrap(true);
+          writeBootCache(boot.current);
           return boot.current;
         } catch (err) {
           last = err;
@@ -56,10 +84,6 @@ async function openScreen(view, bar, state, pathname) {
   const name = ALIAS[parts[0]] || parts[0] || "content";
   const key = SCREENS[name] ? name : "content";
   const params = parts.slice(1).map(decodeURIComponent);
-  if (key === "fx" || key === "jobs" || key === "workflow") {
-    const stale = state.alive.get(key);
-    if (stale) { stale.cleanup?.(); stale.stage.remove(); state.alive.delete(key); }
-  }
   const cached = state.alive.get(key);
   if (cached) {
     let ok = same(cached.params, params);
@@ -95,7 +119,7 @@ async function openScreen(view, bar, state, pathname) {
   stage.innerHTML = `<div class="page"><p class="muted pad">Đang tải…</p></div>`;
   const late = setTimeout(swap, 400);
   try {
-    if (!boot.current) ensureBoot();
+    if (!boot.current && NEEDS_BOOT.has(key)) await ensureBoot();
     const mod = await SCREENS[key]();
     await mod.render(stage, {
       boot: boot.current || { ...EMPTY_BOOT },
@@ -105,8 +129,14 @@ async function openScreen(view, bar, state, pathname) {
       setUpdate: (fn) => { entry.update = fn; },
       setShow: (fn) => { entry.show = fn; },
     });
+    if (!boot.current) setTimeout(() => { ensureBoot().catch(() => {}); }, 1500);
   } catch (err) {
-    stage.innerHTML = `<div class="page"><div class="box pad"><h2>Không tải được màn hình</h2><p class="muted">${esc(err.message)}</p></div></div>`;
+    stage.innerHTML = `<div class="page"><div class="box pad"><h2>Không tải được màn hình</h2><p class="muted">${esc(err.message)}</p><button type="button" class="btn pri" data-host-retry>Thử lại</button></div></div>`;
+    stage.querySelector("[data-host-retry]")?.addEventListener("click", () => {
+      state.alive.delete(key);
+      stage.remove();
+      openScreen(view, bar, state, pathname).catch((e) => toast(e.message, true));
+    });
   }
   clearTimeout(slow);
   clearTimeout(late);
@@ -137,8 +167,11 @@ export default function AdminHost() {
 
   useEffect(() => {
     const go = () => Object.values(SCREENS).forEach((load) => load().catch(() => {}));
-    if ("requestIdleCallback" in window) requestIdleCallback(go, { timeout: 4000 });
-    else setTimeout(go, 1500);
+    const t = setTimeout(() => {
+      if ("requestIdleCallback" in window) requestIdleCallback(go, { timeout: 4000 });
+      else go();
+    }, 5000);
+    return () => clearTimeout(t);
   }, []);
 
   useEffect(() => {

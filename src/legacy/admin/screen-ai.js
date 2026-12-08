@@ -1,6 +1,6 @@
 // Cài đặt: AI viết & dựng · Giọng đọc · Khoá kết nối · Kết nối kênh MXH · Máy & mạng.
 // "AI trong hệ thống" lists every AI the app uses and for which job; the text AIs (main + backup) are chosen there.
-import { api, esc, toast } from "./admin-api.js";
+import { api, esc, swr, toast } from "./admin-api.js";
 import * as DR from "./date-range.js";
 import { isVi } from "../i18n.js";
 import { connectView, handleConnectClick, handleConnectChange, handleConnectInput } from "./screen-connect.js";
@@ -386,7 +386,11 @@ export async function render(view, ctx) {
   let connectMsg = ctx.params?.[0] === "connect" ? (ctx.params[2] || "") : "";
   const saveU = (b) => api.aiUsageSave(b).then(() => api.aiUsage(DR.query(costDr)));
   DR.wire(el, (_, r) => { costDr = r; usage = null; paint(); loadUsage(); });
-  let s = await api.aiSettings();
+  let s = await swr("ai", () => api.aiSettings(), (fresh) => {
+    if (!el.isConnected || ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) return;
+    s = fresh;
+    paint();
+  });
   let omni = ctx.boot.omni || {};
   let sy = null;
   let mm = null;

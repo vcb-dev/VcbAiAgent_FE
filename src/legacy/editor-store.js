@@ -7,7 +7,19 @@ export const store = {
 const listeners = [];
 let poller = null;
 
-export const subscribe = (fn) => listeners.push(fn);
+export const subscribe = (fn) => {
+  listeners.push(fn);
+  return () => {
+    const i = listeners.indexOf(fn);
+    if (i >= 0) listeners.splice(i, 1);
+  };
+};
+export function resetStore() {
+  clearInterval(poller);
+  poller = null;
+  listeners.length = 0;
+  Object.assign(store, { boot: null, job: null, sel: { part: "p1", shot: 0 }, libTab: "script", inspTab: "voice", zoom: 1, busy: "", draftSettings: null });
+}
 export const emit = () => {
   try { window.__vcbJobId = store.job?.id || ""; } catch { /* ignore */ }
   listeners.forEach((fn) => fn(store));
