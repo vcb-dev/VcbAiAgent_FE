@@ -1,7 +1,7 @@
 // Kho footage theo mã SP: chọn SKU rồi xếp công đoạn của đúng mã đó (không gộp mọi mã chung một cột).
 import { api, esc, media, thumbImg, toast } from "./admin-api.js";
 
-const st = { kho: "footage", lib: "product", cat: "", sku: "", origin: "", step: "", group: "", q: "", letter: "", shown: 60, picked: null,
+const st = { kho: "footage", collectOnly: false, lib: "product", cat: "", sku: "", origin: "", step: "", group: "", q: "", letter: "", shown: 60, picked: null,
   hideStill: false, composer: null, boardErr: "", checked: new Set(), lastTick: "", expand: new Set(),
   dirty: false, saving: false };
 const clearTicks = () => { st.checked = new Set(); st.lastTick = ""; };
@@ -279,7 +279,7 @@ function header(lib, src) {
     ["footage", "Kho footage", ""],
     ["collect", "Kho sưu tầm", String((collectRef.clips || []).length)],
     ["team", "Kho team", String((collectRef.teamClips || []).length)],
-  ].map(([k, v, count]) => `<button type="button" role="tab" data-kho="${k}" aria-selected="${st.kho === k}">${v}${count !== "" ? `<span class="n">${count}</span>` : ""}</button>`).join("")}</div>`;
+  ].filter(([k]) => !(st.collectOnly && k === "footage")).map(([k, v, count]) => `<button type="button" role="tab" data-kho="${k}" aria-selected="${st.kho === k}">${v}${count !== "" ? `<span class="n">${count}</span>` : ""}</button>`).join("")}</div>`;
   const libSeg = isCollect() || isTeam() ? "" : `<div class="kho-libs" role="tablist" aria-label="Kho footage">${Object.entries(LIBS).map(([k, v]) => `<button type="button" role="tab" data-lib="${k}" aria-selected="${st.lib === k}"><span>${v}</span><span class="n">${n(k)}</span></button>`).join("")}</div>`;
   const tools = isCollect()
     ? ((collectRef.topics || []).length ? searchField() : "")
@@ -718,6 +718,15 @@ export async function render(view, ctx) {
   const el = document.createElement("div");
   el.className = "fscreen";
   view.replaceChildren(el);
+  if (!ctx.user) {
+    try {
+      const res = await fetch("/api/v1/auth/me");
+      if (res.ok) ctx.user = await res.json();
+    } catch { /* không đọc được phiên thì giữ đủ kho */ }
+  }
+  const roles = ctx.user?.roles || [];
+  st.collectOnly = roles.includes("editor") && !roles.includes("admin") && !roles.includes("manager");
+  if (st.collectOnly && st.kho === "footage") st.kho = "collect";
   ctx.boot = ctx.boot || { library: [] };
   ctx.boot.library = ctx.boot.library || [];
   const pools = new Map();
@@ -1182,6 +1191,15 @@ export async function render(view, ctx) {
   paint();
   (async () => {
     const gen = ++navGen;
+    if (st.collectOnly) {
+      st._loading = true;
+      paint();
+      try { applyCollection(await api.collection()); } catch { /* chủ đề hiện khi có dữ liệu */ }
+      if (gen !== navGen) return;
+      st._loading = false;
+      paint();
+      return;
+    }
     if (!readyRows().length) { st._loading = true; paint(); }
     const keep = (p, fallback) => p.catch(() => fallback);
     const bump = () => { if (gen === navGen) paint(); };
@@ -1574,6 +1592,7 @@ export async function render(view, ctx) {
       return;
     }
     if (t.dataset.kho) {
+      if (st.collectOnly && t.dataset.kho === "footage") return;
       if (t.dataset.kho === st.kho) return;
       go(() => {
         st.kho = t.dataset.kho;

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { useLocation } from "react-router-dom";
+import { useAuth } from "../features/auth/AuthContext";
 import { api, esc, toast } from "../legacy/admin/admin-api.js";
 import { refreshRailBadges } from "../legacy/shell.js";
 
@@ -74,7 +75,7 @@ async function ensureBoot() {
   return boot.inflight;
 }
 
-async function openScreen(view, bar, state, pathname) {
+async function openScreen(view, bar, state, pathname, user) {
   const parts = pathname.split("/").filter(Boolean);
   if (parts[0] === "social" && parts[1] === "connect") {
     const rest = parts.slice(2).map(encodeURIComponent).join("/");
@@ -123,6 +124,7 @@ async function openScreen(view, bar, state, pathname) {
     const mod = await SCREENS[key]();
     await mod.render(stage, {
       boot: boot.current || { ...EMPTY_BOOT },
+      user,
       params,
       refreshBadges: refreshRailBadges,
       setCleanup: (fn) => { entry.cleanup = fn; },
@@ -135,7 +137,7 @@ async function openScreen(view, bar, state, pathname) {
     stage.querySelector("[data-host-retry]")?.addEventListener("click", () => {
       state.alive.delete(key);
       stage.remove();
-      openScreen(view, bar, state, pathname).catch((e) => toast(e.message, true));
+      openScreen(view, bar, state, pathname, user).catch((e) => toast(e.message, true));
     });
   }
   clearTimeout(slow);
@@ -161,6 +163,7 @@ function showStage(view, state, key) {
 
 export default function AdminHost() {
   const { pathname } = useLocation();
+  const auth = useAuth();
   const viewRef = useRef(null);
   const barRef = useRef(null);
   const state = useRef({ seq: 0, curKey: null, alive: new Map() });
@@ -181,11 +184,11 @@ export default function AdminHost() {
     const name = pathname.split("/").filter(Boolean)[0] || "";
     if (!name || name === "studio") return undefined;
     let cancel = false;
-    openScreen(view, bar, state.current, pathname).catch((err) => {
+    openScreen(view, bar, state.current, pathname, auth.user).catch((err) => {
       if (!cancel) toast(`Lỗi khởi động: ${err.message}`, true);
     });
     return () => { cancel = true; };
-  }, [pathname]);
+  }, [pathname, auth.user]);
 
   return (
     <>
