@@ -458,14 +458,14 @@ function layout(w) {
 function status(w, id) {
   const r = (w.runs || [])[0], st = w.stats || {};
   const v = (t, cls = "ok") => [t, cls];
-  if (id === "trig") return r ? v(`Chạy ${r.started_at.slice(5, 16)}`) : v(w.enabled ? "Chờ lần chạy đầu" : "Đang tắt", "wait");
+  if (id === "trig") return r ? v(`Chạy ${r.started_at.slice(5, 16)}`) : v(w.enabled ? "Bấm Chạy để chạy" : "Đang tắt", "wait");
   if (id === "lang") return v((w.lang || "vi").toUpperCase(), "ok");
   if (id === "music") return v(w.music_track ? "Bài đã chọn" : "Random mỗi video", w.music_track ? "ok" : "wait");
   if (id === "content") return r ? v(`${r.requested || 0} video yêu cầu`) : v("—", "wait");
   if (id === "footage") return v(w.a4_line !== false ? "Khóa công đoạn A4" : "Không khóa tuyến", w.a4_line !== false ? "ok" : "wait");
   if (id === "build") return r ? v(`${r.jobs?.length ?? r.jobs ?? 0} job · ${(r.errors || []).length || 0} lỗi`, (r.errors || []).length ? "warn" : "ok") : v("—", "wait");
   if (id === "review") return v("Cột Nháp trên Job · tự động", "wait");
-  if (id === "g2") return v("Vào mục Duyệt · không đăng, không Telegram", "ok");
+  if (id === "g2") return v("Vào mục Duyệt khi bấm chạy · không tự chạy theo giờ", "ok");
   if (id === "check") return v(`Điểm dự đoán ≥ ${w.check.threshold}`, "ok");
   if (id === "editor") {
     const g = tgGroups().find((x) => x.id === tgGroupOf(w));
@@ -491,7 +491,7 @@ function sub(w, id, D) {
   if (id === "footage") return w.a4_line !== false ? "Sản phẩm → HuyK → chế tác → thành phẩm · thời lượng theo lời đọc" : "Tắt khóa tuyến — footage theo kịch bản";
   if (id === "build") return `${w.build.auto_render ? "Dựng + xuất HD ngay" : "Tạo nháp, chờ duyệt"} · template A4`;
   if (id === "review") return "Người duyệt tích job rồi bấm Duyệt & render";
-  if (id === "g2") return "Chờ người xem ở Duyệt. Không đăng MXH, không gửi Telegram.";
+  if (id === "g2") return "Bấm chạy workflow thì video xong vào mục Duyệt. Không tự chạy khi chưa bấm.";
   if (id === "check") return "Đúng: lên lịch · Sai: chờ Editor";
   if (id === "editor") {
     const g = (D.telegram_groups || []).find((x) => x.id === tgGroupOf(w));
@@ -582,12 +582,12 @@ function inspector(w, D) {
     "Khóa thứ tự: Sản phẩm → HuyK → các công đoạn chế tác → thành phẩm. Thời lượng theo lời đọc; clip ngắn thì bốc clip khác trám. Outro + logo chỉ bản tiếng Việt.")
     + f("Công thức", '<span class="small">Một template A4 · 9 khối. Sửa chi tiết ô cảnh (công đoạn / HuyK) ở Job · tự động khi chạy lịch này.</span>');
   if (id === "build") body = f("Sau khi tạo job", `<label class="small"><input type="checkbox" class="chk" data-b="build.auto_render" ${w.build.auto_render ? "checked" : ""}> Dựng và xuất HD ngay (bỏ bước Duyệt nháp)</label>`,
-    "Tắt = job vào cột Nháp. Bật = dựng HD rồi đưa vào mục Duyệt. Không tự đăng bài trừ khi bật khối Lên lịch đăng.")
+    "Tắt = job vào cột Nháp. Bật = dựng xong rồi vào mục Duyệt. Không tự chạy theo giờ — chỉ khi bấm Chạy.")
     + f("Chữ đầu video", `<label class="small"><input type="checkbox" class="chk" data-b="build.hook_text" ${w.build.hook_text ? "checked" : ""}> Hiện câu hook trên màn hình</label>`)
     + f("Template", '<span class="small">A4 · Công thức chế tác. Thời lượng từng ô theo lời đọc, không set sẵn số giây.</span>');
   if (id === "review") body = f("Việc cần làm", '<span class="small">Job nằm ở Job · tự động › Nháp. Duyệt từng cái hoặc Chọn nhiều › Duyệt &amp; render HD.</span>')
-    + f("Bỏ bước này", '<span class="small">Bật “Dựng và xuất HD ngay” ở khối Tạo job dựng — video HD sẽ vào mục Duyệt.</span>');
-  if (id === "g2") body = f("Đích đến", '<span class="small">Video HD nằm ở <a href="#/review">Duyệt</a>. Không đăng Facebook / Instagram / TikTok. Không gửi Telegram.</span>');
+    + f("Bỏ bước này", '<span class="small">Bật “Dựng và xuất HD ngay” ở khối Tạo job dựng — video vào mục Duyệt sau khi bấm Chạy.</span>');
+  if (id === "g2") body = f("Đích đến", '<span class="small">Video vào mục Duyệt sau khi bấm chạy workflow ở Job. Không tự chạy theo giờ. Không đăng Facebook / Instagram / TikTok. Không gửi Telegram.</span>');
   if (id === "check") body = f("Điều kiện", `<span style="display:flex;gap:8px;align-items:center">Điểm dự đoán ≥ <input class="in mono" type="number" min="0" max="100" data-k="check.threshold" value="${w.check.threshold}" style="width:80px"></span>`,
     "Điểm dự đoán = điểm trung bình các video cùng tuyến trên kênh (cần ≥ 3 video có số liệu, chưa đủ thì tính là Sai)")
     + f("Đúng", '<span class="small">Lên lịch đăng ngay theo giờ từng kênh</span>') + f("Sai", `<span class="small">${on(w, "editor") ? "Chờ Editor duyệt" : "Vẫn lên lịch (khối Editor duyệt đang tắt)"}</span>`);
