@@ -99,14 +99,14 @@ export const api = {
         let data = {};
         try { data = JSON.parse(xhr.responseText || "{}"); } catch { data = {}; }
         if (xhr.status < 200 || xhr.status >= 300) {
-          let detail = data.detail || xhr.statusText || "Tải video thất bại";
-          if (xhr.status === 413) detail = "File quá lớn cho một lần gửi. Thử lại video này.";
+          let detail = data.detail || xhr.statusText || "Tải file thất bại";
+          if (xhr.status === 413) detail = "File quá lớn cho một lần gửi. Thử lại file này.";
           reject(new Error(typeof detail === "string" ? detail : JSON.stringify(detail)));
           return;
         }
         resolve(data);
       };
-      xhr.onerror = () => reject(new Error("Mất kết nối khi tải video"));
+      xhr.onerror = () => reject(new Error("Mất kết nối khi tải file"));
       xhr.send(slice);
     });
     for (let off = 0; off < file.size || off === 0; off += CHUNK) {
@@ -122,6 +122,14 @@ export const api = {
   collectionSubmit: (id) => call(`/api/collection/clips/${encodeURIComponent(id)}/submit`, { method: "POST" }),
   collectionApprove: (id) => call(`/api/collection/clips/${encodeURIComponent(id)}/approve`, { method: "POST" }),
   collectionReject: (id, reason) => call(`/api/collection/clips/${encodeURIComponent(id)}/reject`, { method: "POST", body: JSON.stringify({ reason }) }),
+  contentCollect: () => call("/api/content-collect"),
+  contentCollectTopic: (name) => call("/api/content-collect/topics", { method: "POST", body: JSON.stringify({ name }) }),
+  contentCollectCreate: (body) => call("/api/content-collect/items", { method: "POST", body: JSON.stringify(body) }),
+  contentCollectClip: (id, clip) => call(`/api/content-collect/items/${encodeURIComponent(id)}/clip`, { method: "POST", body: JSON.stringify({ clip }) }),
+  contentCollectDelete: (id) => call(`/api/content-collect/items/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  contentCollectSubmit: (id) => call(`/api/content-collect/items/${encodeURIComponent(id)}/submit`, { method: "POST" }),
+  contentCollectApprove: (id) => call(`/api/content-collect/items/${encodeURIComponent(id)}/approve`, { method: "POST" }),
+  contentCollectReject: (id, reason) => call(`/api/content-collect/items/${encodeURIComponent(id)}/reject`, { method: "POST", body: JSON.stringify({ reason }) }),
   deleteJob: (id) => call(`/api/jobs/${encodeURIComponent(id)}`, { method: "DELETE" }),
   bulkJobs: (body) => call("/api/jobs/bulk", { method: "POST", body: JSON.stringify(body) }),
   content: () => call("/api/content"),

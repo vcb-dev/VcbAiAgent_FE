@@ -1,0 +1,232 @@
+// Kho sưu tầm và Kho team của content: viết tay theo chủ đề, leader duyệt vào kho team.
+import { api, esc, media, toast } from "./admin-api.js";
+
+const DRAFT_KEY = "vcb-cc-draft";
+let pack = { topics: [], items: [], team_items: [], pending: [], people: [], viewer: {} };
+let topicId = "";
+let composing = false;
+let draftClip = null;
+let watchTeam = "";
+let watchUser = "";
+let armed = "";
+
+const viewer = () => pack.viewer || {};
+const isAdmin = () => !!viewer().admin;
+const peopleIn = () => (watchTeam ? (pack.people || []).filter((p) => p.team === watchTeam) : (pack.people || []));
+const owns = (row, id) => id && String(row.owner_id || "") === String(id);
+const inScope = (row) => {
+  if (!isAdmin()) return true;
+  if (watchUser) return owns(row, watchUser);
+  if (!watchTeam) return true;
+  if (row.team === watchTeam) return true;
+  return peopleIn().some((p) => owns(row, p.id));
+};
+const writingSelf = () => !isAdmin() || watchUser === viewer().id;
+const topics = () => (pack.topics || []).filter((t) => {
+  if (!isAdmin() || watchUser) return !watchUser || owns(t, watchUser) || (pack.items || []).some((c) => c.topic_id === t.id && owns(c, watchUser));
+  if (!watchTeam) return true;
+  return peopleIn().some((p) => owns(t, p.id)) || (pack.items || []).some((c) => c.topic_id === t.id && inScope(c));
+});
+const itemsOf = (list) => (list || []).filter((c) => inScope(c) && (!topicId || c.topic_id === topicId));
+
+export function consumeDraft() {
+  let raw = "";
+  try { raw = sessionStorage.getItem(DRAFT_KEY) || ""; } catch { raw = ""; }
+  if (!raw) return false;
+  try { sessionStorage.removeItem(DRAFT_KEY); } catch { /* ignore */ }
+  try {
+    const data = JSON.parse(raw);
+    draftClip = data?.clip?.id ? data.clip : null;
+  } catch {
+    draftClip = null;
+  }
+  composing = true;
+  return true;
+}
+
+export async function load() {
+  const data = await api.contentCollect();
+  pack = {
+    topics: data.topics || [],
+    items: data.items || [],
+    team_items: data.team_items || [],
+    pending: data.pending || [],
+    people: data.people || [],
+    viewer: data.viewer || {},
+  };
+  if (topicId && !topics().some((t) => t.id === topicId)) topicId = topics()[0]?.id || "";
+  if (!topicId) topicId = topics()[0]?.id || "";
+  return pack;
+}
+
+function clipChip(clip) {
+  if (!clip) return "";
+  const shot = clip.thumb
+    ? `<img src="${esc(media(clip.thumb))}" alt="">`
+    : (clip.upload_kind === "image" && clip.proxy ? `<img src="${esc(media(clip.proxy))}" alt="">` : `<span class="cc-ph">Video</span>`);
+  return `<span class="cc-clip">${shot}<span>${esc(String(clip.name || "Video").replace(/\.[^.]+$/, ""))}</span></span>`;
+}
+
+function card(c, team) {
+  const acts = team ? "" : `<span class="cc-acts">${c.place === "pending"
+    ? `<span class="muted small">Chờ duyệt</span>`
+    : `<button class="btn sm" type="button" data-cc-send="${esc(c.id)}">Gửi duyệt</button>`}
+    <button class="btn sm" type="button" data-cc-del="${esc(c.id)}">${armed === c.id ? "Xoá?" : "Xoá"}</button></span>`;
+  const who = isAdmin() && (c.owner || c.team) ? `<span class="muted small">${esc([c.owner, c.team].filter(Boolean).join(" · "))}</span>` : "";
+  return `<article class="cc-card">
+    <header><b>${esc(c.title)}</b>${who}</header>
+    <p>${esc(c.body)}</p>
+    ${c.review_reason ? `<span class="cc-reason">Từ chối: ${esc(c.review_reason)}</span>` : ""}
+    ${clipChip(c.clip)}${acts}
+  </article>`;
+}
+
+function reviewCard(c) {
+  return `<article class="cc-card">
+    <header><b>${esc(c.title)}</b><span class="muted small">${esc([c.owner, c.team].filter(Boolean).join(" · "))}</span></header>
+    <p>${esc(c.body)}</p>
+    ${clipChip(c.clip)}
+    <span class="cc-acts">
+      <button class="btn sm pri" type="button" data-cc-ok="${esc(c.id)}">Duyệt</button>
+      <button class="btn sm" type="button" data-cc-no="${esc(c.id)}">Từ chối</button>
+    </span>
+    <form class="cc-reject" data-cc-why="${esc(c.id)}" hidden>
+      <input class="in" name="reason" placeholder="Lý do từ chối" maxlength="300">
+      <button class="btn sm" type="submit">Gửi lý do</button>
+    </form>
+  </article>`;
+}
+
+function adminBar() {
+  if (!isAdmin()) return "";
+  const teams = [...new Set((pack.people || []).map((p) => p.team).filter(Boolean))].sort();
+  const people = peopleIn();
+  return `<div class="cc-admin">
+    <label>Team<select id="cc-watch-team" class="in">${`<option value="">Tất cả team</option>`}${teams.map((t) => `<option value="${esc(t)}" ${watchTeam === t ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label>
+    <label>Người dùng<select id="cc-watch-user" class="in">${`<option value="">${watchTeam ? "Mọi người trong team" : "Tất cả người dùng"}</option>`}${people.map((p) => `<option value="${esc(p.id)}" ${watchUser === p.id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label>
+  </div>`;
+}
+
+function topicList() {
+  const rows = topics().map((t) => `<button type="button" class="cc-topic${t.id === topicId ? " on" : ""}" data-cc-topic="${esc(t.id)}"><b>${esc(t.name)}</b>${isAdmin() && t.user ? `<span class="muted small">${esc(t.user)}</span>` : ""}</button>`).join("");
+  const add = writingSelf() ? `<form id="cc-topic-form" class="cc-add"><input class="in" id="cc-topic-name" placeholder="Tên chủ đề" maxlength="80"><button class="btn sm" type="submit">Tạo</button></form>` : "";
+  return `<aside class="cc-side"><h2>Chủ đề</h2>${add}${rows || `<p class="muted small">Chưa có chủ đề.</p>`}</aside>`;
+}
+
+function composer() {
+  const opts = topics().map((t) => `<option value="${esc(t.id)}" ${t.id === topicId ? "selected" : ""}>${esc(t.name)}</option>`).join("");
+  return `<form id="cc-form" class="cc-form">
+    <h2>Viết content mới</h2>
+    ${draftClip ? clipChip(draftClip) : ""}
+    <label>Chủ đề<select id="cc-form-topic" class="in" ${opts ? "" : "disabled"}>${opts || `<option value="">Tạo chủ đề trước</option>`}</select></label>
+    <label>Tiêu đề<input id="cc-title" class="in" maxlength="160"></label>
+    <label>Nội dung<textarea id="cc-body" class="in" rows="8"></textarea></label>
+    <span class="cc-acts"><button class="btn" type="button" data-cc-cancel>Huỷ</button><button class="btn pri" type="submit" ${opts ? "" : "disabled"}>Lưu vào kho sưu tầm</button></span>
+  </form>`;
+}
+
+export function view(mode) {
+  const team = mode === "team";
+  const list = team ? itemsOf(pack.team_items) : itemsOf(pack.items);
+  const pending = (pack.pending || []).filter(inScope);
+  const head = team
+    ? `<div class="cc-head"><h2>Kho team</h2><p class="muted">${list.length} content đã duyệt${viewer().leader ? ` · ${pending.length} chờ duyệt` : ""}</p></div>`
+    : `<div class="cc-head"><div><h2>${esc(topics().find((t) => t.id === topicId)?.name || "Chọn chủ đề")}</h2><p class="muted">${list.length} content</p></div>
+      ${writingSelf() && topicId ? `<button class="btn pri" type="button" data-cc-new>Viết content</button>` : ""}</div>`;
+  const body = composing && !team ? composer() : `${pending.length && team ? `<div class="cc-queue"><h3>Chờ duyệt</h3>${pending.map(reviewCard).join("")}</div>` : ""}
+    <div class="cc-grid">${list.map((c) => card(c, team)).join("") || `<p class="muted">${team ? "Chưa có content trong kho team." : "Chủ đề chưa có content."}</p>`}</div>`;
+  return `<section class="cc-kho">${adminBar()}<div class="cc-split">${topicList()}${`<div class="cc-main">${head}${body}</div>`}</div></section>`;
+}
+
+export function onChange(target) {
+  if (target.id === "cc-watch-team") {
+    watchTeam = target.value;
+    if (watchUser && !peopleIn().some((p) => p.id === watchUser)) watchUser = "";
+    topicId = "";
+    return true;
+  }
+  if (target.id === "cc-watch-user") {
+    watchUser = target.value;
+    topicId = "";
+    return true;
+  }
+  if (target.id === "cc-form-topic") {
+    topicId = target.value;
+    return false;
+  }
+  return false;
+}
+
+export async function act(t, el) {
+  if (t.dataset.ccTopic) {
+    topicId = t.dataset.ccTopic;
+    composing = false;
+    return "paint";
+  }
+  if (t.hasAttribute("data-cc-new")) {
+    if (!topicId) { toast("Tạo chủ đề trước", true); return "stop"; }
+    composing = true;
+    return "paint";
+  }
+  if (t.hasAttribute("data-cc-cancel")) {
+    composing = false;
+    draftClip = null;
+    return "paint";
+  }
+  if (t.dataset.ccDel) {
+    if (armed !== t.dataset.ccDel) { armed = t.dataset.ccDel; toast("Bấm lần nữa để xoá"); return "paint"; }
+    armed = "";
+    await api.contentCollectDelete(t.dataset.ccDel);
+    toast("Đã xoá content");
+    return "reload";
+  }
+  if (t.dataset.ccSend) {
+    await api.contentCollectSubmit(t.dataset.ccSend);
+    toast("Đã gửi leader duyệt");
+    return "reload";
+  }
+  if (t.dataset.ccOk) {
+    await api.contentCollectApprove(t.dataset.ccOk);
+    toast("Đã đưa vào kho team");
+    return "reload";
+  }
+  if (t.dataset.ccNo) {
+    const form = el.querySelector(`[data-cc-why="${CSS.escape(t.dataset.ccNo)}"]`);
+    if (form) form.hidden = false;
+    return "stop";
+  }
+  return "";
+}
+
+export async function onSubmit(form) {
+  if (form.id === "cc-topic-form") {
+    const name = form.querySelector("#cc-topic-name")?.value.trim();
+    if (!name) return "stop";
+    const topic = await api.contentCollectTopic(name);
+    topicId = topic.id;
+    composing = false;
+    toast(`Đã tạo chủ đề ${topic.name}`);
+    return "reload";
+  }
+  if (form.id === "cc-form") {
+    const body = {
+      topic_id: form.querySelector("#cc-form-topic")?.value || topicId,
+      title: form.querySelector("#cc-title")?.value || "",
+      body: form.querySelector("#cc-body")?.value || "",
+      clip: draftClip,
+    };
+    await api.contentCollectCreate(body);
+    composing = false;
+    draftClip = null;
+    topicId = body.topic_id || topicId;
+    toast("Đã lưu content");
+    return "reload";
+  }
+  if (form.dataset.ccWhy) {
+    const reason = form.querySelector("[name=reason]")?.value || "";
+    await api.contentCollectReject(form.dataset.ccWhy, reason);
+    toast("Đã từ chối");
+    return "reload";
+  }
+  return "";
+}

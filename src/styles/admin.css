@@ -800,7 +800,28 @@ button.witem:hover { border-color: var(--accent); } .witem.sel { outline: 2px so
 .fscreen .kho-card .up-lab { font: 700 15px var(--sans); letter-spacing: .02em; }
 .fscreen .kho-card .up-track { height: 5px; border-radius: 99px; background: rgba(255,255,255,.35); overflow: hidden; }
 .fscreen .kho-card .up-bar { display: block; height: 100%; background: #fff; border-radius: 99px; transition: width .12s linear; }
-.fscreen .kho-card .kho-acts { display: flex; gap: 6px; padding: 0 10px 10px; }
+.fscreen .kho-card .kho-acts { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 10px 10px; }
+.cc-kho { display: flex; flex-direction: column; gap: 12px; padding: 16px 20px 32px; }
+.cc-admin, .cc-head, .cc-acts, .cc-add, .cc-reject { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.cc-split { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 16px; align-items: start; }
+.cc-side, .cc-main, .cc-card, .cc-form, .cc-pick-box { background: var(--pane); border: 1px solid var(--line); border-radius: 14px; }
+.cc-side { padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.cc-side h2, .cc-head h2, .cc-form h2, .cc-pick-box h2, .cc-queue h3 { margin: 0; font-size: 16px; }
+.cc-topic { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 8px 10px; border-radius: 10px; border: 1px solid transparent; background: transparent; color: inherit; }
+.cc-topic.on { border-color: var(--line); background: var(--bg); }
+.cc-main { padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+.cc-head { justify-content: space-between; }
+.cc-grid, .cc-queue { display: flex; flex-direction: column; gap: 10px; }
+.cc-card, .cc-form { padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.cc-card p { margin: 0; white-space: pre-wrap; }
+.cc-form label, .cc-pick-box label, .cc-admin label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.cc-reason { color: var(--warn, #9a5b16); font-size: 12px; }
+.cc-clip { display: flex; gap: 8px; align-items: center; }
+.cc-clip img, .cc-ph { width: 42px; height: 56px; object-fit: cover; border-radius: 6px; background: var(--chip-bg); display: grid; place-items: center; font-size: 11px; }
+.cc-pick { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; }
+.cc-pick-scrim { position: absolute; inset: 0; border: 0; background: rgba(0,0,0,.35); }
+.cc-pick-box { position: relative; width: min(420px, calc(100vw - 32px)); padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+@media (max-width: 800px) { .cc-split { grid-template-columns: 1fr; } }
 .fscreen .kho-card .kho-reason { display: block; margin: 0 10px 8px; color: var(--warn, #9a5b16); font-size: 12px; line-height: 1.4; }
 .fscreen .kho-queue { display: flex; flex-direction: column; gap: 10px; margin-bottom: 18px; }
 .fscreen .kho-queue h2 { margin: 0; font-size: 16px; }
