@@ -1,7 +1,7 @@
 // Kho footage theo mã SP: chọn SKU rồi xếp công đoạn của đúng mã đó (không gộp mọi mã chung một cột).
 import { api, esc, media, thumbImg, toast } from "./admin-api.js";
 
-const st = { kho: "footage", collectOnly: false, watchUser: "", watchTeam: "", lib: "product", cat: "", sku: "", origin: "", step: "", group: "", q: "", letter: "", shown: 60, picked: null,
+const st = { kho: "footage", collectOnly: false, roleAdmin: false, watchUser: "", watchTeam: "", lib: "product", cat: "", sku: "", origin: "", step: "", group: "", q: "", letter: "", shown: 60, picked: null,
   hideStill: false, composer: null, boardErr: "", checked: new Set(), lastTick: "", expand: new Set(),
   dirty: false, saving: false };
 const clearTicks = () => { st.checked = new Set(); st.lastTick = ""; };
@@ -45,7 +45,18 @@ const isFinished = (c) => c.craft_step === "hoan_thien" || (c.roles?.product_fin
 let covRef = { rows: [], columns: [] };
 let summaryRef = { huyk: 0, outro: 0, illus: 0, collected: 0, skus: {} };
 let collectRef = { topics: [], clips: [], teamClips: [], pending: [], people: [], viewer: { id: "", team: "", leader: false, admin: false, name: "" } };
-const isAdminKho = () => !!(collectRef.viewer || {}).admin;
+const isAdminKho = () => st.roleAdmin || !!(collectRef.viewer || {}).admin;
+const peopleInScope = () => {
+  const people = collectRef.people || [];
+  return st.watchTeam ? people.filter((p) => p.team === st.watchTeam) : people;
+};
+const inAdminScope = (c) => {
+  if (!isAdminKho()) return true;
+  if (st.watchUser) return clipOfPerson(c, st.watchUser);
+  if (!st.watchTeam) return true;
+  if (c.team === st.watchTeam) return true;
+  return peopleInScope().some((p) => clipOfPerson(c, p.id));
+};
 const personById = (id) => (collectRef.people || []).find((p) => p.id === id);
 const sameVi = (a, b) => String(a || "").localeCompare(String(b || ""), "vi", { sensitivity: "accent" }) === 0;
 const clipOfPerson = (c, id) => {
@@ -208,7 +219,7 @@ function originRows(lib) {
 }
 function groups(lib, cov) {
   if (isCollect()) {
-    return (collectRef.topics || []).filter((t) => topicOfPerson(t, isAdminKho() ? st.watchUser : "")).map((t) => {
+    return (collectRef.topics || []).filter((t) => !isAdminKho() || (st.watchUser ? topicOfPerson(t, st.watchUser) : (!st.watchTeam || peopleInScope().some((p) => topicOfPerson(t, p.id)) || (collectRef.clips || []).some((c) => c.topic_id === t.id && inAdminScope(c))))).map((t) => {
       const list = (collectRef.clips || []).filter((c) => c.topic_id === t.id);
       return { key: t.id, label: t.name, sub: t.user ? `Tạo bởi ${t.user}` : "", n: list.length, thumb: list[0]?.thumb || "", poster: list[0]?.thumb ? "" : (list[0]?.proxy || "") };
     });
@@ -272,7 +283,7 @@ function clipsOf(lib) {
   const q = st.q.trim().toLowerCase();
   if (isCollect()) {
     if (!st.group) return [];
-    return (collectRef.clips || []).filter((c) => c.topic_id === st.group && clipOfPerson(c, isAdminKho() ? st.watchUser : "")
+    return (collectRef.clips || []).filter((c) => c.topic_id === st.group && inAdminScope(c)
       && (!q || `${c.name} ${c.description_vi || ""} ${c.owner || ""}`.toLowerCase().includes(q)));
   }
   if (st.lib === "product" && (!st.sku || !st.origin)) return [];
@@ -298,18 +309,18 @@ function header(lib, src) {
     ["team", "Kho team", String((collectRef.teamClips || []).length)],
   ].filter(([k]) => !(st.collectOnly && k === "footage")).map(([k, v, count]) => `<button type="button" role="tab" data-kho="${k}" aria-selected="${st.kho === k}">${v}${count !== "" ? `<span class="n">${count}</span>` : ""}</button>`).join("")}</div>`;
   const libSeg = isCollect() || isTeam() ? "" : `<div class="kho-libs" role="tablist" aria-label="Kho footage">${Object.entries(LIBS).map(([k, v]) => `<button type="button" role="tab" data-lib="${k}" aria-selected="${st.lib === k}"><span>${v}</span><span class="n">${n(k)}</span></button>`).join("")}</div>`;
-  const personPick = isAdminKho() && isCollect() ? `<select id="f-person" class="in kho-pick" aria-label="Xem theo người dùng"><option value="">Tất cả người dùng</option>${(collectRef.people || []).map((p) => `<option value="${esc(p.id)}" ${st.watchUser === p.id ? "selected" : ""}>${esc(p.name)}${p.team ? ` · ${esc(p.team)}` : ""}</option>`).join("")}</select>` : "";
-  const teams = [...new Set([...(collectRef.people || []).map((p) => p.team), ...(collectRef.teamClips || []).map((c) => c.team)].filter(Boolean))].sort((a, b) => a.localeCompare(b, "vi"));
-  const teamPick = isAdminKho() && isTeam() ? `<select id="f-team" class="in kho-pick" aria-label="Xem theo team"><option value="">Tất cả team</option>${teams.map((team) => `<option value="${esc(team)}" ${st.watchTeam === team ? "selected" : ""}>${esc(team)}</option>`).join("")}</select>` : "";
-  const tools = isCollect()
-    ? `${personPick}${(collectRef.topics || []).length || isAdminKho() ? searchField() : ""}`
-    : isTeam()
-      ? `${teamPick}${searchField()}`
-      : `${skuBrowse ? "" : searchField()}<span class="muted small kho-scan-note" title="Phần mềm tự kiểm tra thư mục SOURCE mỗi 10 phút và quét file mới">${src.auto_paused_until ? `Tự quét tạm dừng đến ${src.auto_paused_until}` : "Tự quét · 10 phút"}</span>
+  const adminBar = isAdminKho() && (isCollect() || isTeam()) ? `<div class="kho-admin">
+      <label>Team<select id="f-team" class="in kho-pick" aria-label="Team"><option value="">Tất cả team</option>${[...new Set((collectRef.people || []).map((p) => p.team).filter(Boolean))].sort((a, b) => a.localeCompare(b, "vi")).map((team) => `<option value="${esc(team)}" ${st.watchTeam === team ? "selected" : ""}>${esc(team)}</option>`).join("")}</select></label>
+      <label>Người dùng<select id="f-person" class="in kho-pick" aria-label="Người dùng trong team"><option value="">${st.watchTeam ? `Mọi người trong ${esc(st.watchTeam)}` : "Tất cả người dùng"}</option>${peopleInScope().map((p) => `<option value="${esc(p.id)}" ${st.watchUser === p.id ? "selected" : ""}>${esc(p.name)}${p.team && !st.watchTeam ? ` · ${esc(p.team)}` : ""}</option>`).join("")}</select></label>
+    </div>` : "";
+  const tools = isCollect() || isTeam()
+    ? searchField()
+    : `${skuBrowse ? "" : searchField()}<span class="muted small kho-scan-note" title="Phần mềm tự kiểm tra thư mục SOURCE mỗi 10 phút và quét file mới">${src.auto_paused_until ? `Tự quét tạm dừng đến ${src.auto_paused_until}` : "Tự quét · 10 phút"}</span>
     <button class="btn" id="src-scan" type="button" ${busy || !src.exists ? "disabled" : ""} title="${esc(src.source_dir || "")}">${scanLabel(lib, src)}</button>
     ${busy ? '<button class="btn danger" id="src-cancel" type="button" title="Dừng quét · clip đã quét xong vẫn giữ lại">Hủy quét</button>' : ""}`;
   return `<header class="ph-bar kho-bar">
     <div class="kho-row"><h1>Kho</h1>${khoSeg}<div class="sp"></div>${tools}</div>
+    ${adminBar}
     ${libSeg}
   </header>
     ${skuBrowse ? catBar(lib) : ""}`;
@@ -655,11 +666,11 @@ function craftBoard(lib) {
 }
 function teamView() {
   const v = collectRef.viewer || {};
-  if (!v.admin && !v.team) return `<div class="kho-empty"><b>Chưa gắn team</b><p>Điền cột team trên tài khoản. Leader thì bật thêm team_leader.</p></div>`;
+  if (!v.admin && !st.roleAdmin && !v.team) return `<div class="kho-empty"><b>Chưa gắn team</b><p>Điền cột team trên tài khoản. Leader thì bật thêm team_leader.</p></div>`;
   const q = st.q.trim().toLowerCase();
-  const team = v.admin ? st.watchTeam : v.team;
-  const pending = (collectRef.pending || []).filter((c) => !team || c.team === team);
-  const list = (collectRef.teamClips || []).filter((c) => (!team || c.team === team) && (!q || `${c.name} ${c.owner || ""} ${c.team || ""}`.toLowerCase().includes(q)));
+  const team = v.admin || st.roleAdmin ? st.watchTeam : v.team;
+  const pending = (collectRef.pending || []).filter((c) => inAdminScope(c) && (!team || c.team === team));
+  const list = (collectRef.teamClips || []).filter((c) => inAdminScope(c) && (!team || c.team === team) && (!q || `${c.name} ${c.owner || ""} ${c.team || ""}`.toLowerCase().includes(q)));
   const queue = pending.map((c) => {
     const title = String(c.name || "Video").replace(/\.[^.]+$/, "");
     const shot = c.thumb ? thumbImg(c.thumb, c.name) : (c.proxy ? `<video src="${esc(media(c.proxy))}#t=0.5" muted playsinline preload="metadata"></video>` : "");
@@ -749,6 +760,7 @@ export async function render(view, ctx) {
   }
   const roles = ctx.user?.roles || [];
   st.collectOnly = roles.includes("editor") && !roles.includes("admin") && !roles.includes("manager");
+  st.roleAdmin = roles.includes("admin");
   if (st.collectOnly && st.kho === "footage") st.kho = "collect";
   ctx.boot = ctx.boot || { library: [] };
   ctx.boot.library = ctx.boot.library || [];
@@ -1584,7 +1596,14 @@ export async function render(view, ctx) {
       return;
     }
     if (e.target.id === "f-person") { st.watchUser = e.target.value; st.group = ""; st.shown = 60; paint(); return; }
-    if (e.target.id === "f-team") { st.watchTeam = e.target.value; st.shown = 60; paint(); return; }
+    if (e.target.id === "f-team") {
+      st.watchTeam = e.target.value;
+      if (st.watchUser && !peopleInScope().some((p) => p.id === st.watchUser)) st.watchUser = "";
+      st.group = "";
+      st.shown = 60;
+      paint();
+      return;
+    }
     if (e.target.id !== "f-cat") return;
     st.cat = e.target.value;
     if (st.sku && !skuRows(lib, covRef).some((r) => r.key === st.sku)) st.sku = "";
