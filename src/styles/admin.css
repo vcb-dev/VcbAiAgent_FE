@@ -84,7 +84,7 @@ table.t tr:hover td { background: var(--pane-2); }
 .mx-wrap { max-height: 520px; overflow: auto; }
 
 .tmb { position: relative; aspect-ratio: 9/16; border-radius: 8px; overflow: hidden; background: var(--thumb); display: block; }
-.tmb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.tmb img, .tmb video { width: 100%; height: 100%; object-fit: cover; display: block; }
 .tmb .tc { position: absolute; right: 6px; bottom: 6px; font: 500 10px var(--mono); background: rgba(0,0,0,.62); color: #fff; border-radius: 4px; padding: 1px 6px; }
 .tmb .lb { position: absolute; left: 6px; top: 6px; font: 700 10px var(--sans); color: #fff; border-radius: 4px; padding: 2px 6px; background: var(--real); }
 .tmb .lb.huyk { background: var(--huyk); } .tmb .lb.outro { background: var(--outro); }

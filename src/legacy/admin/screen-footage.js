@@ -417,8 +417,12 @@ const STRIP = 20;
 function card(c, lb) {
   const [n, done] = usage[c.id] || [0, 0];
   const tick = canSort() && st.checked.has(c.id);
-  return `<button type="button" class="cclip${st.picked === c.id ? " sel" : ""}${tick ? " tick" : ""}" data-clip="${esc(c.id)}">
-      <span class="tmb">${thumbImg(c.thumb, c.name)}<span class="lb ${isCraft(c) ? "craft" : st.lib}">${lb}${c.market && MK[c.market] ? " · " + MK[c.market] : ""}</span><span class="tc">${dur(c)}</span>
+  const shot = c._preview
+    ? `<video src="${esc(c._preview)}" muted playsinline preload="metadata"></video>`
+    : thumbImg(c.thumb, c.name);
+  const label = c._local ? "ĐANG TẢI" : lb;
+  return `<button type="button" class="cclip${st.picked === c.id ? " sel" : ""}${tick ? " tick" : ""}${c._local ? " uploading" : ""}" data-clip="${esc(c.id)}">
+      <span class="tmb">${shot}<span class="lb ${isCraft(c) ? "craft" : st.lib}">${label}${c.market && MK[c.market] ? " · " + MK[c.market] : ""}</span><span class="tc">${c._local ? "" : dur(c)}</span>
         ${canSort() ? `<span class="cchk" data-check="${esc(c.id)}" role="checkbox" aria-checked="${tick ? "true" : "false"}" aria-label="Chọn clip"></span>` : ""}
         <span class="uc${n ? "" : " zero"}" title="${n ? `Đã dùng trong ${n} video · ${done} đã xuất` : "Chưa dùng trong video nào"}"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M4 12a8 8 0 0 1 14-5.3L20 9M20 4v5h-5M20 12a8 8 0 0 1-14 5.3L4 15M4 20v-5h5"/></svg>${n} lần</span></span>
       <span class="meta"><span>${esc(clipTitle(c))}</span><span class="dot ${c.tags?.aesthetic >= 3 ? "ok" : "warn"}"></span></span></button>`;
@@ -692,7 +696,10 @@ export async function render(view, ctx) {
     return out;
   };
   const applyCollection = (data) => {
-    collectRef = { topics: data?.topics || [], clips: data?.clips || [] };
+    const incoming = data?.clips || [];
+    const locals = (collectRef.clips || []).filter((c) => c._local
+      && !incoming.some((x) => x.topic_id === c.topic_id && x.name === c.name));
+    collectRef = { topics: data?.topics || [], clips: [...locals, ...incoming] };
     if (st.group && !collectRef.topics.some((t) => t.id === st.group)) st.group = "";
     pools.set("collected", collectRef.clips);
   };
@@ -1404,15 +1411,42 @@ export async function render(view, ctx) {
       e.target.value = "";
       if (!st.group || !files.length) return;
       const topic = st.group;
-      try {
-        for (const file of files) {
-          toast(`Đang tải ${file.name}…`);
-          const clip = await api.collectionUpload(file, topic);
-          if (clip) collectRef = { topics: collectRef.topics, clips: [clip, ...(collectRef.clips || []).filter((c) => c.id !== clip.id)] };
+      const locals = files.map((file) => ({
+        id: `up_${Math.random().toString(36).slice(2, 10)}`,
+        topic_id: topic,
+        name: file.name,
+        description_vi: file.name.replace(/\.[^.]+$/, ""),
+        _local: true,
+        _preview: URL.createObjectURL(file),
+        file,
+      }));
+      collectRef = { topics: collectRef.topics, clips: [...locals, ...(collectRef.clips || [])] };
+      paint();
+      let failed = 0;
+      for (const local of locals) {
+        try {
+          const clip = await api.collectionUpload(local.file, topic);
+          if (!clip) throw new Error("Không nhận được video vừa tải");
+          clip.topic_id = clip.topic_id || topic;
+          const preview = local._preview;
+          collectRef = {
+            topics: collectRef.topics,
+            clips: [
+              { ...clip, _preview: clip.thumb ? "" : preview },
+              ...(collectRef.clips || []).filter((c) => c.id !== local.id && c.id !== clip.id),
+            ],
+          };
+          if (clip.thumb) URL.revokeObjectURL(preview);
+          paint();
+        } catch (err) {
+          if ((collectRef.clips || []).some((c) => c.id === local.id)) URL.revokeObjectURL(local._preview);
+          collectRef = { topics: collectRef.topics, clips: (collectRef.clips || []).filter((c) => c.id !== local.id) };
+          paint();
+          toast(err.message, true);
+          failed += 1;
         }
-        paint();
-        toast("Đã thêm video vào chủ đề");
-      } catch (err) { toast(err.message, true); }
+      }
+      if (!failed) toast("Đã thêm video vào chủ đề");
       return;
     }
     if (e.target.id === "f-letter") {
