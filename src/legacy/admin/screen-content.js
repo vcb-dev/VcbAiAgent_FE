@@ -354,6 +354,9 @@ export async function render(view, ctx) {
       load().then(paint).catch(showError);
     });
   };
+  if (tab === "collect" || tab === "team") {
+    try { await kho.load(); } catch (err) { toast(err.message, true); }
+  }
   const cached = readContentCache();
   if (cached?.c?.items) {
     applyLoaded(cached.c, cached.st);
@@ -407,10 +410,17 @@ export async function render(view, ctx) {
     }
   });
   el.addEventListener("submit", async (e) => {
-    let hit = "";
-    try { hit = await kho.onSubmit(e.target); } catch (err) { e.preventDefault(); toast(err.message, true); return; }
-    if (!hit) return;
     e.preventDefault();
+    let hit = "";
+    try { hit = await kho.onSubmit(e.target); }
+    catch (err) {
+      toast(err.message, true);
+      if (e.target?.id === "cc-topic-form" || e.target?.id === "cc-form") {
+        try { await kho.load(); paint(); } catch { /* giữ thông báo lỗi */ }
+      }
+      return;
+    }
+    if (!hit) return;
     try {
       if (hit === "reload") { await kho.load(); paint(); }
     } catch (err) { toast(err.message, true); }

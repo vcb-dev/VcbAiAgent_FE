@@ -44,10 +44,14 @@ export function consumeDraft() {
   return true;
 }
 
+const pinned = new Set();
+
 export async function load() {
   const data = await api.contentCollect();
+  const incoming = data.topics || [];
+  const kept = (pack.topics || []).filter((t) => t?.id && pinned.has(t.id) && !incoming.some((x) => x.id === t.id));
   pack = {
-    topics: data.topics || [],
+    topics: [...kept, ...incoming],
     items: data.items || [],
     team_items: data.team_items || [],
     pending: data.pending || [],
@@ -216,6 +220,8 @@ export async function onSubmit(form) {
     if (!name) return "stop";
     const topic = await api.contentCollectTopic(name);
     topicId = topic.id;
+    if (topic.id) pinned.add(topic.id);
+    pack = { ...pack, topics: [topic, ...(pack.topics || []).filter((t) => t.id !== topic.id)] };
     composing = false;
     toast(`Đã tạo chủ đề ${topic.name}`);
     return "reload";
