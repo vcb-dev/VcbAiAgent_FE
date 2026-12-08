@@ -1,7 +1,7 @@
 // Kho footage theo mã SP: chọn SKU rồi xếp công đoạn của đúng mã đó (không gộp mọi mã chung một cột).
 import { api, esc, media, thumbImg, toast } from "./admin-api.js";
 
-const st = { kho: "footage", collectOnly: false, lib: "product", cat: "", sku: "", origin: "", step: "", group: "", q: "", letter: "", shown: 60, picked: null,
+const st = { kho: "footage", collectOnly: false, watchUser: "", watchTeam: "", lib: "product", cat: "", sku: "", origin: "", step: "", group: "", q: "", letter: "", shown: 60, picked: null,
   hideStill: false, composer: null, boardErr: "", checked: new Set(), lastTick: "", expand: new Set(),
   dirty: false, saving: false };
 const clearTicks = () => { st.checked = new Set(); st.lastTick = ""; };
@@ -44,7 +44,24 @@ const canSort = () => st.lib === "product" && !!st.sku && (isCraftOrigin() || st
 const isFinished = (c) => c.craft_step === "hoan_thien" || (c.roles?.product_final || 0) >= 0.5;
 let covRef = { rows: [], columns: [] };
 let summaryRef = { huyk: 0, outro: 0, illus: 0, collected: 0, skus: {} };
-let collectRef = { topics: [], clips: [], teamClips: [], pending: [], viewer: { team: "", leader: false, name: "" } };
+let collectRef = { topics: [], clips: [], teamClips: [], pending: [], people: [], viewer: { id: "", team: "", leader: false, admin: false, name: "" } };
+const isAdminKho = () => !!(collectRef.viewer || {}).admin;
+const personById = (id) => (collectRef.people || []).find((p) => p.id === id);
+const sameVi = (a, b) => String(a || "").localeCompare(String(b || ""), "vi", { sensitivity: "accent" }) === 0;
+const clipOfPerson = (c, id) => {
+  if (!id) return true;
+  if (c.owner_id && String(c.owner_id) === id) return true;
+  const person = personById(id);
+  return !!(person && c.owner && sameVi(c.owner, person.name));
+};
+const topicOfPerson = (t, id) => {
+  if (!id) return true;
+  if (t.owner_id && String(t.owner_id) === id) return true;
+  const person = personById(id);
+  if (person && t.user && sameVi(t.user, person.name)) return true;
+  return (collectRef.clips || []).some((c) => c.topic_id === t.id && clipOfPerson(c, id));
+};
+const watchingSelf = () => !isAdminKho() || st.watchUser === (collectRef.viewer || {}).id;
 const isCollect = () => st.kho === "collect";
 const isTeam = () => st.kho === "team";
 const collectKey = (c) => String(c.folder || c.step_label || "Chung").trim() || "Chung";
@@ -191,7 +208,7 @@ function originRows(lib) {
 }
 function groups(lib, cov) {
   if (isCollect()) {
-    return (collectRef.topics || []).map((t) => {
+    return (collectRef.topics || []).filter((t) => topicOfPerson(t, isAdminKho() ? st.watchUser : "")).map((t) => {
       const list = (collectRef.clips || []).filter((c) => c.topic_id === t.id);
       return { key: t.id, label: t.name, sub: t.user ? `Tạo bởi ${t.user}` : "", n: list.length, thumb: list[0]?.thumb || "", poster: list[0]?.thumb ? "" : (list[0]?.proxy || "") };
     });
@@ -255,7 +272,7 @@ function clipsOf(lib) {
   const q = st.q.trim().toLowerCase();
   if (isCollect()) {
     if (!st.group) return [];
-    return (collectRef.clips || []).filter((c) => c.topic_id === st.group
+    return (collectRef.clips || []).filter((c) => c.topic_id === st.group && clipOfPerson(c, isAdminKho() ? st.watchUser : "")
       && (!q || `${c.name} ${c.description_vi || ""} ${c.owner || ""}`.toLowerCase().includes(q)));
   }
   if (st.lib === "product" && (!st.sku || !st.origin)) return [];
@@ -281,10 +298,13 @@ function header(lib, src) {
     ["team", "Kho team", String((collectRef.teamClips || []).length)],
   ].filter(([k]) => !(st.collectOnly && k === "footage")).map(([k, v, count]) => `<button type="button" role="tab" data-kho="${k}" aria-selected="${st.kho === k}">${v}${count !== "" ? `<span class="n">${count}</span>` : ""}</button>`).join("")}</div>`;
   const libSeg = isCollect() || isTeam() ? "" : `<div class="kho-libs" role="tablist" aria-label="Kho footage">${Object.entries(LIBS).map(([k, v]) => `<button type="button" role="tab" data-lib="${k}" aria-selected="${st.lib === k}"><span>${v}</span><span class="n">${n(k)}</span></button>`).join("")}</div>`;
+  const personPick = isAdminKho() && isCollect() ? `<select id="f-person" class="in kho-pick" aria-label="Xem theo người dùng"><option value="">Tất cả người dùng</option>${(collectRef.people || []).map((p) => `<option value="${esc(p.id)}" ${st.watchUser === p.id ? "selected" : ""}>${esc(p.name)}${p.team ? ` · ${esc(p.team)}` : ""}</option>`).join("")}</select>` : "";
+  const teams = [...new Set([...(collectRef.people || []).map((p) => p.team), ...(collectRef.teamClips || []).map((c) => c.team)].filter(Boolean))].sort((a, b) => a.localeCompare(b, "vi"));
+  const teamPick = isAdminKho() && isTeam() ? `<select id="f-team" class="in kho-pick" aria-label="Xem theo team"><option value="">Tất cả team</option>${teams.map((team) => `<option value="${esc(team)}" ${st.watchTeam === team ? "selected" : ""}>${esc(team)}</option>`).join("")}</select>` : "";
   const tools = isCollect()
-    ? ((collectRef.topics || []).length ? searchField() : "")
+    ? `${personPick}${(collectRef.topics || []).length || isAdminKho() ? searchField() : ""}`
     : isTeam()
-      ? searchField()
+      ? `${teamPick}${searchField()}`
       : `${skuBrowse ? "" : searchField()}<span class="muted small kho-scan-note" title="Phần mềm tự kiểm tra thư mục SOURCE mỗi 10 phút và quét file mới">${src.auto_paused_until ? `Tự quét tạm dừng đến ${src.auto_paused_until}` : "Tự quét · 10 phút"}</span>
     <button class="btn" id="src-scan" type="button" ${busy || !src.exists ? "disabled" : ""} title="${esc(src.source_dir || "")}">${scanLabel(lib, src)}</button>
     ${busy ? '<button class="btn danger" id="src-cancel" type="button" title="Dừng quét · clip đã quét xong vẫn giữ lại">Hủy quét</button>' : ""}`;
@@ -341,7 +361,7 @@ function sideList(lib, gs) {
       ${listIc(g.thumb, g.poster)}
       <span class="bd"><span class="t1"><b>${esc(g.label)}</b><span class="muted small">${g.n} video</span></span>
         ${g.sub ? `<span class="muted small">${esc(g.sub)}</span>` : ""}</span></button>`;
-    return `<form id="f-topic-form" class="kho-side-form">
+    return `<form id="f-topic-form" class="kho-side-form"${watchingSelf() ? "" : " hidden"}>
       <input id="f-topic-name" class="in" type="text" maxlength="80" placeholder="Chủ đề mới" aria-label="Tên chủ đề" required>
       <button class="btn sm pri" type="submit">Tạo</button></form>
       <div class="kho-side-list">${gs.map(row).join("")}</div>`;
@@ -383,7 +403,7 @@ function sideList(lib, gs) {
 function mainHead(lib, gs) {
   if (isCollect()) {
     const g = gs.find((x) => x.key === st.group);
-    const add = g ? `<button class="btn pri" id="col-add" type="button">Thêm video</button>
+    const add = g && watchingSelf() ? `<button class="btn pri" id="col-add" type="button">Thêm video</button>
       <input id="col-file" type="file" accept="video/mp4,video/quicktime,video/webm,video/x-matroska,.mp4,.mov,.mkv,.webm" multiple hidden>` : "";
     return `<div class="fhead kho-topic-head"><div class="fhead-t"><h2>${esc(g ? g.label : "Chọn chủ đề")}</h2>
       <p>${g ? `${clipsOf(lib).length} video` : "Chọn một chủ đề bên trái."}</p></div>${add}</div>`;
@@ -426,7 +446,8 @@ function card(c, lb) {
       : (isCollect() && c.proxy ? `<video src="${esc(media(c.proxy))}#t=0.5" muted playsinline preload="metadata"></video>` : thumbImg(c.thumb, c.name)));
   if (isCollect() || isTeam()) {
     const title = String(c.name || c.description_vi || "Video").replace(/\.[^.]+$/, "");
-    const acts = !isCollect() || c._local ? "" : `<span class="kho-acts">${c.place === "pending"
+    const own = !isAdminKho() || clipOfPerson(c, (collectRef.viewer || {}).id);
+    const acts = !isCollect() || c._local || !own ? "" : `<span class="kho-acts">${c.place === "pending"
       ? `<span class="muted small">Chờ duyệt</span>`
       : `<button class="btn sm" type="button" data-col-send="${esc(c.id)}">Gửi duyệt</button>`}
       <button class="btn sm" type="button" data-col-del="${esc(c.id)}">${c._armed ? "Xoá?" : "Xoá"}</button></span>`;
@@ -436,7 +457,7 @@ function card(c, lb) {
     const veil = c._local ? `<span class="up-veil"><span class="up-lab" data-pct-lab>${saving ? "Đang lưu" : `${pct}%`}</span><span class="up-track"><span class="up-bar" data-pct style="width:${saving ? 100 : pct}%"></span></span></span>` : "";
     return `<div class="cclip kho-card${st.picked === c.id ? " sel" : ""}${c._local ? " uploading" : ""}" data-clip="${esc(c.id)}">
       <span class="tmb">${shot}${veil}${c.place === "pending" ? '<span class="lb">CHỜ</span>' : ""}<span class="tc">${c._local ? "" : dur(c)}</span></span>
-      <span class="meta"><span>${esc(title)}</span></span>${reason}${acts}</div>`;
+      <span class="meta"><span>${esc(title)}</span>${isAdminKho() && (c.owner || c.team) ? `<span class="muted small">${esc([c.owner, c.team].filter(Boolean).join(" · "))}</span>` : ""}</span>${reason}${acts}</div>`;
   }
   const label = c._local ? "ĐANG TẢI" : lb;
   return `<button type="button" class="cclip${st.picked === c.id ? " sel" : ""}${tick ? " tick" : ""}${c._local ? " uploading" : ""}" data-clip="${esc(c.id)}">
@@ -634,21 +655,23 @@ function craftBoard(lib) {
 }
 function teamView() {
   const v = collectRef.viewer || {};
-  if (!v.team) return `<div class="kho-empty"><b>Chưa gắn team</b><p>Điền cột team trên tài khoản. Leader thì bật thêm team_leader.</p></div>`;
+  if (!v.admin && !v.team) return `<div class="kho-empty"><b>Chưa gắn team</b><p>Điền cột team trên tài khoản. Leader thì bật thêm team_leader.</p></div>`;
   const q = st.q.trim().toLowerCase();
-  const pending = collectRef.pending || [];
-  const list = (collectRef.teamClips || []).filter((c) => !q || `${c.name} ${c.owner || ""}`.toLowerCase().includes(q));
-  const queue = v.leader ? pending.map((c) => {
+  const team = v.admin ? st.watchTeam : v.team;
+  const pending = (collectRef.pending || []).filter((c) => !team || c.team === team);
+  const list = (collectRef.teamClips || []).filter((c) => (!team || c.team === team) && (!q || `${c.name} ${c.owner || ""} ${c.team || ""}`.toLowerCase().includes(q)));
+  const queue = pending.map((c) => {
     const title = String(c.name || "Video").replace(/\.[^.]+$/, "");
     const shot = c.thumb ? thumbImg(c.thumb, c.name) : (c.proxy ? `<video src="${esc(media(c.proxy))}#t=0.5" muted playsinline preload="metadata"></video>` : "");
-    const ask = st.rejectId === c.id
+    const canReview = v.leader && v.team && c.team === v.team;
+    const ask = !canReview ? "" : st.rejectId === c.id
       ? `<span class="kho-reject"><input id="team-reason" class="in" type="text" maxlength="300" placeholder="Lý do từ chối" aria-label="Lý do từ chối"><button class="btn sm" type="button" id="team-no-ok" data-id="${esc(c.id)}">Gửi</button></span>`
       : `<button class="btn sm pri" type="button" data-team-ok="${esc(c.id)}">Duyệt</button><button class="btn sm" type="button" data-team-no="${esc(c.id)}">Từ chối</button>`;
-    return `<article class="kho-review"><span class="tmb">${shot}</span><div><b>${esc(title)}</b><p class="muted small">${esc(c.owner || "")}</p>${ask}</div></article>`;
-  }).join("") : "";
+    return `<article class="kho-review"><span class="tmb">${shot}</span><div><b>${esc(title)}</b><p class="muted small">${esc([c.owner, c.team].filter(Boolean).join(" · "))}</p>${ask}</div></article>`;
+  }).join("");
   const grid = list.length
     ? `<div class="cgrid kho-grid">${list.map((c) => card(c, "TEAM")).join("")}</div>`
-    : `<div class="kho-empty"><b>Kho team chưa có video</b><p>Video vào đây khi leader duyệt.</p></div>`;
+    : `<div class="kho-empty"><b>${team ? `Team ${team} chưa có video` : "Kho team chưa có video"}</b><p>Video vào đây khi leader duyệt.</p></div>`;
   return `${queue ? `<div class="kho-queue"><h2>Chờ duyệt</h2>${queue}</div>` : ""}${grid}`;
 }
 function grid(lib) {
@@ -766,7 +789,8 @@ export async function render(view, ctx) {
       clips: [...keep, ...merged],
       teamClips: data?.team_clips || [],
       pending: data?.pending || [],
-      viewer: data?.viewer || collectRef.viewer || { team: "", leader: false, name: "" },
+      people: data?.people || collectRef.people || [],
+      viewer: data?.viewer || collectRef.viewer || { id: "", team: "", leader: false, admin: false, name: "" },
     };
     if (st.group && !collectRef.topics.some((t) => t.id === st.group)) st.group = "";
     pools.set("collected", collectRef.clips);
@@ -778,6 +802,7 @@ export async function render(view, ctx) {
           clips: (collectRef.clips || []).filter((c) => !c._local && !String(c._preview || "").startsWith("blob:")),
           team_clips: collectRef.teamClips,
           pending: collectRef.pending,
+          people: collectRef.people,
           viewer: collectRef.viewer,
         }));
       }
@@ -1558,6 +1583,8 @@ export async function render(view, ctx) {
       paintSkuBrowse();
       return;
     }
+    if (e.target.id === "f-person") { st.watchUser = e.target.value; st.group = ""; st.shown = 60; paint(); return; }
+    if (e.target.id === "f-team") { st.watchTeam = e.target.value; st.shown = 60; paint(); return; }
     if (e.target.id !== "f-cat") return;
     st.cat = e.target.value;
     if (st.sku && !skuRows(lib, covRef).some((r) => r.key === st.sku)) st.sku = "";
