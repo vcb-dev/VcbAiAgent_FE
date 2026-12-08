@@ -30,7 +30,7 @@ const ICONS = {
 const ITEMS = [
   ["studio", "Studio", "/studio"],
   ["content", "Kho content", "/content"],
-  ["footage", "Kho footage", "/footage"],
+  ["footage", "Kho", "/footage"],
   ["jobs", "Job · tự động", "/jobs"],
   ["review", "Duyệt", "/review"],
   ["exports", "Đã xuất", "/exports"],
@@ -74,7 +74,7 @@ export default function Rail({ user, onLogout }) {
   const onlyStudio = studioOnly(user);
   const items = ITEMS.filter(([key]) => canAccess(user, key));
   const restrictedTabs = items.some(([key]) => key === "fx")
-    ? [["studio", "Studio", "/studio"], ["fx", "FX", "/fx"]]
+    ? [["studio", "Studio", "/studio"], ["footage", "Kho", "/footage"], ["fx", "FX", "/fx"]].filter(([key]) => canAccess(user, key))
     : TABS.filter(([key]) => canAccess(user, key));
   const tabs = onlyStudio ? restrictedTabs : TABS;
   const tab = tabs.some(([key]) => key === section) ? section : (onlyStudio ? (canAccess(user, section) ? section : "studio") : "more");
