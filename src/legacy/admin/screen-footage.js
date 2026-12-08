@@ -338,9 +338,8 @@ function sideList(lib, gs) {
       <span class="bd"><span class="t1"><b>${esc(g.label)}</b><span class="muted small">${g.n} video</span></span>
         ${g.sub ? `<span class="muted small">${esc(g.sub)}</span>` : ""}</span></button>`;
     return `<form id="f-topic-form" class="kho-side-form">
-      <span class="kho-side-label">Chủ đề mới</span>
-      <input id="f-topic-name" class="in" type="text" maxlength="80" placeholder="Tên chủ đề" aria-label="Tên chủ đề" required>
-      <button class="btn sm" type="submit">Tạo chủ đề</button></form>
+      <input id="f-topic-name" class="in" type="text" maxlength="80" placeholder="Chủ đề mới" aria-label="Tên chủ đề" required>
+      <button class="btn sm pri" type="submit">Tạo</button></form>
       <div class="kho-side-list">${gs.map(row).join("")}</div>`;
   }
   if (st.lib === "product" && !st.origin) {
@@ -383,7 +382,7 @@ function mainHead(lib, gs) {
     const add = g ? `<button class="btn pri" id="col-add" type="button">Thêm video</button>
       <input id="col-file" type="file" accept="video/mp4,video/quicktime,video/webm,video/x-matroska,.mp4,.mov,.mkv,.webm" multiple hidden>` : "";
     return `<div class="fhead kho-topic-head"><div class="fhead-t"><h2>${esc(g ? g.label : "Chọn chủ đề")}</h2>
-      <p>${g ? `${clipsOf(lib).length} video${g.sub ? " · " + esc(g.sub) : ""}` : "Video nằm trong chủ đề, không thêm ngoài nhóm."}</p></div>${add}</div>`;
+      <p>${g ? `${clipsOf(lib).length} video` : "Chọn một chủ đề bên trái."}</p></div>${add}</div>`;
   }
   if (st.lib === "product" && !st.sku) return "";
   if (st.lib === "product" && st.sku && !st.origin) {
@@ -420,6 +419,12 @@ function card(c, lb) {
   const shot = c._preview
     ? `<video src="${esc(c._preview)}" muted playsinline preload="metadata"></video>`
     : thumbImg(c.thumb, c.name);
+  if (isCollect()) {
+    const title = String(c.name || c.description_vi || "Video").replace(/\.[^.]+$/, "");
+    return `<button type="button" class="cclip kho-card${st.picked === c.id ? " sel" : ""}${c._local ? " uploading" : ""}" data-clip="${esc(c.id)}">
+      <span class="tmb">${shot}${c._local ? '<span class="lb">ĐANG TẢI</span>' : ""}<span class="tc">${c._local ? "" : dur(c)}</span></span>
+      <span class="meta"><span>${esc(title)}</span></span></button>`;
+  }
   const label = c._local ? "ĐANG TẢI" : lb;
   return `<button type="button" class="cclip${st.picked === c.id ? " sel" : ""}${tick ? " tick" : ""}${c._local ? " uploading" : ""}" data-clip="${esc(c.id)}">
       <span class="tmb">${shot}<span class="lb ${isCraft(c) ? "craft" : st.lib}">${label}${c.market && MK[c.market] ? " · " + MK[c.market] : ""}</span><span class="tc">${c._local ? "" : dur(c)}</span>
@@ -622,7 +627,7 @@ function grid(lib) {
       if (!st.group) return `<div class="kho-empty"><b>Chọn một chủ đề</b><p>Danh sách bên trái là các nhóm. Mở một nhóm rồi thêm video vào đó.</p></div>`;
       return `<div class="kho-empty"><b>Chủ đề chưa có video</b><p>Bấm Thêm video để đưa clip vào nhóm này.</p></div>`;
     }
-    return `<div class="cgrid">${list.slice(0, st.shown).map((c) => card(c, LB(c))).join("")}</div><div id="fpager">${moreRow(st.shown, list.length)}</div>`;
+    return `<div class="cgrid kho-grid">${list.slice(0, st.shown).map((c) => card(c, LB(c))).join("")}</div><div id="fpager">${moreRow(st.shown, list.length)}</div>`;
   }
   if (st.lib === "product" && st.sku && (isCraftOrigin() || st.origin === "huyk")) {
     const ready = st.origin === "huyk" ? lib.filter((c) => libOf(c) === "huyk") : skuClips(lib);
