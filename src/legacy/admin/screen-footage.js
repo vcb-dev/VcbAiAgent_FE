@@ -274,20 +274,19 @@ function header(lib, src) {
   };
   const busy = src.state === "scanning";
   const skuBrowse = !isCollect() && st.lib === "product" && !st.origin;
-  const khoSeg = `<div class="seg" role="tablist" aria-label="Kho">${[
-    ["footage", "Kho footage"],
-    ["collect", `Kho sưu tầm · ${(collectRef.clips || []).length}`],
-  ].map(([k, v]) => `<button type="button" role="tab" data-kho="${k}" aria-selected="${st.kho === k}">${v}</button>`).join("")}</div>`;
-  const libSeg = isCollect() ? "" : `<div class="seg" role="tablist" aria-label="Kho footage">${Object.entries(LIBS).map(([k, v]) => `<button type="button" role="tab" data-lib="${k}" aria-selected="${st.lib === k}">${v} · ${n(k)}</button>`).join("")}</div>`;
-  return `<header class="ph-bar"><h1>Kho</h1>
-    ${khoSeg}
-    ${libSeg}
-    <div class="sp"></div>
-    ${skuBrowse ? "" : searchField()}
-    ${isCollect() ? `<button class="btn pri" id="col-add" type="button" ${st.group ? "" : "disabled"} title="${st.group ? "Thêm video vào chủ đề đang chọn" : "Chọn chủ đề trước"}">Thêm video</button>
-      <input id="col-file" type="file" accept="video/mp4,video/quicktime,video/webm,video/x-matroska,.mp4,.mov,.mkv,.webm" multiple hidden>` : `<span class="muted small" title="Phần mềm tự kiểm tra thư mục SOURCE mỗi 10 phút và quét file mới">${src.auto_paused_until ? `Tự quét tạm dừng đến ${src.auto_paused_until}` : "Tự quét · 10 phút"}</span>
+  const khoSeg = `<div class="seg kho-switch" role="tablist" aria-label="Kho">${[
+    ["footage", "Kho footage", ""],
+    ["collect", "Kho sưu tầm", String((collectRef.clips || []).length)],
+  ].map(([k, v, count]) => `<button type="button" role="tab" data-kho="${k}" aria-selected="${st.kho === k}">${v}${count !== "" ? `<span class="n">${count}</span>` : ""}</button>`).join("")}</div>`;
+  const libSeg = isCollect() ? "" : `<div class="kho-libs" role="tablist" aria-label="Kho footage">${Object.entries(LIBS).map(([k, v]) => `<button type="button" role="tab" data-lib="${k}" aria-selected="${st.lib === k}"><span>${v}</span><span class="n">${n(k)}</span></button>`).join("")}</div>`;
+  const tools = isCollect()
+    ? ((collectRef.topics || []).length ? searchField() : "")
+    : `${skuBrowse ? "" : searchField()}<span class="muted small kho-scan-note" title="Phần mềm tự kiểm tra thư mục SOURCE mỗi 10 phút và quét file mới">${src.auto_paused_until ? `Tự quét tạm dừng đến ${src.auto_paused_until}` : "Tự quét · 10 phút"}</span>
     <button class="btn" id="src-scan" type="button" ${busy || !src.exists ? "disabled" : ""} title="${esc(src.source_dir || "")}">${scanLabel(lib, src)}</button>
-    ${busy ? '<button class="btn danger" id="src-cancel" type="button" title="Dừng quét · clip đã quét xong vẫn giữ lại">Hủy quét</button>' : ""}`}
+    ${busy ? '<button class="btn danger" id="src-cancel" type="button" title="Dừng quét · clip đã quét xong vẫn giữ lại">Hủy quét</button>' : ""}`;
+  return `<header class="ph-bar kho-bar">
+    <div class="kho-row"><h1>Kho</h1>${khoSeg}<div class="sp"></div>${tools}</div>
+    ${libSeg}
   </header>
     ${skuBrowse ? catBar(lib) : ""}`;
 }
@@ -338,9 +337,11 @@ function sideList(lib, gs) {
       ${listIc(g.thumb)}
       <span class="bd"><span class="t1"><b>${esc(g.label)}</b><span class="muted small">${g.n} video</span></span>
         ${g.sub ? `<span class="muted small">${esc(g.sub)}</span>` : ""}</span></button>`;
-    return `<form id="f-topic-form" class="ffilter" style="display:flex;gap:8px;align-items:center">
+    return `<form id="f-topic-form" class="kho-side-form">
+      <span class="kho-side-label">Chủ đề mới</span>
       <input id="f-topic-name" class="in" type="text" maxlength="80" placeholder="Tên chủ đề" aria-label="Tên chủ đề" required>
-      <button class="btn sm pri" type="submit">Tạo</button></form>${gs.map(row).join("")}`;
+      <button class="btn sm" type="submit">Tạo chủ đề</button></form>
+      <div class="kho-side-list">${gs.map(row).join("")}</div>`;
   }
   if (st.lib === "product" && !st.origin) {
     const row = (g) => `<button type="button" class="lrow${st.sku === g.key ? " on" : ""}${g.n ? "" : " empty"}" data-sku="${esc(g.key)}">
@@ -379,8 +380,10 @@ function sideList(lib, gs) {
 function mainHead(lib, gs) {
   if (isCollect()) {
     const g = gs.find((x) => x.key === st.group);
-    return `<div class="fhead"><div class="fhead-t"><h2>${esc(g ? g.label : "Kho sưu tầm")}</h2>
-      <p>${clipsOf(lib).length} clip</p></div></div>`;
+    const add = g ? `<button class="btn pri" id="col-add" type="button">Thêm video</button>
+      <input id="col-file" type="file" accept="video/mp4,video/quicktime,video/webm,video/x-matroska,.mp4,.mov,.mkv,.webm" multiple hidden>` : "";
+    return `<div class="fhead kho-topic-head"><div class="fhead-t"><h2>${esc(g ? g.label : "Chọn chủ đề")}</h2>
+      <p>${g ? `${clipsOf(lib).length} video${g.sub ? " · " + esc(g.sub) : ""}` : "Video nằm trong chủ đề, không thêm ngoài nhóm."}</p></div>${add}</div>`;
   }
   if (st.lib === "product" && !st.sku) return "";
   if (st.lib === "product" && st.sku && !st.origin) {
@@ -611,11 +614,9 @@ function grid(lib) {
   if (isCollect()) {
     const list = clipsOf(lib);
     if (!list.length) {
-      const msg = st._loading ? "Đang tải kho sưu tầm…"
-        : !collectRef.topics.length ? "Tạo chủ đề trước. Video chỉ thêm vào một chủ đề, không thêm bừa."
-        : !st.group ? "Chọn một chủ đề bên trái, rồi bấm Thêm video."
-        : "Chủ đề này chưa có video. Bấm Thêm video.";
-      return `<div class="empty${st._loading ? " is-busy" : ""}">${msg}</div>`;
+      if (st._loading) return `<div class="empty is-busy">Đang tải kho sưu tầm…</div>`;
+      if (!st.group) return `<div class="kho-empty"><b>Chọn một chủ đề</b><p>Danh sách bên trái là các nhóm. Mở một nhóm rồi thêm video vào đó.</p></div>`;
+      return `<div class="kho-empty"><b>Chủ đề chưa có video</b><p>Bấm Thêm video để đưa clip vào nhóm này.</p></div>`;
     }
     return `<div class="cgrid">${list.slice(0, st.shown).map((c) => card(c, LB(c))).join("")}</div><div id="fpager">${moreRow(st.shown, list.length)}</div>`;
   }
@@ -1020,9 +1021,21 @@ export async function render(view, ctx) {
     const qEl = el.querySelector("#f-q");
     const keepQ = document.activeElement === qEl;
     const qSel = keepQ ? [qEl.selectionStart, qEl.selectionEnd] : null;
-    el.innerHTML = `${header(lib, src)}<div class="split${board ? " board" : ""}">
+    const collectHome = isCollect() && !(collectRef.topics || []).length && !st._loading;
+    const body = collectHome
+      ? `<div class="kho-stage"><form id="f-topic-form" class="kho-create">
+          <p class="kho-kicker">Kho sưu tầm</p>
+          <h2>Tạo chủ đề trước</h2>
+          <p>Video chỉ vào một chủ đề. Đặt tên nhóm, rồi thêm clip vào đúng nhóm đó.</p>
+          <div class="kho-create-row">
+            <input id="f-topic-name" class="in" type="text" maxlength="80" placeholder="Ví dụ: Nhẫn cổ" aria-label="Tên chủ đề" required>
+            <button class="btn pri" type="submit">Tạo chủ đề</button>
+          </div>
+        </form></div>`
+      : `<div class="split${board ? " board" : ""}${isCollect() ? " kho-collect" : ""}">
       <aside class="side-l" id="fside" aria-label="Nhóm">${board ? "" : sideList(lib, gs)}</aside>
-      <section class="list" id="fmain">${mainHead(lib, gs)}<div id="fgrid">${grid(lib)}</div></section></div><div id="fprev">${preview(lib)}</div>`;
+      <section class="list" id="fmain">${mainHead(lib, gs)}<div id="fgrid">${grid(lib)}</div></section></div>`;
+    el.innerHTML = `${header(lib, src)}${body}<div id="fprev">${preview(lib)}</div>`;
     const restoreScroll = () => {
       const side = el.querySelector(".side-l");
       if (side) side.scrollTop = sideTop;

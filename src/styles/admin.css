@@ -767,6 +767,33 @@ button.witem:hover { border-color: var(--accent); } .witem.sel { outline: 2px so
 .fscreen .fempty { max-width: 380px; margin: 64px auto; text-align: center; color: var(--muted); }
 .fscreen .fempty b { display: block; color: var(--ink); font-size: 16px; font-weight: 650; margin-bottom: 8px; }
 .fscreen .fempty p { margin: 0; line-height: 1.55; }
+.fscreen > .ph-bar.kho-bar { height: auto; min-height: 64px; flex-wrap: wrap; align-items: center; gap: 0; padding: 0; }
+.fscreen .kho-row { display: flex; align-items: center; gap: 14px; flex: 1 1 240px; min-width: 0; min-height: 60px; padding: 0 18px; }
+.fscreen .kho-switch { flex: none; }
+.fscreen .kho-switch .n { margin-left: 8px; font: 600 11px var(--mono); opacity: .65; }
+.fscreen .kho-libs { display: flex; gap: 4px; flex: 1 1 100%; padding: 0 16px 10px; overflow-x: auto; }
+.fscreen .kho-libs > button { display: inline-flex; align-items: center; gap: 8px; border: 0; background: transparent; color: var(--muted); font: 600 13px var(--sans); padding: 7px 12px; border-radius: 999px; cursor: pointer; white-space: nowrap; }
+.fscreen .kho-libs > button .n { font: 600 11px var(--mono); opacity: .65; }
+.fscreen .kho-libs > button[aria-selected="true"] { background: var(--ink); color: var(--bg); }
+.fscreen .kho-libs > button:hover:not([aria-selected="true"]) { background: var(--chip-bg); color: var(--ink); }
+.fscreen .kho-stage { flex: 1; display: grid; place-items: center; padding: 24px 20px 72px; background: radial-gradient(900px 420px at 50% 0%, var(--accent-soft), transparent 70%); }
+.fscreen .kho-create { width: min(460px, 100%); margin: 0; background: var(--pane); border: 1px solid var(--line); border-radius: 20px; padding: 28px 28px 24px; box-shadow: 0 18px 50px rgba(0,0,0,.06); }
+.fscreen .kho-kicker { margin: 0; font-size: 11px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--accent); }
+.fscreen .kho-create h2 { margin: 8px 0 8px; font-size: 28px; line-height: 1.15; letter-spacing: -.03em; }
+.fscreen .kho-create > p { margin: 0 0 20px; color: var(--muted); line-height: 1.55; }
+.fscreen .kho-create-row { display: flex; gap: 8px; }
+.fscreen .kho-create-row .in { flex: 1; min-height: 44px; border-radius: 12px; }
+.fscreen .kho-create-row .btn { min-height: 44px; padding: 0 16px; border-radius: 12px; }
+.fscreen .kho-side-form { display: flex; flex-direction: column; gap: 8px; margin: 4px 4px 12px; padding-bottom: 12px; border-bottom: 1px solid var(--line-soft); }
+.fscreen .kho-side-label { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.fscreen .kho-side-form .btn { width: 100%; }
+.fscreen .kho-topic-head { width: 100%; }
+.fscreen .kho-topic-head .btn { margin-left: auto; }
+.fscreen > .split.kho-collect > .list { background: var(--stage); }
+.fscreen #fgrid:has(> .kho-empty) { flex: 1; display: flex; align-items: center; justify-content: center; }
+.fscreen .kho-empty { max-width: 340px; text-align: center; color: var(--muted); }
+.fscreen .kho-empty b { display: block; color: var(--ink); font-size: 20px; letter-spacing: -.02em; margin-bottom: 8px; }
+.fscreen .kho-empty p { margin: 0; line-height: 1.55; }
 .fscreen .fhead { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .fscreen .fhead-t { min-width: 0; }
 .fscreen .fhead-t h2 { margin: 0; font-size: 18px; font-weight: 700; line-height: 1.25; }
