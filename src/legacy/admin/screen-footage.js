@@ -770,6 +770,18 @@ export async function render(view, ctx) {
     };
     if (st.group && !collectRef.topics.some((t) => t.id === st.group)) st.group = "";
     pools.set("collected", collectRef.clips);
+    try {
+      const key = `vcb-col-v2:${ctx.user?.id || ""}`;
+      if (ctx.user?.id) {
+        sessionStorage.setItem(key, JSON.stringify({
+          topics: collectRef.topics,
+          clips: (collectRef.clips || []).filter((c) => !c._local && !String(c._preview || "").startsWith("blob:")),
+          team_clips: collectRef.teamClips,
+          pending: collectRef.pending,
+          viewer: collectRef.viewer,
+        }));
+      }
+    } catch { /* quota */ }
   };
   const loadCollection = async () => {
     applyCollection(await api.collection());
@@ -1192,9 +1204,14 @@ export async function render(view, ctx) {
   (async () => {
     const gen = ++navGen;
     if (st.collectOnly) {
-      st._loading = true;
+      let had = false;
+      try {
+        const cached = JSON.parse(sessionStorage.getItem(`vcb-col-v2:${ctx.user?.id || ""}`) || "null");
+        if (cached && ctx.user?.id) { applyCollection(cached); had = true; }
+      } catch { /* cache hỏng thì tải lại */ }
+      st._loading = !had;
       paint();
-      try { applyCollection(await api.collection()); } catch { /* chủ đề hiện khi có dữ liệu */ }
+      try { applyCollection(await api.collection()); } catch { /* giữ bản vừa hiện */ }
       if (gen !== navGen) return;
       st._loading = false;
       paint();
