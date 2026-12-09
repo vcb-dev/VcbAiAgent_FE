@@ -1,6 +1,7 @@
 // Kho content: kịch bản (A1–A5 × chủ đề, AI viết hàng loạt, voice), chất liệu thật cho AI kể, chủ đề.
 // Layout: list on the left, the selected script's detail on the right (no drawers).
 import { api, esc, media, toast } from "./admin-api.js";
+import * as kho from "./content-kho.js";
 import * as DR from "./date-range.js";
 import { t } from "../i18n.js";
 
@@ -13,6 +14,7 @@ const SRC = { ai: "AI viết", manual: "Viết tay", sample: "Mẫu" };
 const AUTO_MATERIAL = "__auto_material__";   // "Tự chọn chất liệu": AI picks real material, never a content win
 let data = null;
 let tab = "scripts";
+let contentOnly = false;
 let openId = null;
 let editing = false;            // true = editor in the side panel (new when openId is null)
 let storyEdit = null;           // story id, "new" or null
@@ -41,10 +43,14 @@ function filtered() {
 }
 
 function header() {
-  const n = data.items.filter((c) => c.status !== "archived").length;
   const t = (k, label) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${tab === k}">${label}</button>`;
+  const mine = `${t("collect", "Kho sưu tầm")}${t("team", "Kho team")}`;
+  if (contentOnly || !data) {
+    return `<header class="ph-bar"><h1>Kho content</h1><div class="seg" role="tablist" aria-label="Mục">${mine}</div><div class="sp"></div></header>`;
+  }
+  const n = data.items.filter((c) => c.status !== "archived").length;
   return `<header class="ph-bar"><h1>Kho content</h1>
-    <div class="seg" role="tablist" aria-label="Mục">${t("scripts", `Kịch bản · ${n}`)}${t("stories", `Content win · ${data.stories.length}`)}${t("topics", `Chủ đề · ${data.topics.length}`)}</div>
+    <div class="seg" role="tablist" aria-label="Mục">${t("scripts", `Kịch bản · ${n}`)}${t("stories", `Content win · ${data.stories.length}`)}${t("topics", `Chủ đề · ${data.topics.length}`)}${mine}</div>
     <div class="sp"></div>
     ${tab === "scripts" ? `<label class="search" style="width:260px">${IC.search}<span class="sr">Tìm kịch bản</span><input id="c-q" type="search" placeholder="Tìm kịch bản" value="${esc(f.q)}"></label>
       <button class="btn" type="button" id="new-manual">+ Viết tay</button>` : ""}
@@ -320,11 +326,19 @@ function writeContentCache(payload) {
 }
 
 export async function render(view, ctx) {
+  const roles = ctx.user?.roles || [];
+  contentOnly = roles.includes("editor") && !roles.includes("admin") && !roles.includes("manager");
+  if (contentOnly && tab !== "collect" && tab !== "team") tab = "collect";
+  if (kho.consumeDraft()) tab = "collect";
   const el = document.createElement("div");
   el.style.cssText = "display:flex;flex-direction:column;min-height:100vh";
   view.replaceChildren(el);
   DR.wire(el, (_, r) => { f.dr = r; paint(); });
   const paint = () => {
+    if (tab === "collect" || tab === "team") {
+      el.innerHTML = header() + kho.view(tab);
+      return;
+    }
     if (!data) return;
     el.innerHTML = header() + (tab === "scripts" ? scriptsView() : tab === "stories" ? storiesView() : topicsView());
     if (reviewOpen) el.querySelector(".ct-rev-dlg")?.focus();
@@ -351,6 +365,9 @@ export async function render(view, ctx) {
       load().then(paint).catch(showError);
     });
   };
+  if (tab === "collect" || tab === "team") {
+    try { await kho.load(); } catch (err) { toast(err.message, true); }
+  }
   const cached = readContentCache();
   if (cached?.c?.items) {
     applyLoaded(cached.c, cached.st);
@@ -390,6 +407,7 @@ export async function render(view, ctx) {
       el.querySelectorAll(".win-only").forEach((x) => { x.hidden = !win; });
       el.querySelector("#st-facts-l").textContent = win ? "Kịch bản / lời của video" : "Chuyện thật · ai, chuyện gì, nút thắt, câu nói đáng nhớ, kết quả";
     }
+    if (kho.onChange(e.target)) { paint(); return; }
     if (e.target.id === "c-lang") { f.lang = e.target.value; paint(); }
     if (e.target.id === "c-topic") { f.topic = e.target.value; paint(); }
     if (e.target.id === "c-src") { f.source = e.target.value; paint(); }
@@ -402,11 +420,66 @@ export async function render(view, ctx) {
       catch (err) { toast(err.message, true); }
     }
   });
+  el.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    let hit = "";
+    try { hit = await kho.onSubmit(e.target); }
+    catch (err) {
+      toast(err.message, true);
+      if (e.target?.id === "cc-topic-form" || e.target?.id === "cc-form") {
+        try { await kho.load(); paint(); } catch { /* giữ thông báo lỗi */ }
+      }
+      return;
+    }
+    if (!hit) return;
+    try {
+      if (hit === "paint") {
+        paint();
+        if (e.target?.id === "cc-topic-form") el.querySelector("#cc-topic-name")?.focus();
+        const job = kho.takeTopicJob();
+        job?.done?.then((saved) => {
+          if (!saved?.id || saved.id === job.id || !el.isConnected) return;
+          const btn = el.querySelector(`[data-cc-topic="${CSS.escape(job.id)}"]`);
+          if (btn) btn.dataset.ccTopic = saved.id;
+        }).catch((err) => {
+          toast(err.message, true);
+          if (!el.isConnected) return;
+          paint();
+          el.querySelector("#cc-topic-name")?.focus();
+        });
+        return;
+      }
+      if (hit === "reload") { await kho.load(); paint(); }
+    } catch (err) { toast(err.message, true); }
+  });
   el.addEventListener("click", async (e) => {
     const t = e.target.closest("button, [data-close]");
     if (!t) return;
     try {
-      if (t.dataset.tab) { tab = t.dataset.tab; storyEdit = null; paint(); return; }
+      if (t.dataset.tab) {
+        tab = t.dataset.tab; storyEdit = null;
+        if (tab === "collect" || tab === "team") {
+          paint();
+          kho.load().then(paint).catch((err) => toast(err.message, true));
+          return;
+        }
+        paint();
+        return;
+      }
+      const khoHit = await kho.act(t, el);
+      if (khoHit === "paint" || khoHit === "stop") {
+        if (khoHit === "paint") {
+          paint();
+          if (t.dataset.ccTopicEdit) el.querySelector(`[data-cc-rename="${CSS.escape(t.dataset.ccTopicEdit)}"] input`)?.focus();
+          kho.takeTopicJob()?.done?.catch((err) => {
+            toast(err.message, true);
+            if (!el.isConnected) return;
+            paint();
+          });
+        }
+        return;
+      }
+      if (khoHit === "reload") { await kho.load(); paint(); return; }
       if (t.dataset.fam !== undefined && t.classList.contains("pill")) { f.family = t.dataset.fam; paint(); return; }
       if (t.dataset.cnt) { genCount = Math.max(1, Math.min(10, genCount + Number(t.dataset.cnt))); el.querySelector("#g-count").textContent = genCount; el.querySelector("#g-run").innerHTML = `${IC.pen}Viết ${genCount} bài`; return; }
       if (t.hasAttribute("data-rev-close")) { reviewOpen = false; paint(); return; }
@@ -521,6 +594,11 @@ export async function render(view, ctx) {
     if (e.key === "Escape" && editing) { editing = false; paintDetail(); }
   };
   document.addEventListener("keydown", onKey);
-  ctx.setShow?.(() => { if (!editing) reload(); });
+  kho.load().then(() => { if (tab === "collect" || tab === "team") paint(); }).catch(() => {});
+  ctx.setShow?.(() => {
+    if (kho.consumeDraft()) { tab = "collect"; kho.load().then(paint).catch(() => paint()); return; }
+    if (tab === "collect" || tab === "team") { kho.load().then(paint).catch(() => {}); return; }
+    if (!editing) reload();
+  });
   ctx.setCleanup(() => document.removeEventListener("keydown", onKey));
 }

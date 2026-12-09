@@ -81,17 +81,79 @@ export function renderTimeline(container, s) {
   playheadEl = container.querySelector(".tl-playhead");
   if (openPid) requestAnimationFrame(placeMenu);
   container.querySelectorAll(".tl-block[data-part]").forEach((el) => el.addEventListener("click", (e) => {
+    if (el.dataset.slipped === "1") { delete el.dataset.slipped; return; }
     const part = job.parts.find((p) => p.part_id === el.dataset.part);
     const shot = Number(el.dataset.shot);
-    setUi({ sel: { part: el.dataset.part, shot }, seekTo: part?.shots[shot]?.start ?? part?.start }, "seek");
+    const patch = { sel: { part: el.dataset.part, shot }, seekTo: part?.shots[shot]?.start ?? part?.start };
+    if (el.closest(".tl-row.main")) patch.inspTab = "speed";
+    setUi(patch, "seek");
     if (el.dataset.src) openSourceMenu(job, el.dataset.part);
   }));
   // CapCut-style editing on the picture track: drop a library clip / a file from the computer onto a shot,
   // drag a shot onto another (same part = swap places, other part = copy the clip there), drag a shot's right edge to trim.
   const ACCEPT = ["text/vcb-clip", "text/vcb-shot", "Files"];
   container.querySelectorAll(".tl-row.main .tl-block[data-part]").forEach((el) => {
+    el.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || store.busy || e.target.closest(".tl-trim")) return;
+      const partId = el.dataset.part, idx = Number(el.dataset.shot);
+      if (store.sel?.part !== partId || store.sel?.shot !== idx) return;
+      const part = job.parts.find((p) => p.part_id === partId);
+      const shot = part?.shots?.[idx];
+      const sel = shot?.selected;
+      if (!sel || sel.kind !== "clip") return;
+      const clip = job.clips[sel.clip_id] || {};
+      const speed = sel.speed || 1;
+      const span = shot.duration * speed;
+      const [lo, hiRaw] = clip.usable?.length === 2 ? clip.usable : [0, span];
+      const hi = Math.max(Number(hiRaw) || 0, lo + span);
+      const maxIn = Math.max(lo, hi - span);
+      if (maxIn <= lo + 0.05) return;
+      const x0 = e.clientX;
+      const base = Number(sel.src_in) || lo;
+      let srcIn = base;
+      let moved = false;
+      el.dataset.slipping = "1";
+      const v = document.getElementById("player");
+      const tip = document.createElement("span");
+      tip.className = "tl-tip";
+      const onMove = (ev) => {
+        const dx = ev.clientX - x0;
+        if (!moved && Math.abs(dx) < 4) return;
+        if (!moved) {
+          moved = true;
+          el.classList.add("trimming");
+          el.appendChild(tip);
+          v?.pause();
+          if (v) v.dataset.slipAt = String(v.currentTime || shot.start || 0);
+          const src = media(clip.proxy);
+          if (v && src && v.dataset.slipSrc !== src) {
+            v.dataset.slipSrc = src;
+            v.src = src;
+          }
+        }
+        srcIn = Math.min(maxIn, Math.max(lo, base + dx / pxPerSec));
+        tip.textContent = `từ ${srcIn.toFixed(1)}s`;
+        if (v && Number.isFinite(v.duration)) v.currentTime = Math.min(srcIn, Math.max(0, v.duration - 0.05));
+        else if (v) v.currentTime = srcIn;
+      };
+      const onUp = () => {
+        el.removeEventListener("pointermove", onMove);
+        el.removeEventListener("pointerup", onUp);
+        el.classList.remove("trimming");
+        delete el.dataset.slipping;
+        tip.remove();
+        if (!moved) return;
+        el.dataset.slipped = "1";
+        actions.choose(partId, idx, {
+          kind: "clip", clip_id: sel.clip_id, speed: sel.speed, zoom: sel.zoom,
+          src_in: Number(srcIn.toFixed(2)), manual: true,
+        });
+      };
+      el.addEventListener("pointermove", onMove);
+      el.addEventListener("pointerup", onUp);
+    });
     el.addEventListener("dragstart", (e) => {
-      if (store.busy || !el.dataset.clip) { e.preventDefault(); return; }
+      if (el.dataset.slipping === "1" || store.busy || !el.dataset.clip) { e.preventDefault(); return; }
       e.dataTransfer.setData("text/vcb-shot", JSON.stringify({ part: el.dataset.part, shot: Number(el.dataset.shot) }));
       e.dataTransfer.effectAllowed = "move";
       document.body.classList.add("dragging-clip");
@@ -133,6 +195,7 @@ export function renderTimeline(container, s) {
     if (store.busy) return;
     e.preventDefault();
     e.stopPropagation();
+    document.getElementById("player")?.pause();
     const el = h.closest(".tl-block"), part = el.dataset.part, idx = Number(el.dataset.shot);
     const shotObj = job.parts.find((p) => p.part_id === part).shots[idx];
     const x0 = e.clientX, w0 = el.offsetWidth, d0 = shotObj.duration;
