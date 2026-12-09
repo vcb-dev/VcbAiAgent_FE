@@ -833,11 +833,16 @@ export async function render(view, ctx) {
   };
   const pull = async (key, params) => {
     if (pools.has(key) && (pools.get(key) || []).length) return pools.get(key);
-    const data = await api.library({ limit: 800, ...params });
-    const clips = data.clips || [];
-    if (data.pending && !clips.length) return clips;
-    pools.set(key, clips);
-    return clips;
+    for (let i = 0; i < 24; i++) {
+      const data = await api.library({ limit: 800, ...params });
+      const clips = data.clips || [];
+      if (clips.length || !data.pending) {
+        if (clips.length) pools.set(key, clips);
+        return clips;
+      }
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    return [];
   };
   el.innerHTML = '<div class="empty is-busy">Đang tải kho…</div>';
   let lib = mergeLib();
@@ -1285,16 +1290,11 @@ export async function render(view, ctx) {
       if (hasRows()) st._loading = false;
       bump();
     });
-    const covP = keep(api.coverage(), cov).then((v) => {
-      if (v?.rows?.length) { cov = v; covRef = v; }
-      if (hasRows()) st._loading = false;
-      bump();
-    });
-    await Promise.race([sumP, covP, pullSkus(), new Promise((r) => setTimeout(r, 2500))]);
+    await Promise.race([sumP, pullSkus(), new Promise((r) => setTimeout(r, 2500))]);
     if (gen !== navGen) return;
     if (hasRows()) st._loading = false;
     bump();
-    Promise.all([sumP, covP]).then(async () => {
+    Promise.all([sumP]).then(async () => {
       if (gen !== navGen) return;
       await fillView();
       st._loading = false;
