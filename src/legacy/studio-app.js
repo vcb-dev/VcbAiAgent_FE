@@ -15,7 +15,7 @@ let outros = [];
 
 function renderTopbar(s) {
   if (s.job) {
-    const sample = s.boot.samples.find((x) => x.script === s.job.script);
+    const sample = (s.boot.samples || []).find((x) => x.script === s.job.script);
     $("project-title").textContent = s.job.content?.title || sample?.title || "Kịch bản tự nhập";
     const r = s.job.render;
     $("q-chip").classList.remove("hidden");
@@ -132,13 +132,22 @@ export async function startStudio() {
   $("tl-zoom").addEventListener("input", (e) => { store.zoom = Number(e.target.value); emit(); });
   subscribe((s, kind) => {
     if (sig.aborted || !document.getElementById("tab-studio")) return;
-    if (kind === "seek") {
-      renderPlayer(s);
-      markTimelineActive(s);
-      renderInspector(s);
-      return;
+    try {
+      if (kind === "seek") {
+        renderPlayer(s);
+        markTimelineActive(s);
+        renderInspector(s);
+        return;
+      }
+      renderTopbar(s); renderLibrary(s); renderInspector(s); renderTimeline($("timeline"), s); renderPlayer(s); renderExportMenu(s);
+    } catch (err) {
+      console.error(err);
+      const overlay = $("render-overlay");
+      if (overlay) {
+        overlay.classList.remove("hidden");
+        overlay.innerHTML = `<div class="ov-err">Không hiện được video: ${esc(err.message || err)}</div>`;
+      }
     }
-    renderTopbar(s); renderLibrary(s); renderInspector(s); renderTimeline($("timeline"), s); renderPlayer(s); renderExportMenu(s);
   });
   emit();
   api.bootstrap(true).then((b) => { if (!sig.aborted) applyBoot(b); }).catch(() => {});
