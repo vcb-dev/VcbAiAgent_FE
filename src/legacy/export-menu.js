@@ -38,10 +38,22 @@ async function openDialog() {
 
 function close() { X.open = false; paint(); }
 
-function download(href, name) {
+function download(href) {
+  let frame = document.getElementById("vcb-dl");
+  if (!frame) {
+    frame = document.createElement("iframe");
+    frame.id = "vcb-dl";
+    frame.name = "vcb-dl";
+    frame.hidden = true;
+    frame.setAttribute("aria-hidden", "true");
+    document.body.append(frame);
+  }
   const a = document.createElement("a");
-  a.href = href; if (name) a.download = name;
-  document.body.append(a); a.click(); a.remove();
+  a.href = href;
+  a.target = "vcb-dl";
+  document.body.append(a);
+  a.click();
+  a.remove();
 }
 
 /** Follow the server: render progress, then the export / schedule / Telegram steps. */
@@ -59,7 +71,7 @@ function follow() {
         const ex = (sh.steps || []).find((s) => s.k === "export");
         if (!X.downloaded) {
           X.downloaded = true;
-          if (X.dl && ex?.text) download(appUrl(`/api/exports/file?name=${encodeURIComponent(ex.text)}`), ex.text);
+          if (X.dl && ex?.text) download(appUrl(`/api/exports/file?name=${encodeURIComponent(ex.text)}&dl=1`));
           if (X.pkg) setTimeout(() => download(appUrl(api.packageUrl(id))), 600);
         }
       } else if (sh.state === "error" || st.status === "error") {

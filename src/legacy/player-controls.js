@@ -56,15 +56,20 @@ export function renderPlayer(s) {
        ${r?.status === "rendering" ? `<div class="vprog ov-p"><i id="ov-bar"></i></div><small id="ov-eta"></small>` : ""}</div>`;
   if (overlay.dataset.html !== html) { overlay.innerHTML = html; overlay.dataset.html = html; }
   tickBar(r);
-  if (r?.status === "done" && r.url !== loadedUrl) {
-    loadedUrl = r.url;
-    const t = v.currentTime;
+  const cut = r?.status === "done" ? `${r.url}#${r.revision}` : "";
+  if (cut && cut !== loadedUrl) {
+    loadedUrl = cut;
+    const resume = v.dataset.slipAt;
+    delete v.dataset.slipSrc;
+    delete v.dataset.slipAt;
+    const t = resume != null && resume !== "" ? Number(resume) : v.currentTime;
     v.poster = media(r.poster || "");
     v.src = `${media(r.url)}?r=${r.revision}`;
     v.addEventListener("loadedmetadata", () => { v.currentTime = Math.min(t, v.duration || t); }, { once: true });
   }
   if (s.seekTo != null && r?.status === "done") {
     const to = s.seekTo + 0.05;
+    if (!v.paused) v.pause();
     if (Math.abs((v.currentTime || 0) - to) > 0.08) v.currentTime = to;
     s.seekTo = null;
   }

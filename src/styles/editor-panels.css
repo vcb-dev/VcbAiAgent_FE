@@ -165,7 +165,7 @@ input[type=range] { accent-color: var(--accent); width: 100%; }
 body.dragging-clip .tl-row.main .tl-block { outline: 1px dashed rgba(255,255,255,.35); }
 .tl-row.main .tl-block.drop-on { outline: 2px solid var(--accent, #2bd4c4) !important; box-shadow: 0 0 0 3px rgba(43,212,196,.25) inset; }
 .tl-block.shot.huyk { border-bottom-color: var(--huyk); }
-.trim-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; }
+.trim-row { display: grid; grid-template-columns: 36px 1fr auto; gap: 8px; align-items: center; }
 
 /* timeline editing: drag shots, trim edge, uploads */
 .tl-block.shot.upload { border-bottom-color: #c58af0; }
