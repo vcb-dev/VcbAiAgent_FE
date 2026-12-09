@@ -1,6 +1,6 @@
-/** Admin và manager thấy mọi mục; editor vào Studio, Kho (sưu tầm và team) và FX; các role khác chỉ vào Studio. */
+/** Admin và manager thấy mọi mục; editor vào Studio, Kho, Kho content (sưu tầm và team) và FX. */
 const RESTRICTED_SECTIONS = {
-  editor: new Set(["studio", "footage", "fx"]),
+  editor: new Set(["studio", "footage", "content", "fx"]),
 };
 
 export function studioOnly(user) {

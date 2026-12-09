@@ -6,15 +6,11 @@ import { actions, store, toast } from "./editor-store.js";
 import { esc, media } from "./format-helpers.js";
 
 const FAM = { A1: "A1 · Mass traffic", A2: "A2 · Kiến thức", A3: "A3 · Niềm tin", A4: "A4 · Chế tác", A5: "A5 · Hero" };
-const st = { items: [], omni: null, minimax: null, langs: {}, content: null, voice: null, scriptAtVoice: "", lang: "vi", trSeq: 0, a4: null, huyk: [] };
+const st = { items: [], omni: null, hv: null, langs: {}, content: null, voice: null, scriptAtVoice: "", lang: "vi", trSeq: 0, a4: null, huyk: [] };
 const LANG_NAMES = { vi: "Tiếng Việt", en: "English", th: "ไทย · Thái", ja: "日本語 · Nhật", id: "Indonesia", zh: "中文 · Đài Loan", es: "Español" };
-const HUYK_MINIMAX = [
-  { id: "HuyK_VN_4720ecdb", label: "HuyK VN · giọng Việt chính", lang: "vi" },
-  { id: "HuyK_USA_c0f8e735", label: "HuyK USA", lang: "en" },
-  { id: "HuyK_TH_e26deb62", label: "HuyK TH", lang: "th" },
-  { id: "HuyK_TBN_71a9c0d2", label: "HuyK TBN", lang: "es" },
-  { id: "Huyk_JP_4548aedc", label: "HuyK JP", lang: "ja" },
-];
+// HuyK's online voice (Cartesia, MiniMax as backup): /api/voice/status → `voice`; `minimax` is the old name of it.
+const hvOf = (vs) => vs?.voice || vs?.minimax || null;
+const engineLabel = () => st.hv?.label || "Cartesia";
 const $ = (id) => document.getElementById(id);
 const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
 
@@ -104,12 +100,12 @@ function paintContentDur() {
 
 export function voiceStudioHtml() {
   return `<div class="step-card" style="margin-bottom:12px">
-      <div class="step-head"><span class="eyebrow">Giọng HuyK MiniMax</span><span class="spacer"></span><span id="voice-dur" class="mono hint"></span></div>
+      <div class="step-head"><span class="eyebrow" id="voice-engine">Giọng HuyK · ${esc(engineLabel())}</span><span class="spacer"></span><span id="voice-dur" class="mono hint"></span></div>
       <div id="huyk-voices" class="chips" style="margin:0 0 8px"></div>
       <div id="voice-list"></div>
       <div id="voice-player"></div>
       <div style="display:flex;gap:6px;align-items:center">
-        <select id="omni-voice" title="Giọng HuyK MiniMax" aria-label="Giọng HuyK MiniMax" style="flex:1;min-width:110px"></select>
+        <select id="omni-voice" title="Giọng HuyK" aria-label="Giọng HuyK" style="flex:1;min-width:110px"></select>
         <button id="voice-btn" class="small-btn" type="button">Tạo voice</button></div>
       <div id="voice-hint" class="hint"></div></div>`;
 }
@@ -140,9 +136,9 @@ export function mountVoiceStudio(root) {
 }
 
 let voiceFetchAt = 0;
-export function ensureMiniMaxVoices() {
+export function ensureHuykVoices() {
   const sel = $("omni-voice");
-  if (st.minimax?.voices?.length && sel && [...sel.options].some((o) => o.value)) return;
+  if (st.hv?.voices?.length && sel && [...sel.options].some((o) => o.value)) return;
   if (Date.now() - voiceFetchAt < 2000) return;
   voiceFetchAt = Date.now();
   refreshVoices();
@@ -152,7 +148,7 @@ async function refreshVoices() {
   try {
     const vs = await api.voiceStatus();
     st.omni = vs.omni;
-    st.minimax = vs.minimax;
+    st.hv = hvOf(vs);
     paintVoice();
   } catch { /* the select stays on the loading label until the next open */ }
 }
@@ -165,13 +161,17 @@ function paintVoice() {
   $("voice-list").innerHTML = ready.length ? ready.map(([lang, v]) => `<label class="hint" style="display:flex;gap:6px;align-items:center;cursor:pointer">
       <input type="radio" name="voice-pick" value="${esc(lang)}" ${st.voice?.audio === v.audio ? "checked" : ""}>
       Voice có sẵn · ${esc(lang.toUpperCase())} · ${(v.duration || 0).toFixed(1)}s · ${v.uploaded ? "file tải lên" : esc((v.provider || "").split(":")[0])}</label>`).join("")
-    : st.voice ? "" : '<div class="hint">Kịch bản này chưa có voice — chọn giọng MiniMax rồi bấm "Tạo voice".</div>';
-  const voices = (st.minimax?.voices?.length ? st.minimax.voices : HUYK_MINIMAX);
-  const byLang = st.minimax?.by_lang || {};
+    : st.voice ? "" : '<div class="hint">Kịch bản này chưa có voice — chọn giọng HuyK rồi bấm "Tạo voice".</div>';
+  const head = $("voice-engine");
+  if (head) head.textContent = `Giọng HuyK · ${engineLabel()}`;
+  // No voice listed yet (no key, or the list is loading): "" lets the server pick HuyK's voice for the language.
+  const voices = st.hv?.voices?.length ? st.hv.voices : [{ id: "", label: "Giọng HuyK mặc định", multi: true }];
+  const byLang = st.hv?.by_lang || {};
   const sel = $("omni-voice");
   const preferred = byLang[st.lang] || byLang.vi || voices[0]?.id;
   const pick = voices.some((v) => v.id === sel.value) ? sel.value : preferred;
-  sel.innerHTML = voices.map((v) => `<option value="${esc(v.id)}" ${v.id === pick ? "selected" : ""}>${esc(v.label)} · ${(v.lang || "").toUpperCase()}</option>`).join("");
+  const tag = (v) => (v.multi ? "mọi ngôn ngữ" : (v.lang || "").toUpperCase());
+  sel.innerHTML = voices.map((v) => `<option value="${esc(v.id)}" ${v.id === pick ? "selected" : ""}>${esc(v.label)} · ${tag(v)}</option>`).join("");
   sel.disabled = false;
   const chips = $("huyk-voices");
   if (chips) {
@@ -181,7 +181,7 @@ function paintVoice() {
   $("voice-player").innerHTML = v ? `<audio controls preload="metadata" src="${esc(media(v.audio))}" style="width:100%;height:34px"></audio>
     <button id="voice-to-tl" class="small-btn" style="width:100%;margin-top:6px" ${voiceStale() ? "disabled" : ""}>Thêm vào timeline</button>` : "";
   $("voice-hint").innerHTML = voiceStale() ? '<span style="color:var(--warn)">Kịch bản đã sửa sau khi tạo voice — bấm "Tạo voice" lại cho khớp.</span>'
-    : v ? "Footage sẽ được cắt ghép đúng theo độ dài voice này." : "Chưa tạo voice: lúc dựng, hệ thống đọc bằng giọng MiniMax đang chọn.";
+    : v ? "Footage sẽ được cắt ghép đúng theo độ dài voice này." : `Chưa tạo voice: lúc dựng, hệ thống đọc bằng giọng HuyK ${engineLabel()} đang chọn.`;
   $("voice-dur").textContent = v ? fmt(v.duration || 0) : "";
   $("build-hint").textContent = v && !voiceStale() ? `Dựng theo voice ${(v.duration || 0).toFixed(1)}s → video ≈ ${fmt((v.duration || 0) + 1)}` : "";
   if (st.a4) {
@@ -1069,11 +1069,11 @@ export async function initScriptPanel(signal) {
     const picked = want && st.items.find((c) => c.id === want);
     if (picked) pickContent(picked.id);
   }).catch(() => { st.items = []; contentOptions(); });
-  api.voiceStatus().then((vs) => { st.omni = vs.omni; st.minimax = vs.minimax; paintVoice(); }).catch(() => {});
+  api.voiceStatus().then((vs) => { st.omni = vs.omni; st.hv = hvOf(vs); paintVoice(); }).catch(() => {});
   const poll = setInterval(async () => {
-    if (signal?.aborted || st.minimax?.voices?.length) return clearInterval(poll);
+    if (signal?.aborted || st.hv?.voices?.length) return clearInterval(poll);
     await refreshVoices();
-    if (st.minimax?.voices?.length) clearInterval(poll);
+    if (st.hv?.voices?.length) clearInterval(poll);
   }, 5000);
   signal?.addEventListener("abort", () => clearInterval(poll), { once: true });
   paintVoice();

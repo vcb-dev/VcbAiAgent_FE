@@ -799,11 +799,63 @@ button.witem:hover { border-color: var(--accent); } .witem.sel { outline: 2px so
 .fscreen > .split.kho-collect > .list { background: var(--bg); padding: 18px 22px 32px; gap: 14px; }
 .fscreen .kho-grid { grid-template-columns: repeat(auto-fill, 176px); justify-content: start; gap: 16px; }
 .fscreen .kho-card .tmb { aspect-ratio: 9/16; }
-.fscreen .kho-card .up-veil { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: flex-end; gap: 8px; padding: 12px; background: linear-gradient(to top, rgba(0,0,0,.78), rgba(0,0,0,.18) 58%, rgba(0,0,0,.08)); color: #fff; }
+.fscreen .kho-admin { display: flex; gap: 14px; align-items: center; padding: 0 0 12px; }
+.fscreen .kho-admin label { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
+.fscreen .kho-pick { width: 220px; min-height: 36px; }
 .fscreen .kho-card .up-lab { font: 700 15px var(--sans); letter-spacing: .02em; }
 .fscreen .kho-card .up-track { height: 5px; border-radius: 99px; background: rgba(255,255,255,.35); overflow: hidden; }
 .fscreen .kho-card .up-bar { display: block; height: 100%; background: #fff; border-radius: 99px; transition: width .12s linear; }
-.fscreen .kho-card .kho-acts { display: flex; gap: 6px; padding: 0 10px 10px; }
+.fscreen .kho-card .kho-acts { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 10px 10px; }
+.cc-kho { flex: 1; display: flex; flex-direction: column; min-height: 0; background: var(--bg); }
+.cc-admin { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; padding: 12px 20px; border-bottom: 1px solid var(--line); background: var(--pane); }
+.cc-admin label { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
+.cc-admin .in { width: 220px; min-height: 36px; }
+.cc-split { flex: 1; display: grid; grid-template-columns: 280px minmax(0, 1fr); min-height: 0; }
+.cc-side { display: flex; flex-direction: column; gap: 10px; padding: 16px 14px; background: var(--pane); border-right: 1px solid var(--line); overflow: auto; }
+.cc-side-h { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.cc-side h2, .cc-head h2, .cc-form h2, .cc-pick-box h2, .cc-queue h3 { margin: 0; font-size: 15px; }
+.cc-add { display: flex; gap: 8px; align-items: center; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.cc-add .in { flex: 1; min-width: 0; min-height: 36px; }
+.cc-topics { display: flex; flex-direction: column; gap: 2px; position: relative; }
+.cc-side-empty { margin: 8px 4px; color: var(--muted); font-size: 13px; }
+.cc-topic-row { display: flex; align-items: center; gap: 2px; border-radius: 10px; }
+.cc-topic-row:hover { background: var(--chip-bg); }
+.cc-topic-row.on, .cc-topic-row.on:hover { background: var(--ink); color: var(--bg); }
+.cc-topic-row .in { flex: 1; min-width: 0; min-height: 32px; margin: 4px; }
+.cc-topic-acts { display: flex; flex: 0 0 auto; gap: 2px; padding-right: 4px; }
+.cc-mini { border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; padding: 4px 6px; border-radius: 6px; }
+.cc-topic-row.on .cc-mini { color: inherit; }
+.cc-mini:hover { background: var(--chip-bg); }
+.cc-topic-row.on .cc-mini:hover { background: rgba(255,255,255,.16); }
+.cc-topic { display: flex; flex: 1 1 auto; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; width: auto; text-align: left; padding: 8px 10px; border-radius: 10px; border: 0; background: transparent; color: inherit; cursor: pointer; position: relative; }
+.cc-topic:hover { background: transparent; }
+.cc-topic.on { background: var(--ink); color: var(--bg); }
+.cc-topic-row.on .muted, .cc-topic.on .muted { color: inherit; opacity: .75; }
+.cc-main { min-width: 0; min-height: 0; padding: 20px 24px 40px; display: flex; flex-direction: column; gap: 16px; overflow: auto; }
+.cc-head, .cc-acts, .cc-reject { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.cc-head { justify-content: space-between; }
+.cc-head p { margin: 4px 0 0; }
+.cc-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; min-height: 280px; color: var(--muted); }
+.cc-empty b { color: var(--ink); font-size: 20px; letter-spacing: -.02em; margin-bottom: 8px; }
+.cc-empty p { margin: 0; max-width: 320px; line-height: 1.55; }
+.cc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; align-content: start; }
+.cc-queue { display: flex; flex-direction: column; gap: 10px; }
+.cc-card, .cc-form, .cc-pick-box { background: var(--pane); border: 1px solid var(--line); border-radius: 14px; }
+.cc-card header { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.cc-card, .cc-form { padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+.cc-form { max-width: 640px; }
+.cc-card p { margin: 0; white-space: pre-wrap; color: var(--ink); line-height: 1.5; }
+.cc-form label, .cc-pick-box label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.cc-reason { color: var(--warn, #9a5b16); font-size: 12px; }
+.cc-clip { display: flex; gap: 8px; align-items: center; }
+.cc-clip img, .cc-ph { width: 42px; height: 56px; object-fit: cover; border-radius: 6px; background: var(--chip-bg); display: grid; place-items: center; font-size: 11px; }
+.cc-pick { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; }
+.cc-pick-scrim { position: absolute; inset: 0; border: 0; background: rgba(0,0,0,.35); }
+.cc-pick-box { position: relative; width: min(420px, calc(100vw - 32px)); padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+@media (max-width: 800px) {
+  .cc-split { grid-template-columns: 1fr; }
+  .cc-side { border-right: 0; border-bottom: 1px solid var(--line); }
+}
 .fscreen .kho-card .kho-reason { display: block; margin: 0 10px 8px; color: var(--warn, #9a5b16); font-size: 12px; line-height: 1.4; }
 .fscreen .kho-queue { display: flex; flex-direction: column; gap: 10px; margin-bottom: 18px; }
 .fscreen .kho-queue h2 { margin: 0; font-size: 16px; }

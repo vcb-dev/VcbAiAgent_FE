@@ -81,9 +81,10 @@ function aiMap(s, mm, omni) {
   };
   const voices = mm ? Object.entries(mm.by_lang || {}).map(([l, id]) => `${l.toUpperCase()} ${esc((mm.voices.find((v) => v.id === id) || {}).label || id)}`).join(" · ") : "";
   const fixed = [
-    ["Giọng HuyK", "Lời đọc mọi video, mọi ngôn ngữ", mm ? `MiniMax · <span class="mono">${esc(mm.model || "speech-2.8-hd")}</span><small>${voices}</small>` : "MiniMax", "Giọng local khi MiniMax lỗi",
+    ["Giọng HuyK", "Lời đọc mọi video, mọi ngôn ngữ", mm ? `${esc(mm.label || "Cartesia")} · <span class="mono">${esc(mm.model || "")}</span><small>${voices}</small>` : "Cartesia",
+      mm?.engine === "minimax" ? "Giọng local khi MiniMax lỗi" : "MiniMax, rồi giọng local khi Cartesia lỗi",
       mm?.ready ? (mm.active ? ["ok", "Đang dùng"] : ["", "Đang tắt"]) : ["bad", "Thiếu khoá"]],
-    ["Giọng local", "Lồng tiếng trên máy này (GPU), dự phòng cho MiniMax", "OmniVoice · chạy trên máy", "Giọng online ElevenLabs",
+    ["Giọng local", "Lồng tiếng trên máy này (GPU), dự phòng cho giọng online", "OmniVoice · chạy trên máy", "Giọng online ElevenLabs",
       omni?.ready ? ["ok", "Đang chạy"] : ["", "Chưa chạy"]],
     ["Phân loại footage", "Mã SP, công đoạn, HuyK, outro", "Không dùng AI · đọc từ tên thư mục SOURCE", "—", ["ok", "Luôn chạy"]],
     ["Dựng & xuất video", "Cắt ghép, phụ đề, nhạc, outro", "Không dùng AI · ffmpeg trên máy (GPU)", "—", ["ok", "Luôn chạy"]],
@@ -95,7 +96,7 @@ function aiMap(s, mm, omni) {
     <div style="overflow-x:auto"><table class="aimap"><thead><tr><th>Việc</th><th>AI chính</th><th>Dự phòng</th><th>Trạng thái</th><th></th></tr></thead>
       <tbody>${Object.keys(s.tasks).map(llmRow).join("")}${fixed}</tbody></table></div></section>`;
 }
-const KEY_VI = { ANTHROPIC_API_KEY: "Khoá Claude (Anthropic)", DEEPSEEK_API_KEY: "Khoá DeepSeek", GEMINI_API_KEY: "Khoá AI Google (Gemini)", MINIMAX_API_KEY: "Khoá giọng MiniMax", ELEVENLABS_API_KEY: "Khoá giọng dự phòng",
+const KEY_VI = { ANTHROPIC_API_KEY: "Khoá Claude (Anthropic)", DEEPSEEK_API_KEY: "Khoá DeepSeek", GEMINI_API_KEY: "Khoá AI Google (Gemini)", CARTESIA_API_KEY: "Khoá giọng Cartesia", CARTESIA_VOICE_ID: "Mã giọng HuyK trên Cartesia", MINIMAX_API_KEY: "Khoá giọng MiniMax (dự phòng)", ELEVENLABS_API_KEY: "Khoá giọng dự phòng",
   ELEVENLABS_VOICE_ID: "Mã giọng mẫu online", VCB_ACCESS_PIN: "Mã PIN mạng LAN",
   TELEGRAM_BOT_TOKEN: "Telegram · token bot", TELEGRAM_CHAT_ID: "Telegram · chat ID" };
 let sec = "ai";
@@ -118,32 +119,36 @@ function aiSec(s, mm, omni) {
 }
 
 const LANG_VI = { vi: "Tiếng Việt", th: "Tiếng Thái", en: "Tiếng Anh", es: "Tây Ban Nha", ja: "Tiếng Nhật" };
-const SRC = { auto: "Tự động", minimax: "MiniMax", omnivoice: "Local" };
+const SRC = { auto: "Tự động", cartesia: "Cartesia", minimax: "MiniMax", omnivoice: "Local" };
 
-function minimaxSec(mm) {
+/** Giọng HuyK online: the engine reading now (Cartesia, MiniMax as backup), its voice per language and speed. */
+function huykSec(mm) {
   if (!mm) return "";
+  const ct = mm.cartesia || {};
+  const [lo, hi] = mm.speed_range || [0.6, 1.5];
   const row = (lang) => {
-    const opts = mm.voices.filter((v) => v.lang === lang);
+    const opts = mm.voices.filter((v) => v.lang === lang || v.multi);
     return `<div class="krow"><span class="kn">${LANG_VI[lang]}</span>
       ${opts.length ? `<select class="in" data-mmlang="${lang}" style="flex:1;min-width:180px" aria-label="Giọng ${LANG_VI[lang]}">${opts.map((v) => `<option value="${esc(v.id)}" ${mm.by_lang[lang] === v.id ? "selected" : ""}>${esc(v.label)}</option>`).join("")}</select>`
         : `<span class="muted small" style="flex:1">Chưa có giọng</span>`}
       <span id="mmt-${lang}" style="display:flex;align-items:center;gap:6px"></span>
       <button class="btn sm" type="button" data-mmtest="${lang}" ${mm.ready && opts.length ? "" : "disabled"}>Nghe thử</button></div>`;
   };
-  return `<section class="box pad"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><h2>Giọng HuyK · MiniMax</h2>
+  return `<section class="box pad"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><h2>Giọng HuyK · ${esc(mm.label || "Cartesia")}</h2>
       <span class="chip ${mm.ready ? (mm.active ? "ok" : "") : "bad"}">${mm.ready ? (mm.active ? "Đang dùng" : "Đã có khoá · đang tắt") : "Chưa có khoá"}</span>
       <div style="flex:1"></div>
       <div class="seg" role="radiogroup" aria-label="Nguồn giọng">${Object.entries(SRC).map(([k, v]) => `<button type="button" role="radio" aria-checked="${mm.provider === k}" aria-pressed="${mm.provider === k}" data-vsrc="${k}">${v}</button>`).join("")}</div></div>
-    ${mm.ready ? "" : '<div class="muted small">Dán khoá MiniMax ở mục Khoá kết nối để dùng giọng HuyK online cho mọi ngôn ngữ.</div>'}
+    ${mm.ready ? "" : ct.key ? `<div class="muted small">Đã có khoá Cartesia nhưng chưa thấy giọng HuyK: nhân bản giọng trên play.cartesia.ai (Voices › Clone) hoặc điền Mã giọng HuyK ở mục Khoá kết nối.${ct.error ? ` <span class="mono">${esc(ct.error)}</span>` : ""}</div>`
+      : '<div class="muted small">Dán khoá Cartesia ở mục Khoá kết nối để dùng giọng HuyK online cho mọi ngôn ngữ (MiniMax chỉ còn là dự phòng).</div>'}
     <div>${["vi", "th", "en", "es", "ja"].map(row).join("")}</div>
     <div style="display:flex;align-items:center;gap:10px"><label class="f" for="mm-speed" style="margin:0">Tốc độ đọc</label>
-      <input id="mm-speed" type="range" min="0.8" max="1.3" step="0.05" value="${mm.speed}" style="flex:1;max-width:260px;accent-color:var(--accent)"><span class="mono small" id="mm-speed-v">${mm.speed}×</span></div>
-    <div class="muted small">Tự động = dùng MiniMax khi có khoá, nếu lỗi chuyển sang giọng local.</div></section>`;
+      <input id="mm-speed" type="range" min="${lo}" max="${hi}" step="0.05" value="${mm.speed}" style="flex:1;max-width:260px;accent-color:var(--accent)"><span class="mono small" id="mm-speed-v">${mm.speed}×</span></div>
+    <div class="muted small">Tự động = Cartesia khi có khoá và giọng HuyK; lỗi thì MiniMax, rồi giọng local. Giọng Cartesia đọc được mọi ngôn ngữ.</div></section>`;
 }
 
 function voiceSec(o, s, mm) {
   const eleven = s.keys.ELEVENLABS_API_KEY?.set && s.keys.ELEVENLABS_VOICE_ID?.set;
-  return `${minimaxSec(mm)}<section class="box pad"><div style="display:flex;align-items:center;gap:10px"><h2>Giọng local</h2>
+  return `${huykSec(mm)}<section class="box pad"><div style="display:flex;align-items:center;gap:10px"><h2>Giọng local</h2>
       <span class="chip ${o.ready ? "ok" : o.running ? "warn" : "bad"}">${o.ready ? `Đang chạy${o.device ? " · " + esc(o.device) : ""}` : o.running ? "Đang nạp…" : "Chưa chạy"}</span></div>
     ${o.ready ? `<div style="display:flex;gap:8px;flex-wrap:wrap">${(o.voices || []).map((v) => `<span class="stepchip on">${esc(v)}</span>`).join("") || '<span class="muted small">Chưa có giọng mẫu</span>'}</div>
       <div class="muted small">Đã tạo ${o.generated ?? 0} câu · giọng mẫu trong ${esc(o.voices_dir || "omnivoice_worker/voices")}</div>`
@@ -419,8 +424,8 @@ export async function render(view, ctx) {
   paint();
   const refresh = async () => { s = await api.aiSettings(); paint(); };
   api.system().then((x) => { sy = x; if (sec === "system") paint(); }).catch(() => {});
-  api.voiceStatus().then((v) => { omni = v.omni || {}; mm = v.minimax; paint(); }).catch(() => {});
-  const t = setInterval(() => { if (sec === "voice" && !omni.ready) api.voiceStatus().then((v) => { omni = v.omni || {}; mm = v.minimax; paint(); }).catch(() => {}); }, 8000);
+  api.voiceStatus().then((v) => { omni = v.omni || {}; mm = v.voice || v.minimax; paint(); }).catch(() => {});
+  const t = setInterval(() => { if (sec === "voice" && !omni.ready) api.voiceStatus().then((v) => { omni = v.omni || {}; mm = v.voice || v.minimax; paint(); }).catch(() => {}); }, 8000);
   ctx.setCleanup(() => { clearInterval(t); clearTimeout(syncT); });
   ctx.setUpdate?.(async (params) => {
     if (!params[0] || !SECS[params[0]]) return false;
@@ -556,7 +561,7 @@ export async function render(view, ctx) {
         const k = btn.dataset.editprice; const p = usage.prices[k] || {};
         const f = (name, l) => `<label><small>${l}</small><input class="in mono" name="${name}" value="${esc(p[name] ?? "")}"></label>`;
         el.querySelector("#price-edit").innerHTML = `<form class="pc-top" data-price="${esc(k)}" style="padding:12px 16px;border-top:1px solid var(--line)"><b style="flex:1 1 100%">Giá ${esc(k)} (USD)</b>
-          ${p.chars != null || k.startsWith("minimax") || k.startsWith("elevenlabs") ? f("chars", "/ 1K ký tự") : f("in", "Vào / 1M token") + f("cached", "Vào (cache) / 1M") + f("out", "Ra / 1M token")}
+          ${p.chars != null || k.startsWith("cartesia") || k.startsWith("minimax") || k.startsWith("elevenlabs") ? f("chars", "/ 1K ký tự") : f("in", "Vào / 1M token") + f("cached", "Vào (cache) / 1M") + f("out", "Ra / 1M token")}
           <button class="btn sm ink" type="submit">Lưu giá</button>${usage.custom_prices[k] ? '<button class="btn sm" type="button" data-resetprice="' + esc(k) + '">Về giá mặc định</button>' : ""}</form>`;
         return;
       }

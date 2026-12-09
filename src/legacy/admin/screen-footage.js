@@ -1,7 +1,7 @@
 // Kho footage theo mã SP: chọn SKU rồi xếp công đoạn của đúng mã đó (không gộp mọi mã chung một cột).
 import { api, esc, media, thumbImg, toast } from "./admin-api.js";
 
-const st = { kho: "footage", collectOnly: false, lib: "product", cat: "", sku: "", origin: "", step: "", group: "", q: "", letter: "", shown: 60, picked: null,
+const st = { kho: "footage", collectOnly: false, roleAdmin: false, watchUser: "", watchTeam: "", lib: "product", cat: "", sku: "", origin: "", step: "", group: "", q: "", letter: "", shown: 60, picked: null,
   hideStill: false, composer: null, boardErr: "", checked: new Set(), lastTick: "", expand: new Set(),
   dirty: false, saving: false };
 const clearTicks = () => { st.checked = new Set(); st.lastTick = ""; };
@@ -44,7 +44,35 @@ const canSort = () => st.lib === "product" && !!st.sku && (isCraftOrigin() || st
 const isFinished = (c) => c.craft_step === "hoan_thien" || (c.roles?.product_final || 0) >= 0.5;
 let covRef = { rows: [], columns: [] };
 let summaryRef = { huyk: 0, outro: 0, illus: 0, collected: 0, skus: {} };
-let collectRef = { topics: [], clips: [], teamClips: [], pending: [], viewer: { team: "", leader: false, name: "" } };
+let collectRef = { topics: [], clips: [], teamClips: [], pending: [], people: [], viewer: { id: "", team: "", leader: false, admin: false, name: "" } };
+const isAdminKho = () => st.roleAdmin || !!(collectRef.viewer || {}).admin;
+const peopleInScope = () => {
+  const people = collectRef.people || [];
+  return st.watchTeam ? people.filter((p) => p.team === st.watchTeam) : people;
+};
+const inAdminScope = (c) => {
+  if (!isAdminKho()) return true;
+  if (st.watchUser) return clipOfPerson(c, st.watchUser);
+  if (!st.watchTeam) return true;
+  if (c.team === st.watchTeam) return true;
+  return peopleInScope().some((p) => clipOfPerson(c, p.id));
+};
+const personById = (id) => (collectRef.people || []).find((p) => p.id === id);
+const sameVi = (a, b) => String(a || "").localeCompare(String(b || ""), "vi", { sensitivity: "accent" }) === 0;
+const clipOfPerson = (c, id) => {
+  if (!id) return true;
+  if (c.owner_id && String(c.owner_id) === id) return true;
+  const person = personById(id);
+  return !!(person && c.owner && sameVi(c.owner, person.name));
+};
+const topicOfPerson = (t, id) => {
+  if (!id) return true;
+  if (t.owner_id && String(t.owner_id) === id) return true;
+  const person = personById(id);
+  if (person && t.user && sameVi(t.user, person.name)) return true;
+  return (collectRef.clips || []).some((c) => c.topic_id === t.id && clipOfPerson(c, id));
+};
+const watchingSelf = () => !isAdminKho() || st.watchUser === (collectRef.viewer || {}).id;
 const isCollect = () => st.kho === "collect";
 const isTeam = () => st.kho === "team";
 const collectKey = (c) => String(c.folder || c.step_label || "Chung").trim() || "Chung";
@@ -191,7 +219,7 @@ function originRows(lib) {
 }
 function groups(lib, cov) {
   if (isCollect()) {
-    return (collectRef.topics || []).map((t) => {
+    return (collectRef.topics || []).filter((t) => !isAdminKho() || (st.watchUser ? topicOfPerson(t, st.watchUser) : (!st.watchTeam || peopleInScope().some((p) => topicOfPerson(t, p.id)) || (collectRef.clips || []).some((c) => c.topic_id === t.id && inAdminScope(c))))).map((t) => {
       const list = (collectRef.clips || []).filter((c) => c.topic_id === t.id);
       return { key: t.id, label: t.name, sub: t.user ? `Tạo bởi ${t.user}` : "", n: list.length, thumb: list[0]?.thumb || "", poster: list[0]?.thumb ? "" : (list[0]?.proxy || "") };
     });
@@ -255,7 +283,7 @@ function clipsOf(lib) {
   const q = st.q.trim().toLowerCase();
   if (isCollect()) {
     if (!st.group) return [];
-    return (collectRef.clips || []).filter((c) => c.topic_id === st.group
+    return (collectRef.clips || []).filter((c) => c.topic_id === st.group && inAdminScope(c)
       && (!q || `${c.name} ${c.description_vi || ""} ${c.owner || ""}`.toLowerCase().includes(q)));
   }
   if (st.lib === "product" && (!st.sku || !st.origin)) return [];
@@ -281,15 +309,18 @@ function header(lib, src) {
     ["team", "Kho team", String((collectRef.teamClips || []).length)],
   ].filter(([k]) => !(st.collectOnly && k === "footage")).map(([k, v, count]) => `<button type="button" role="tab" data-kho="${k}" aria-selected="${st.kho === k}">${v}${count !== "" ? `<span class="n">${count}</span>` : ""}</button>`).join("")}</div>`;
   const libSeg = isCollect() || isTeam() ? "" : `<div class="kho-libs" role="tablist" aria-label="Kho footage">${Object.entries(LIBS).map(([k, v]) => `<button type="button" role="tab" data-lib="${k}" aria-selected="${st.lib === k}"><span>${v}</span><span class="n">${n(k)}</span></button>`).join("")}</div>`;
-  const tools = isCollect()
-    ? ((collectRef.topics || []).length ? searchField() : "")
-    : isTeam()
-      ? searchField()
-      : `${skuBrowse ? "" : searchField()}<span class="muted small kho-scan-note" title="Phần mềm tự kiểm tra thư mục SOURCE mỗi 10 phút và quét file mới">${src.auto_paused_until ? `Tự quét tạm dừng đến ${src.auto_paused_until}` : "Tự quét · 10 phút"}</span>
+  const adminBar = isAdminKho() && (isCollect() || isTeam()) ? `<div class="kho-admin">
+      <label>Team<select id="f-team" class="in kho-pick" aria-label="Team"><option value="">Tất cả team</option>${[...new Set((collectRef.people || []).map((p) => p.team).filter(Boolean))].sort((a, b) => a.localeCompare(b, "vi")).map((team) => `<option value="${esc(team)}" ${st.watchTeam === team ? "selected" : ""}>${esc(team)}</option>`).join("")}</select></label>
+      <label>Người dùng<select id="f-person" class="in kho-pick" aria-label="Người dùng trong team"><option value="">${st.watchTeam ? `Mọi người trong ${esc(st.watchTeam)}` : "Tất cả người dùng"}</option>${peopleInScope().map((p) => `<option value="${esc(p.id)}" ${st.watchUser === p.id ? "selected" : ""}>${esc(p.name)}${p.team && !st.watchTeam ? ` · ${esc(p.team)}` : ""}</option>`).join("")}</select></label>
+    </div>` : "";
+  const tools = isCollect() || isTeam()
+    ? searchField()
+    : `${skuBrowse ? "" : searchField()}<span class="muted small kho-scan-note" title="Phần mềm tự kiểm tra thư mục SOURCE mỗi 10 phút và quét file mới">${src.auto_paused_until ? `Tự quét tạm dừng đến ${src.auto_paused_until}` : "Tự quét · 10 phút"}</span>
     <button class="btn" id="src-scan" type="button" ${busy || !src.exists ? "disabled" : ""} title="${esc(src.source_dir || "")}">${scanLabel(lib, src)}</button>
     ${busy ? '<button class="btn danger" id="src-cancel" type="button" title="Dừng quét · clip đã quét xong vẫn giữ lại">Hủy quét</button>' : ""}`;
   return `<header class="ph-bar kho-bar">
     <div class="kho-row"><h1>Kho</h1>${khoSeg}<div class="sp"></div>${tools}</div>
+    ${adminBar}
     ${libSeg}
   </header>
     ${skuBrowse ? catBar(lib) : ""}`;
@@ -341,7 +372,7 @@ function sideList(lib, gs) {
       ${listIc(g.thumb, g.poster)}
       <span class="bd"><span class="t1"><b>${esc(g.label)}</b><span class="muted small">${g.n} video</span></span>
         ${g.sub ? `<span class="muted small">${esc(g.sub)}</span>` : ""}</span></button>`;
-    return `<form id="f-topic-form" class="kho-side-form">
+    return `<form id="f-topic-form" class="kho-side-form"${watchingSelf() ? "" : " hidden"}>
       <input id="f-topic-name" class="in" type="text" maxlength="80" placeholder="Chủ đề mới" aria-label="Tên chủ đề" required>
       <button class="btn sm pri" type="submit">Tạo</button></form>
       <div class="kho-side-list">${gs.map(row).join("")}</div>`;
@@ -383,10 +414,10 @@ function sideList(lib, gs) {
 function mainHead(lib, gs) {
   if (isCollect()) {
     const g = gs.find((x) => x.key === st.group);
-    const add = g ? `<button class="btn pri" id="col-add" type="button">Thêm video</button>
-      <input id="col-file" type="file" accept="video/mp4,video/quicktime,video/webm,video/x-matroska,.mp4,.mov,.mkv,.webm" multiple hidden>` : "";
+    const add = g && watchingSelf() ? `<button class="btn pri" id="col-add" type="button">Thêm ảnh / video</button>
+      <input id="col-file" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,video/mp4,video/quicktime,video/webm,video/x-matroska,.jpg,.jpeg,.png,.webp,.heic,.heif,.mp4,.mov,.mkv,.webm" multiple hidden>` : "";
     return `<div class="fhead kho-topic-head"><div class="fhead-t"><h2>${esc(g ? g.label : "Chọn chủ đề")}</h2>
-      <p>${g ? `${clipsOf(lib).length} video` : "Chọn một chủ đề bên trái."}</p></div>${add}</div>`;
+      <p>${g ? `${clipsOf(lib).length} mục` : "Chọn một chủ đề bên trái."}</p></div>${add}</div>`;
   }
   if (st.lib === "product" && !st.sku) return "";
   if (st.lib === "product" && st.sku && !st.origin) {
@@ -420,23 +451,30 @@ const STRIP = 20;
 function card(c, lb) {
   const [n, done] = usage[c.id] || [0, 0];
   const tick = canSort() && st.checked.has(c.id);
+  const still = isStill(c);
   const shot = c._preview
-    ? `<video src="${esc(c._preview)}" muted playsinline preload="metadata"></video>`
+    ? (still
+      ? `<img src="${esc(c._preview)}" alt="" style="width:100%;height:100%;object-fit:cover">`
+      : `<video src="${esc(c._preview)}" muted playsinline preload="metadata"></video>`)
     : (c.thumb ? thumbImg(c.thumb, c.name)
-      : (isCollect() && c.proxy ? `<video src="${esc(media(c.proxy))}#t=0.5" muted playsinline preload="metadata"></video>` : thumbImg(c.thumb, c.name)));
+      : (still && c.proxy ? `<img src="${esc(media(c.proxy))}" alt="" style="width:100%;height:100%;object-fit:cover">`
+        : (isCollect() && c.proxy ? `<video src="${esc(media(c.proxy))}#t=0.5" muted playsinline preload="metadata"></video>` : thumbImg(c.thumb, c.name))));
   if (isCollect() || isTeam()) {
     const title = String(c.name || c.description_vi || "Video").replace(/\.[^.]+$/, "");
-    const acts = !isCollect() || c._local ? "" : `<span class="kho-acts">${c.place === "pending"
+    const own = !isAdminKho() || clipOfPerson(c, (collectRef.viewer || {}).id);
+    const acts = !isCollect() || c._local || !own ? "" : `<span class="kho-acts">${c.place === "pending"
       ? `<span class="muted small">Chờ duyệt</span>`
       : `<button class="btn sm" type="button" data-col-send="${esc(c.id)}">Gửi duyệt</button>`}
+      <button class="btn sm" type="button" data-cc-add="${esc(c.id)}">Thêm vào kho content</button>
+      <button class="btn sm" type="button" data-cc-write="${esc(c.id)}">Viết content mới</button>
       <button class="btn sm" type="button" data-col-del="${esc(c.id)}">${c._armed ? "Xoá?" : "Xoá"}</button></span>`;
     const reason = c.review_reason ? `<span class="kho-reason">Từ chối: ${esc(c.review_reason)}</span>` : "";
     const pct = Math.max(0, Math.min(100, Number(c._pct) || 0));
     const saving = c._phase === "save";
     const veil = c._local ? `<span class="up-veil"><span class="up-lab" data-pct-lab>${saving ? "Đang lưu" : `${pct}%`}</span><span class="up-track"><span class="up-bar" data-pct style="width:${saving ? 100 : pct}%"></span></span></span>` : "";
     return `<div class="cclip kho-card${st.picked === c.id ? " sel" : ""}${c._local ? " uploading" : ""}" data-clip="${esc(c.id)}">
-      <span class="tmb">${shot}${veil}${c.place === "pending" ? '<span class="lb">CHỜ</span>' : ""}<span class="tc">${c._local ? "" : dur(c)}</span></span>
-      <span class="meta"><span>${esc(title)}</span></span>${reason}${acts}</div>`;
+      <span class="tmb">${shot}${veil}${c.place === "pending" ? '<span class="lb">CHỜ</span>' : ""}<span class="tc">${c._local || still ? "" : dur(c)}</span></span>
+      <span class="meta"><span>${esc(title)}</span>${isAdminKho() && (c.owner || c.team) ? `<span class="muted small">${esc([c.owner, c.team].filter(Boolean).join(" · "))}</span>` : ""}</span>${reason}${acts}</div>`;
   }
   const label = c._local ? "ĐANG TẢI" : lb;
   return `<button type="button" class="cclip${st.picked === c.id ? " sel" : ""}${tick ? " tick" : ""}${c._local ? " uploading" : ""}" data-clip="${esc(c.id)}">
@@ -634,21 +672,23 @@ function craftBoard(lib) {
 }
 function teamView() {
   const v = collectRef.viewer || {};
-  if (!v.team) return `<div class="kho-empty"><b>Chưa gắn team</b><p>Điền cột team trên tài khoản. Leader thì bật thêm team_leader.</p></div>`;
+  if (!v.admin && !st.roleAdmin && !v.team) return `<div class="kho-empty"><b>Chưa gắn team</b><p>Điền cột team trên tài khoản. Leader thì bật thêm team_leader.</p></div>`;
   const q = st.q.trim().toLowerCase();
-  const pending = collectRef.pending || [];
-  const list = (collectRef.teamClips || []).filter((c) => !q || `${c.name} ${c.owner || ""}`.toLowerCase().includes(q));
-  const queue = v.leader ? pending.map((c) => {
+  const team = v.admin || st.roleAdmin ? st.watchTeam : v.team;
+  const pending = (collectRef.pending || []).filter((c) => inAdminScope(c) && (!team || c.team === team));
+  const list = (collectRef.teamClips || []).filter((c) => inAdminScope(c) && (!team || c.team === team) && (!q || `${c.name} ${c.owner || ""} ${c.team || ""}`.toLowerCase().includes(q)));
+  const queue = pending.map((c) => {
     const title = String(c.name || "Video").replace(/\.[^.]+$/, "");
     const shot = c.thumb ? thumbImg(c.thumb, c.name) : (c.proxy ? `<video src="${esc(media(c.proxy))}#t=0.5" muted playsinline preload="metadata"></video>` : "");
-    const ask = st.rejectId === c.id
+    const canReview = v.leader && v.team && c.team === v.team;
+    const ask = !canReview ? "" : st.rejectId === c.id
       ? `<span class="kho-reject"><input id="team-reason" class="in" type="text" maxlength="300" placeholder="Lý do từ chối" aria-label="Lý do từ chối"><button class="btn sm" type="button" id="team-no-ok" data-id="${esc(c.id)}">Gửi</button></span>`
       : `<button class="btn sm pri" type="button" data-team-ok="${esc(c.id)}">Duyệt</button><button class="btn sm" type="button" data-team-no="${esc(c.id)}">Từ chối</button>`;
-    return `<article class="kho-review"><span class="tmb">${shot}</span><div><b>${esc(title)}</b><p class="muted small">${esc(c.owner || "")}</p>${ask}</div></article>`;
-  }).join("") : "";
+    return `<article class="kho-review"><span class="tmb">${shot}</span><div><b>${esc(title)}</b><p class="muted small">${esc([c.owner, c.team].filter(Boolean).join(" · "))}</p>${ask}</div></article>`;
+  }).join("");
   const grid = list.length
     ? `<div class="cgrid kho-grid">${list.map((c) => card(c, "TEAM")).join("")}</div>`
-    : `<div class="kho-empty"><b>Kho team chưa có video</b><p>Video vào đây khi leader duyệt.</p></div>`;
+    : `<div class="kho-empty"><b>${team ? `Team ${team} chưa có video` : "Kho team chưa có video"}</b><p>Video vào đây khi leader duyệt.</p></div>`;
   return `${queue ? `<div class="kho-queue"><h2>Chờ duyệt</h2>${queue}</div>` : ""}${grid}`;
 }
 function grid(lib) {
@@ -706,7 +746,9 @@ function preview(lib) {
   return `<div class="scrim" data-close></div><aside class="drawer" aria-label="Xem clip" style="width:min(460px,100vw)">
     <div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><strong class="mono small" style="word-break:break-all">${esc(c.name)}</strong>
       <button class="btn icon" type="button" data-close aria-label="Đóng">✕</button></div>
-    <video src="${esc(c._preview || media(c.proxy))}${c._preview ? "" : `#t=${c.best_moment_s || 0}`}" controls ${c.library === "outro" || c._preview ? "" : "muted"} playsinline preload="auto" style="width:100%;max-height:62vh;background:#000;border-radius:10px"></video>
+    ${isStill(c)
+      ? `<img src="${esc(c._preview || media(c.thumb || c.proxy))}" alt="" style="width:100%;max-height:62vh;object-fit:contain;background:#000;border-radius:10px">`
+      : `<video src="${esc(c._preview || media(c.proxy))}${c._preview ? "" : `#t=${c.best_moment_s || 0}`}" controls ${c.library === "outro" || c._preview ? "" : "muted"} playsinline preload="auto" style="width:100%;max-height:62vh;background:#000;border-radius:10px"></video>`}
     <div class="kv"><span class="muted">Mô tả</span><span>${esc(c.description_vi || "—")}</span>
       <span class="muted">Mã</span><span class="mono">${esc(c.product_set || "—")}</span>
       <span class="muted">Nguồn</span><span>${esc(originOf(c) === "huyk_sp" ? "HuyK chế tác" : originOf(c) === "tho" ? "Thợ xưởng" : (isCraft(c) ? "Chế tác" : LIBS[libOf(c)]))}</span>
@@ -726,6 +768,7 @@ export async function render(view, ctx) {
   }
   const roles = ctx.user?.roles || [];
   st.collectOnly = roles.includes("editor") && !roles.includes("admin") && !roles.includes("manager");
+  st.roleAdmin = roles.includes("admin");
   if (st.collectOnly && st.kho === "footage") st.kho = "collect";
   ctx.boot = ctx.boot || { library: [] };
   ctx.boot.library = ctx.boot.library || [];
@@ -751,7 +794,7 @@ export async function render(view, ctx) {
       if (c.id) blobs.set(c.id, c._preview);
       if (c.name) blobs.set(`${c.topic_id}|${c.name}`, c._preview);
     }
-    const playable = (c) => String(c.proxy || "").includes("collection/proxy/");
+    const playable = (c) => c.upload_kind === "image" || String(c.proxy || "").includes("collection/proxy/");
     const merged = incoming.map((c) => {
       const blob = blobs.get(c.id) || blobs.get(`${c.topic_id}|${c.name}`);
       if (blob && playable(c)) { URL.revokeObjectURL(blob); return c; }
@@ -766,7 +809,8 @@ export async function render(view, ctx) {
       clips: [...keep, ...merged],
       teamClips: data?.team_clips || [],
       pending: data?.pending || [],
-      viewer: data?.viewer || collectRef.viewer || { team: "", leader: false, name: "" },
+      people: data?.people || collectRef.people || [],
+      viewer: data?.viewer || collectRef.viewer || { id: "", team: "", leader: false, admin: false, name: "" },
     };
     if (st.group && !collectRef.topics.some((t) => t.id === st.group)) st.group = "";
     pools.set("collected", collectRef.clips);
@@ -778,6 +822,7 @@ export async function render(view, ctx) {
           clips: (collectRef.clips || []).filter((c) => !c._local && !String(c._preview || "").startsWith("blob:")),
           team_clips: collectRef.teamClips,
           pending: collectRef.pending,
+          people: collectRef.people,
           viewer: collectRef.viewer,
         }));
       }
@@ -788,11 +833,16 @@ export async function render(view, ctx) {
   };
   const pull = async (key, params) => {
     if (pools.has(key) && (pools.get(key) || []).length) return pools.get(key);
-    const data = await api.library({ limit: 800, ...params });
-    const clips = data.clips || [];
-    if (data.pending && !clips.length) return clips;
-    pools.set(key, clips);
-    return clips;
+    for (let i = 0; i < 24; i++) {
+      const data = await api.library({ limit: 800, ...params });
+      const clips = data.clips || [];
+      if (clips.length || !data.pending) {
+        if (clips.length) pools.set(key, clips);
+        return clips;
+      }
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    return [];
   };
   el.innerHTML = '<div class="empty is-busy">Đang tải kho…</div>';
   let lib = mergeLib();
@@ -1230,7 +1280,7 @@ export async function render(view, ctx) {
         if (applySkuSnap(snap)) { st._loading = false; bump(); return true; }
         if (hasRows()) { st._loading = false; bump(); return true; }
         if (!snap?.pending) break;
-        await new Promise((r) => setTimeout(r, 1500));
+        await new Promise((r) => setTimeout(r, 400));
         if (gen !== navGen) return false;
       }
       return hasRows();
@@ -1240,16 +1290,11 @@ export async function render(view, ctx) {
       if (hasRows()) st._loading = false;
       bump();
     });
-    const covP = keep(api.coverage(), cov).then((v) => {
-      if (v?.rows?.length) { cov = v; covRef = v; }
-      if (hasRows()) st._loading = false;
-      bump();
-    });
-    await Promise.race([sumP, covP, pullSkus(), new Promise((r) => setTimeout(r, 2500))]);
+    await Promise.race([sumP, pullSkus(), new Promise((r) => setTimeout(r, 2500))]);
     if (gen !== navGen) return;
     if (hasRows()) st._loading = false;
     bump();
-    Promise.all([sumP, covP]).then(async () => {
+    Promise.all([sumP]).then(async () => {
       if (gen !== navGen) return;
       await fillView();
       st._loading = false;
@@ -1500,17 +1545,71 @@ export async function render(view, ctx) {
     e.preventDefault();
     commitComposer();
   });
+  const fillContentItems = (topic) => {
+    const items = (collectRef._ccItems || []).filter((c) => !topic || c.topic_id === topic);
+    const sel = el.querySelector("#cc-item");
+    if (!sel) return;
+    sel.innerHTML = items.length
+      ? items.map((c) => `<option value="${esc(c.id)}">${esc(c.title)}</option>`).join("")
+      : `<option value="">Chủ đề chưa có content</option>`;
+  };
+  const paintContentPick = (clip, rows) => {
+    const box = el.querySelector("#cc-pick");
+    if (!box || collectRef._ccClip !== clip) return;
+    const topicSel = box.querySelector("#cc-pick-topic");
+    const addBtn = box.querySelector("[data-cc-pick]");
+    if (topicSel) {
+      topicSel.disabled = !rows.length;
+      topicSel.innerHTML = rows.length
+        ? rows.map((t) => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join("")
+        : `<option value="">Chưa có chủ đề content</option>`;
+    }
+    if (addBtn) addBtn.disabled = !rows.length;
+    fillContentItems(rows[0]?.id || "");
+    const itemSel = box.querySelector("#cc-item");
+    if (itemSel) itemSel.disabled = !rows.length;
+  };
+  const openContentPick = (clip) => {
+    collectRef._ccClip = clip;
+    const cached = collectRef._ccTopics || [];
+    el.querySelector("#cc-pick")?.remove();
+    el.insertAdjacentHTML("beforeend", `<div id="cc-pick" class="cc-pick">
+      <button type="button" class="cc-pick-scrim" data-cc-close aria-label="Đóng"></button>
+      <div class="cc-pick-box">
+        <h2>Thêm vào kho content</h2>
+        <p class="muted small">${esc(String(clip.name || "").replace(/\.[^.]+$/, ""))}</p>
+        <label>Chủ đề<select id="cc-pick-topic" class="in" ${cached.length ? "" : "disabled"}>${cached.length ? cached.map((t) => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join("") : `<option>Đang tải…</option>`}</select></label>
+        <label>Content<select id="cc-item" class="in" ${cached.length ? "" : "disabled"}></select></label>
+        <span class="cc-acts"><button class="btn" type="button" data-cc-close>Huỷ</button><button class="btn pri" type="button" data-cc-pick ${cached.length ? "" : "disabled"}>Thêm</button></span>
+      </div>
+    </div>`);
+    if (cached.length) fillContentItems(cached[0].id);
+    const seq = (collectRef._ccSeq = (collectRef._ccSeq || 0) + 1);
+    api.contentCollectPick().then((data) => {
+      if (seq !== collectRef._ccSeq) return;
+      collectRef._ccItems = data.items || [];
+      collectRef._ccTopics = data.topics || [];
+      paintContentPick(clip, collectRef._ccTopics);
+    }).catch((err) => {
+      if (seq !== collectRef._ccSeq) return;
+      toast(err.message, true);
+      if (!cached.length) el.querySelector("#cc-pick")?.remove();
+    });
+  };
   el.addEventListener("change", async (e) => {
+    if (e.target.id === "cc-pick-topic") { fillContentItems(e.target.value); return; }
     if (e.target.id === "col-file") {
       const files = [...e.target.files];
       e.target.value = "";
       if (!st.group || !files.length) return;
       const topic = st.group;
+      const stillName = (name, type) => type.startsWith("image/") || /\.(jpe?g|png|webp|bmp|heic|heif)$/i.test(name);
       const locals = files.map((file) => ({
         id: `up_${Math.random().toString(36).slice(2, 10)}`,
         topic_id: topic,
         name: file.name,
         description_vi: file.name.replace(/\.[^.]+$/, ""),
+        upload_kind: stillName(file.name, file.type || "") ? "image" : "video",
         _local: true,
         _preview: URL.createObjectURL(file),
         file,
@@ -1530,7 +1629,7 @@ export async function render(view, ctx) {
       for (const local of locals) {
         try {
           const clip = await api.collectionUpload(local.file, topic, ({ pct, phase }) => paintPct(local.id, pct, phase));
-          if (!clip) throw new Error("Không nhận được video vừa tải");
+          if (!clip) throw new Error("Không nhận được file vừa tải");
           clip.topic_id = clip.topic_id || topic;
           if (st.picked === local.id) st.picked = clip.id;
           collectRef = {
@@ -1556,6 +1655,15 @@ export async function render(view, ctx) {
     if (e.target.id === "f-letter") {
       st.letter = e.target.value;
       paintSkuBrowse();
+      return;
+    }
+    if (e.target.id === "f-person") { st.watchUser = e.target.value; st.group = ""; st.shown = 60; paint(); return; }
+    if (e.target.id === "f-team") {
+      st.watchTeam = e.target.value;
+      if (st.watchUser && !peopleInScope().some((p) => p.id === st.watchUser)) st.watchUser = "";
+      st.group = "";
+      st.shown = 60;
+      paint();
       return;
     }
     if (e.target.id !== "f-cat") return;
@@ -1701,6 +1809,36 @@ export async function render(view, ctx) {
       catch (err) { toast(err.message, true); }
       return;
     }
+    if (t.dataset.ccWrite) {
+      const c = (collectRef.clips || []).find((x) => x.id === t.dataset.ccWrite);
+      if (!c) return;
+      try {
+        sessionStorage.setItem("vcb-cc-draft", JSON.stringify({
+          clip: { id: c.id, name: c.name, thumb: c.thumb || "", proxy: c.proxy || "", upload_kind: c.upload_kind || "video" },
+        }));
+      } catch { /* quota */ }
+      location.hash = "#/content";
+      return;
+    }
+    if (t.dataset.ccAdd) {
+      const c = (collectRef.clips || []).find((x) => x.id === t.dataset.ccAdd);
+      if (c) openContentPick(c);
+      return;
+    }
+    if (t.dataset.ccPick) {
+      const box = el.querySelector("#cc-pick");
+      const item = box?.querySelector("#cc-item")?.value;
+      const clip = collectRef._ccClip;
+      if (!item || !clip) { toast("Chọn một content", true); return; }
+      try {
+        await api.contentCollectClip(item, { id: clip.id, name: clip.name, thumb: clip.thumb || "", proxy: clip.proxy || "", upload_kind: clip.upload_kind || "video" });
+        box?.remove();
+        collectRef._ccClip = null;
+        toast("Đã thêm video vào content");
+      } catch (err) { toast(err.message, true); }
+      return;
+    }
+    if (t.hasAttribute("data-cc-close")) { el.querySelector("#cc-pick")?.remove(); return; }
     if (t.dataset.colSend) {
       try { await api.collectionSubmit(t.dataset.colSend); toast("Đã gửi leader duyệt"); await loadCollection(); paint(); }
       catch (err) { toast(err.message, true); }
