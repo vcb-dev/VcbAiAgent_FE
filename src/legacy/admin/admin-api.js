@@ -4,6 +4,11 @@ import { appUrl, esc, fmtTime, media, money } from "../format-helpers.js";
 
 export { appUrl, esc, fmtTime, media, money };
 
+/** Chủ đề kho: string (cũ) hoặc { name, family }. family null = mọi tuyến (legacy). */
+export const topicName = (t) => (typeof t === "string" ? t : (t?.name ?? ""));
+export const topicsForFamily = (list, fam) =>
+  (list || []).filter((t) => !fam || typeof t === "string" || !t.family || t.family === fam);
+
 const SWR_PREFIX = "vcb-swr-";
 
 export function clearSwrCache() {
@@ -176,8 +181,11 @@ export const api = {
   aiPrompt: (text) => call("/api/settings/ai/prompt", { method: "PUT", body: JSON.stringify({ text }) }),
   aiTest: (task, backup = false) => call("/api/settings/ai/test", { method: "POST", body: JSON.stringify({ task, backup }) }),
   contentVoiceUpload: (id, body) => call(`/api/content/${encodeURIComponent(id)}/voice-upload`, { method: "POST", body: JSON.stringify(body) }),
-  topicAdd: (name) => call("/api/content/topics", { method: "POST", body: JSON.stringify({ name }) }),
-  topicDelete: (name) => call(`/api/content/topics/${encodeURIComponent(name)}`, { method: "DELETE" }),
+  topicAdd: (name, family) => call("/api/content/topics", { method: "POST", body: JSON.stringify({ name, family }) }),
+  topicDelete: (name, family) => {
+    const q = family ? `?family=${encodeURIComponent(family)}` : "";
+    return call(`/api/content/topics/${encodeURIComponent(name)}${q}`, { method: "DELETE" });
+  },
   templates: () => call("/api/templates"),
   templateSave: (id, body) => call(`/api/templates/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) }),
   templateDelete: (id) => call(`/api/templates/${encodeURIComponent(id)}`, { method: "DELETE" }),

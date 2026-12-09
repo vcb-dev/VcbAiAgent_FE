@@ -1,6 +1,6 @@
 // Kho content: kịch bản (A1–A5 × chủ đề, AI viết hàng loạt, voice), chất liệu thật cho AI kể, chủ đề.
 // Layout: list on the left, the selected script's detail on the right (no drawers).
-import { api, esc, media, toast } from "./admin-api.js";
+import { api, esc, media, toast, topicName, topicsForFamily } from "./admin-api.js";
 import * as DR from "./date-range.js";
 
 const f = { family: "", lang: "", topic: "", q: "", source: "", dr: DR.load("content", "all") };
@@ -29,7 +29,27 @@ const IC = {
   search: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>',
   play: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9.5v5l4-2.5z"/></svg>',
 };
-const famTag = (fam) => `<span class="fam ${esc(fam)}">${esc(fam)}</span>`;
+const famTag = (fam) => fam ? `<span class="fam ${esc(fam)}">${esc(fam)}</span>` : `<span class="chip muted small">Mọi tuyến</span>`;
+
+function topicSelectHtml(fam, selected) {
+  const opts = topicsForFamily(data.topics, fam);
+  if (!opts.length) return '<option value="">— Chưa có chủ đề cho tuyến này —</option>';
+  return opts.map((t) => {
+    const n = topicName(t);
+    return `<option ${n === selected ? "selected" : ""}>${esc(n)}</option>`;
+  }).join("");
+}
+
+function defaultTopicForFam(fam) {
+  const opts = topicsForFamily(data.topics, fam);
+  return opts[0] ? topicName(opts[0]) : "";
+}
+
+function refillTopicSelect(sel, fam, current) {
+  sel.innerHTML = topicSelectHtml(fam, current);
+  const names = topicsForFamily(data.topics, fam).map(topicName);
+  if (current && !names.includes(current) && names[0]) sel.value = names[0];
+}
 
 function filtered() {
   const q = f.q.trim().toLowerCase();
@@ -56,7 +76,7 @@ function genbar() {
   return `<section class="box genbar" aria-label="AI viết hàng loạt">
     <label>Nước<select id="g-lang" style="min-width:120px">${Object.entries(countries).map(([k, v]) => `<option value="${esc(k)}" ${k === "vi" ? "selected" : ""}>${esc(k.toUpperCase())} · ${esc(v)}</option>`).join("")}</select></label>
     <label>Tuyến<select id="g-fam" style="min-width:76px">${Object.keys(data.families).map(fam).join("")}</select></label>
-    <label>Chủ đề<select id="g-topic" style="min-width:200px">${data.topics.map((t) => `<option>${esc(t)}</option>`).join("")}</select></label>
+    <label>Chủ đề<select id="g-topic" style="min-width:200px">${topicSelectHtml("A4", defaultTopicForFam("A4"))}</select></label>
     <label>Content win / chuyện<select id="g-story" style="min-width:160px"><option value="">Tự chọn · ${data.stories.length} mục</option>${data.stories.map((s) => `<option value="${esc(s.id)}">${esc(s.title)}</option>`).join("")}</select></label>
     <label>Sản phẩm<select id="g-sku" style="min-width:130px"><option value="">Không gắn</option>${(data.products || []).map((p) => `<option value="${esc(p.sku)}">${esc(p.sku)}</option>`).join("")}</select></label>
     <div><span class="f">Số bài</span><div class="stepper" role="group" aria-label="Số bài"><button type="button" data-cnt="-1" aria-label="Bớt">−</button><span id="g-count">${genCount}</span><button type="button" data-cnt="1" aria-label="Thêm">+</button></div></div>
@@ -95,18 +115,20 @@ function filters() {
       <option value="">Tất cả nước · ${total}</option>
       ${Object.entries(countries).map(([k, v]) => `<option value="${esc(k)}" ${f.lang === k ? "selected" : ""}>${esc(k.toUpperCase())} · ${esc(v)} · ${byLang[k] || 0}</option>`).join("")}
     </select>
-    <select id="c-topic" class="in" style="width:auto;min-height:32px" aria-label="Lọc chủ đề"><option value="">Mọi chủ đề</option>${data.topics.map((t) => `<option ${f.topic === t ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>
+    <select id="c-topic" class="in" style="width:auto;min-height:32px" aria-label="Lọc chủ đề"><option value="">Mọi chủ đề</option>${topicsForFamily(data.topics, f.family).map((t) => {
+      const n = topicName(t); return `<option ${f.topic === n ? "selected" : ""}>${esc(n)}</option>`;
+    }).join("")}</select>
     <select id="c-src" class="in" style="width:auto;min-height:32px" aria-label="Lọc nguồn"><option value="">Mọi nguồn</option>${Object.entries(SRC).map(([k, v]) => `<option value="${k}" ${f.source === k ? "selected" : ""}>${v}</option>`).join("")}</select>${DR.html("content", f.dr)}</div>`;
 }
 
 function editor(c) {
   const isNew = !c;
-  c = c || { title: "", family: "A4", topic: data.topics[0], sku: "", script: "", caption: "", language: "vi" };
+  c = c || { title: "", family: "A4", topic: defaultTopicForFam("A4"), sku: "", script: "", caption: "", language: "vi" };
   const lang = itemLang(c);
   return `<div class="dt-head"><span class="eyebrow">${isNew ? "Kịch bản mới" : "Sửa kịch bản"}</span></div>
     <div class="dt-body">
       <div class="grid2"><div><label class="f" for="e-fam">Tuyến</label><select id="e-fam" class="in">${Object.entries(data.families).map(([k, v]) => `<option value="${k}" ${k === c.family ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></div>
-        <div><label class="f" for="e-topic">Chủ đề</label><select id="e-topic" class="in">${data.topics.map((t) => `<option ${t === c.topic ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></div></div>
+        <div><label class="f" for="e-topic">Chủ đề</label><select id="e-topic" class="in">${topicSelectHtml(c.family, c.topic)}</select></div></div>
       <div><label class="f" for="e-lang">Nước</label><select id="e-lang" class="in">${Object.entries(countriesOf()).map(([k, v]) => `<option value="${esc(k)}" ${k === lang ? "selected" : ""}>${esc(k.toUpperCase())} · ${esc(v)}</option>`).join("")}</select></div>
       <div><label class="f" for="e-title">Tiêu đề</label><input id="e-title" class="in" value="${esc(c.title)}"></div>
       <div><label class="f" for="e-sku">Sản phẩm</label><select id="e-sku" class="in"><option value="">Không gắn</option>${(data.products || []).map((p) => `<option value="${esc(p.sku)}" ${p.sku === c.sku ? "selected" : ""}>${esc(p.sku)} · ${esc(p.name)}</option>`).join("")}</select></div>
@@ -287,11 +309,16 @@ function storiesView() {
 }
 
 function topicsView() {
-  const count = (t) => data.items.filter((c) => c.topic === t && c.status !== "archived").length;
+  const count = (t) => data.items.filter((c) => c.status !== "archived" && c.topic === topicName(t)
+    && (!t.family || c.family === t.family)).length;
+  const famOpts = Object.keys(data.families).map((k) => `<option value="${k}" ${k === "A4" ? "selected" : ""}>${k}</option>`).join("");
   return `<div class="page"><section class="box" style="max-width:720px">
-    ${data.topics.map((t) => `<div class="krow" style="padding:12px 16px"><span style="flex:1;font-weight:500">${esc(t)}</span><span class="muted small">${count(t)} kịch bản</span>
-      <button class="btn sm danger" type="button" data-tdel="${esc(t)}">Xoá</button></div>`).join("")}
-    <div style="display:flex;gap:8px;padding:14px 16px"><input id="c-newtopic" class="in" placeholder="Tên chủ đề mới"><button class="btn pri" id="c-addtopic" type="button">Thêm</button></div>
+    ${data.topics.map((t) => `<div class="krow" style="padding:12px 16px"><span style="display:flex;align-items:center;gap:8px;flex:1">${famTag(t.family)}<span style="font-weight:500">${esc(topicName(t))}</span></span><span class="muted small">${count(t)} kịch bản</span>
+      <button class="btn sm danger" type="button" data-tdel="${esc(topicName(t))}" data-tfam="${esc(t.family || "")}">Xoá</button></div>`).join("")}
+    <div style="display:flex;gap:8px;flex-wrap:wrap;padding:14px 16px;align-items:center">
+      <select id="c-newtopic-fam" class="in" style="width:auto;min-height:36px" aria-label="Tuyến">${famOpts}</select>
+      <input id="c-newtopic" class="in" style="flex:1;min-width:160px" placeholder="Tên chủ đề mới">
+      <button class="btn pri" id="c-addtopic" type="button">Thêm</button></div>
   </section></div>`;
 }
 
@@ -381,6 +408,14 @@ export async function render(view, ctx) {
     }
     if (e.target.id === "c-lang") { f.lang = e.target.value; paint(); }
     if (e.target.id === "c-topic") { f.topic = e.target.value; paint(); }
+    if (e.target.id === "e-fam") {
+      const sel = el.querySelector("#e-topic");
+      if (sel) { const cur = sel.value; refillTopicSelect(sel, e.target.value, cur); }
+    }
+    if (e.target.id === "g-fam") {
+      const sel = el.querySelector("#g-topic");
+      if (sel) { const cur = sel.value; refillTopicSelect(sel, e.target.value, cur); }
+    }
     if (e.target.id === "c-src") { f.source = e.target.value; paint(); }
     if (e.target.id === "d-omni") voicePick = e.target.value;
     if (e.target.dataset?.vsel) voicePicks[e.target.dataset.vsel] = e.target.value;
@@ -457,8 +492,21 @@ export async function render(view, ctx) {
         const job = await api.createJob({ content_id: t.dataset.job, sku, lang: el.querySelector("#d-lang")?.value || "vi", template_id: "auto", planner: (data.claude_available ?? ctx.boot?.claude_available) ? "claude" : "rules", render: true, preview: true });
         toast("Đã tạo video · đang dựng"); location.hash = `#/review/${job.id}`; return;
       }
-      if (t.id === "c-addtopic") { const n = el.querySelector("#c-newtopic").value; await api.topicAdd(n); await reload(); toast("Đã thêm chủ đề"); return; }
-      if (t.dataset.tdel) { if (!confirmDelete(t)) return; await api.topicDelete(t.dataset.tdel); await reload(); toast("Đã xoá chủ đề"); return; }
+      if (t.id === "c-addtopic") {
+        const n = el.querySelector("#c-newtopic").value;
+        const fam = el.querySelector("#c-newtopic-fam").value;
+        await api.topicAdd(n, fam);
+        await reload();
+        toast("Đã thêm chủ đề");
+        return;
+      }
+      if (t.dataset.tdel) {
+        if (!confirmDelete(t)) return;
+        await api.topicDelete(t.dataset.tdel, t.dataset.tfam || undefined);
+        await reload();
+        toast("Đã xoá chủ đề");
+        return;
+      }
       if (t.hasAttribute("data-st-new")) { storyEdit = "new"; paint(); return; }
       if (t.dataset.stEdit) { storyEdit = t.dataset.stEdit; paint(); return; }
       if (t.hasAttribute("data-st-cancel")) { storyEdit = null; paint(); return; }

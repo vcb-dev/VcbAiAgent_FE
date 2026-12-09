@@ -1,6 +1,6 @@
 // Nghiên cứu đối thủ: thêm kênh (link) → TikHub crawl → AI gắn tag (content / sản phẩm, tuyến, loại SP) → video win
 // → đọc kịch bản (phụ đề / Whisper / Gemini) → AI viết 3 bản HuyK → lưu vào Kho content / dựng video.
-import { api, esc, swr, toast } from "./admin-api.js";
+import { api, esc, swr, toast, topicName, topicsForFamily } from "./admin-api.js";
 import * as DR from "./date-range.js";
 
 const PF = { tiktok: ["TT", "#E11D48", "TikTok"], douyin: ["DY", "#7C3AED", "Douyin"], instagram: ["IG", "#C13584", "Instagram"],
@@ -185,7 +185,8 @@ function remixView(v, d, products) {
   const vs = r.variants || [];
   const cur = vs[Math.min(st.opt, Math.max(0, vs.length - 1))];
   const fam = st.fam2 || r.params?.family || t.family || "A1";
-  const topic = st.topic || r.params?.topic || (d.topics.includes(t.topic) ? t.topic : d.topics[0]);
+  const topicPool = topicsForFamily(d.topics, fam).map(topicName);
+  const topic = st.topic || r.params?.topic || (topicPool.includes(t.topic) ? t.topic : topicPool[0]);
   const srcName = { caption: "phụ đề của nền tảng", whisper: "Whisper trên máy", elevenlabs: "ElevenLabs", none: "không có lời thoại · đọc từ caption" };
   const savedId = cur ? (r.saved || {})[String(st.opt)] : null;
   return `<div class="page rs"><a class="btn sm" href="#/research" style="align-self:flex-start">← Danh sách video</a>
@@ -214,7 +215,9 @@ function remixView(v, d, products) {
       <div class="rs-rtabs"><div class="seg" role="group" aria-label="Chế độ">${(modeOf(v) === "design" ? [["design", "Redesign · bản thiết kế"], ["script", "Convert content"]] : [["script", "Convert content"], ["design", "Redesign · bản thiết kế"]]).map(([k2, l]) => `<button type="button" aria-pressed="${modeOf(v) === k2}" data-rtab="${k2}">${l}${k2 === "design" && (v.designs || []).length ? ` <span class="mono n">${v.designs.length}</span>` : ""}</button>`).join("")}</div></div>
       ${modeOf(v) === "design" ? designPanel(v) : `<div class="pad rs-ctl">
         <label class="small muted">Tuyến<select class="in" data-rx="fam2">${Object.keys(FAMN).map((f) => `<option value="${f}" ${fam === f ? "selected" : ""}>${f} · ${FAMN[f]}</option>`).join("")}</select></label>
-        <label class="small muted">Chủ đề<select class="in" data-rx="topic">${d.topics.map((x) => `<option ${topic === x ? "selected" : ""}>${esc(x)}</option>`).join("")}</select></label>
+        <label class="small muted">Chủ đề<select class="in" data-rx="topic">${topicsForFamily(d.topics, fam).map((x) => {
+          const n = topicName(x); return `<option ${topic === n ? "selected" : ""}>${esc(n)}</option>`;
+        }).join("")}</select></label>
         <label class="small muted">Gắn sản phẩm<select class="in" data-rx="sku"><option value="">Không gắn SPU</option>${products.map((p) => `<option value="${esc(p.sku)}" ${(st.sku || r.params?.sku) === p.sku ? "selected" : ""}>${esc(p.sku)} · ${esc((p.name || "").slice(0, 40))}</option>`).join("")}</select></label>
         <label class="small muted">Độ dài (giây)<input class="in" type="number" min="0" max="900" step="5" data-rx="secs" list="rs-secs" style="width:110px"
           placeholder="Tự do" value="${st.secs ?? r.params?.seconds ?? ""}" title="Để trống = tự do, AI kể trọn câu chuyện"><datalist id="rs-secs">${[30, 45, 60, 90, 120, 180].map((x) => `<option value="${x}">`).join("")}</datalist></label>
