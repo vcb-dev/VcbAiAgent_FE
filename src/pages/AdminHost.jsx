@@ -22,6 +22,20 @@ const SCREENS = {
 const ALIAS = { g2: "review" };
 const same = (a, b) => a.length === b.length && a.every((item, index) => item === b[index]);
 
+const CHUNK_RELOAD = "vcb-chunk-reload";
+function staleChunk(err) {
+  return /dynamically imported module|module script failed/i.test(String(err?.message || err || ""));
+}
+function reloadOnceForChunk(err) {
+  if (!staleChunk(err)) return false;
+  try {
+    if (sessionStorage.getItem(CHUNK_RELOAD) === "1") return false;
+    sessionStorage.setItem(CHUNK_RELOAD, "1");
+  } catch { return false; }
+  location.reload();
+  return true;
+}
+
 const boot = { current: null, inflight: null };
 const BOOT_KEY = "vcb-boot-v1";
 const EMPTY_BOOT = { library: [], products: [], templates: [], samples: [], clip_count: 0, music: [], emotions: {}, settings_defaults: {} };
@@ -122,6 +136,7 @@ async function openScreen(view, bar, state, pathname, user) {
   try {
     if (!boot.current && NEEDS_BOOT.has(key)) await ensureBoot();
     const mod = await SCREENS[key]();
+    try { sessionStorage.removeItem(CHUNK_RELOAD); } catch { /* ignore */ }
     await mod.render(stage, {
       boot: boot.current || { ...EMPTY_BOOT },
       user,
@@ -133,8 +148,10 @@ async function openScreen(view, bar, state, pathname, user) {
     });
     if (!boot.current) setTimeout(() => { ensureBoot().catch(() => {}); }, 1500);
   } catch (err) {
+    if (reloadOnceForChunk(err)) return;
     stage.innerHTML = `<div class="page"><div class="box pad"><h2>Không tải được màn hình</h2><p class="muted">${esc(err.message)}</p><button type="button" class="btn pri" data-host-retry>Thử lại</button></div></div>`;
     stage.querySelector("[data-host-retry]")?.addEventListener("click", () => {
+      if (staleChunk(err)) { location.reload(); return; }
       state.alive.delete(key);
       stage.remove();
       openScreen(view, bar, state, pathname, user).catch((e) => toast(e.message, true));

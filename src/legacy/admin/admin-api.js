@@ -150,6 +150,11 @@ export const api = {
   storyTypeAdd: (label) => call("/api/content/story-types", { method: "POST", body: JSON.stringify({ label }) }),
   storyTypeDelete: (id) => call(`/api/content/story-types/${encodeURIComponent(id)}`, { method: "DELETE" }),
   contentGenerate: (body) => call("/api/content/generate", { method: "POST", body: JSON.stringify(body) }),
+  // A1 · Bản tin thị trường vàng (luồng chuyển từ vcbagent): cào tin → nghiên cứu → kịch bản → kiểm + chấm → Kho content
+  banTin: () => call("/api/a1-ban-tin"),
+  banTinRun: (body) => call("/api/a1-ban-tin/run", { method: "POST", body: JSON.stringify(body) }),
+  banTinStatus: (id) => call(`/api/a1-ban-tin/runs/${encodeURIComponent(id)}`),
+  banTinRevise: (cid, note) => call(`/api/a1-ban-tin/revise/${encodeURIComponent(cid)}`, { method: "POST", body: JSON.stringify({ note }) }),
   contentVoice: (id, lang, voice = "") => call(`/api/content/${encodeURIComponent(id)}/voice`, { method: "POST", body: JSON.stringify({ lang, voice }) }),
   voiceStatus: () => call("/api/voice/status"),
   exports: () => call("/api/exports"),

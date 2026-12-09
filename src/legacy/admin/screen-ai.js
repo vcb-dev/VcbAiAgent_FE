@@ -83,7 +83,7 @@ function aiMap(s, mm, omni) {
   const fixed = [
     ["Giọng HuyK", "Lời đọc mọi video, mọi ngôn ngữ", mm ? `${esc(mm.label || "Cartesia")} · <span class="mono">${esc(mm.model || "")}</span><small>${voices}</small>` : "Cartesia",
       mm?.engine === "minimax" ? "Giọng local khi MiniMax lỗi" : "MiniMax, rồi giọng local khi Cartesia lỗi",
-      mm?.ready ? (mm.active ? ["ok", "Đang dùng"] : ["", "Đang tắt"]) : ["bad", "Thiếu khoá"]],
+      voiceState(mm).chip],
     ["Giọng local", "Lồng tiếng trên máy này (GPU), dự phòng cho giọng online", "OmniVoice · chạy trên máy", "Giọng online ElevenLabs",
       omni?.ready ? ["ok", "Đang chạy"] : ["", "Chưa chạy"]],
     ["Phân loại footage", "Mã SP, công đoạn, HuyK, outro", "Không dùng AI · đọc từ tên thư mục SOURCE", "—", ["ok", "Luôn chạy"]],
@@ -121,10 +121,29 @@ function aiSec(s, mm, omni) {
 const LANG_VI = { vi: "Tiếng Việt", th: "Tiếng Thái", en: "Tiếng Anh", es: "Tây Ban Nha", ja: "Tiếng Nhật" };
 const SRC = { auto: "Tự động", cartesia: "Cartesia", minimax: "MiniMax", omnivoice: "Local" };
 
+/** State of the engine shown. Cartesia is judged on its own key/clone: a leftover MiniMax key must not make it look
+ *  ready (works with AI builds that send only `cartesia.{ready,key,error}`). */
+function voiceState(mm) {
+  if (!mm) return { ready: false, why: "no_key", chip: ["bad", "Chưa có khoá"] };
+  const ct = mm.cartesia || {};
+  const cartesia = (mm.engine || "cartesia") === "cartesia";
+  const ready = cartesia ? !!ct.ready : !!mm.ready;
+  const why = ready ? "" : !cartesia ? "no_key" : !ct.key ? "no_key" : ct.error ? "key_error" : "no_voice";
+  const chip = mm.active ? ["ok", "Đang dùng"] : ready ? ["", "Sẵn sàng · đang tắt"]
+    : { no_voice: ["warn", "Có khoá · chưa có giọng HuyK"], key_error: ["bad", "Cartesia báo lỗi"] }[why] || ["bad", "Chưa có khoá"];
+  return { ready, why, chip, error: ct.error || "" };
+}
+
 /** Giọng HuyK online: the engine reading now (Cartesia, MiniMax as backup), its voice per language and speed. */
 function huykSec(mm) {
   if (!mm) return "";
-  const ct = mm.cartesia || {};
+  const vs = voiceState(mm);
+  const label = esc(mm.label || "Cartesia");
+  const hint = {
+    no_key: `Dán khoá ${label} ở mục Khoá kết nối để dùng giọng HuyK online cho mọi ngôn ngữ.`,
+    key_error: `Cartesia từ chối khi lấy danh sách giọng: <span class="mono">${esc(vs.error)}</span><br>Kiểm tra lại khoá ở mục Khoá kết nối (khoá API bắt đầu bằng <span class="mono">sk_car_</span>).`,
+    no_voice: "Khoá Cartesia dùng được nhưng tài khoản chưa có giọng nhân bản: nhân bản HuyK trên play.cartesia.ai (Voices › Clone) rồi tải lại trang, hoặc dán Voice ID vào Mã giọng HuyK ở mục Khoá kết nối.",
+  }[vs.why];
   const [lo, hi] = mm.speed_range || [0.6, 1.5];
   const row = (lang) => {
     const opts = mm.voices.filter((v) => v.lang === lang || v.multi);
@@ -132,14 +151,13 @@ function huykSec(mm) {
       ${opts.length ? `<select class="in" data-mmlang="${lang}" style="flex:1;min-width:180px" aria-label="Giọng ${LANG_VI[lang]}">${opts.map((v) => `<option value="${esc(v.id)}" ${mm.by_lang[lang] === v.id ? "selected" : ""}>${esc(v.label)}</option>`).join("")}</select>`
         : `<span class="muted small" style="flex:1">Chưa có giọng</span>`}
       <span id="mmt-${lang}" style="display:flex;align-items:center;gap:6px"></span>
-      <button class="btn sm" type="button" data-mmtest="${lang}" ${mm.ready && opts.length ? "" : "disabled"}>Nghe thử</button></div>`;
+      <button class="btn sm" type="button" data-mmtest="${lang}" ${vs.ready && opts.length ? "" : "disabled"}>Nghe thử</button></div>`;
   };
-  return `<section class="box pad"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><h2>Giọng HuyK · ${esc(mm.label || "Cartesia")}</h2>
-      <span class="chip ${mm.ready ? (mm.active ? "ok" : "") : "bad"}">${mm.ready ? (mm.active ? "Đang dùng" : "Đã có khoá · đang tắt") : "Chưa có khoá"}</span>
+  return `<section class="box pad"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><h2>Giọng HuyK · ${label}</h2>
+      <span class="chip ${vs.chip[0]}">${vs.chip[1]}</span>
       <div style="flex:1"></div>
       <div class="seg" role="radiogroup" aria-label="Nguồn giọng">${Object.entries(SRC).map(([k, v]) => `<button type="button" role="radio" aria-checked="${mm.provider === k}" aria-pressed="${mm.provider === k}" data-vsrc="${k}">${v}</button>`).join("")}</div></div>
-    ${mm.ready ? "" : ct.key ? `<div class="muted small">Đã có khoá Cartesia nhưng chưa thấy giọng HuyK: nhân bản giọng trên play.cartesia.ai (Voices › Clone) hoặc điền Mã giọng HuyK ở mục Khoá kết nối.${ct.error ? ` <span class="mono">${esc(ct.error)}</span>` : ""}</div>`
-      : '<div class="muted small">Dán khoá Cartesia ở mục Khoá kết nối để dùng giọng HuyK online cho mọi ngôn ngữ (MiniMax chỉ còn là dự phòng).</div>'}
+    ${hint ? `<div class="small" style="color:var(--${vs.why === "key_error" ? "bad" : "warn"}, inherit)">${hint}</div>` : ""}
     <div>${["vi", "th", "en", "es", "ja"].map(row).join("")}</div>
     <div style="display:flex;align-items:center;gap:10px"><label class="f" for="mm-speed" style="margin:0">Tốc độ đọc</label>
       <input id="mm-speed" type="range" min="${lo}" max="${hi}" step="0.05" value="${mm.speed}" style="flex:1;max-width:260px;accent-color:var(--accent)"><span class="mono small" id="mm-speed-v">${mm.speed}×</span></div>

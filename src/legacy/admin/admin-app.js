@@ -18,6 +18,10 @@ const SCREENS = {
   research: () => import("./screen-research.js"),
 };
 const ALIAS = { g2: "review" };                      // old links (#/g2/<job>) open the merged review screen
+const CHUNK_RELOAD = "vcb-chunk-reload";
+function staleChunk(err) {
+  return /dynamically imported module|module script failed/i.test(String(err?.message || err || ""));
+}
 
 export const ctx = { boot: null, cleanup: null };
 const view = document.getElementById("view");
@@ -93,12 +97,23 @@ async function route() {
   const late = setTimeout(swap, 2500);              // a very slow screen still shows its own loading state
   try {
     const mod = await SCREENS[key]();
+    try { sessionStorage.removeItem(CHUNK_RELOAD); } catch { /* ignore */ }
     await mod.render(stage, { ...ctx, params, refreshBadges,
       setCleanup: (fn) => { entry.cleanup = fn; },
       setUpdate: (fn) => { entry.update = fn; },
       setShow: (fn) => { entry.show = fn; } });
   } catch (err) {
-    stage.innerHTML = `<div class="page"><div class="box pad"><h2>Không tải được màn hình</h2><p class="muted">${esc(err.message)}</p></div></div>`;
+    if (staleChunk(err)) {
+      try {
+        if (sessionStorage.getItem(CHUNK_RELOAD) !== "1") {
+          sessionStorage.setItem(CHUNK_RELOAD, "1");
+          location.reload();
+          return;
+        }
+      } catch { /* show the error */ }
+    }
+    stage.innerHTML = `<div class="page"><div class="box pad"><h2>Không tải được màn hình</h2><p class="muted">${esc(err.message)}</p><button type="button" class="btn pri" id="screen-retry">Thử lại</button></div></div>`;
+    stage.querySelector("#screen-retry")?.addEventListener("click", () => location.reload());
   }
   clearTimeout(slow); clearTimeout(late);
   if (my === seq) { swap(); bar.classList.remove("on"); }
