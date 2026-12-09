@@ -68,8 +68,11 @@ function poll() {
     try {
       const st = await api.jobStatus(id);                               // tiny payload; full job only on change
       if (!store.job || store.job.id !== id) return clearInterval(poller);
-      if (st.revision !== store.job.render.revision || st.status !== store.job.render.status) setJob(await api.getJob(id));
-      if (st.status !== "rendering") clearInterval(poller);
+      const changed = st.revision !== store.job.render.revision || st.status !== store.job.render.status
+        || (st.lipsync || null) !== (store.job.lipsync?.status || null);
+      if (changed) setJob(await api.getJob(id));
+      // keep following while pictures / HeyGen HuyK are still coming: each of them triggers one more render
+      if (st.status !== "rendering" && !st.pending) clearInterval(poller);
     } catch { /* transient: retry next tick */ } finally { busy = false; }
   }, 1000);
 }
