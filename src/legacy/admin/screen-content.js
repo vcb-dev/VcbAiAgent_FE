@@ -2,6 +2,7 @@
 // Layout: list on the left, the selected script's detail on the right (no drawers).
 import { api, esc, media, toast } from "./admin-api.js";
 import * as DR from "./date-range.js";
+import { t } from "../i18n.js";
 
 const f = { family: "", lang: "", topic: "", q: "", source: "", dr: DR.load("content", "all") };
 const COUNTRY_FALLBACK = { vi: "Việt Nam", en: "Anh · Mỹ", ja: "Nhật Bản", th: "Thái Lan", id: "Indonesia", zh: "Đài Loan", es: "Tây Ban Nha" };
@@ -9,6 +10,7 @@ const countriesOf = () => data?.countries || COUNTRY_FALLBACK;
 const itemLang = (c) => (c?.language && countriesOf()[c.language] ? c.language : "vi");
 const ROLE = { HOOK: "HOOK", HUYK: "HUYK", NOI_DUNG: "NỘI DUNG", CHE_TAC: "KỂ", MONTAGE: "MONTAGE", HOAN_THIEN: "HOÀN THIỆN", CHIA_DOI: "CHIA ĐÔI", OUTRO: "OUTRO" };
 const SRC = { ai: "AI viết", manual: "Viết tay", sample: "Mẫu" };
+const AUTO_MATERIAL = "__auto_material__";   // "Tự chọn chất liệu": AI picks real material, never a content win
 let data = null;
 let tab = "scripts";
 let openId = null;
@@ -53,11 +55,20 @@ function header() {
 function genbar() {
   const fam = (k) => `<option value="${k}" ${k === "A4" ? "selected" : ""}>${k}</option>`;
   const countries = countriesOf();
+  const winType = data.storyWin || "content_win";
+  const wins = data.stories.filter((s) => s.type === winType);
+  const material = data.stories.filter((s) => s.type !== winType);
+  const group = (label, entries) => entries.length ? `<optgroup label="${esc(t(label))}">
+    ${entries.map((s) => `<option value="${esc(s.id)}">${esc(s.title)}</option>`).join("")}</optgroup>` : "";
   return `<section class="box genbar" aria-label="AI viết hàng loạt">
     <label>Nước<select id="g-lang" style="min-width:120px">${Object.entries(countries).map(([k, v]) => `<option value="${esc(k)}" ${k === "vi" ? "selected" : ""}>${esc(k.toUpperCase())} · ${esc(v)}</option>`).join("")}</select></label>
     <label>Tuyến<select id="g-fam" style="min-width:76px">${Object.keys(data.families).map(fam).join("")}</select></label>
     <label>Chủ đề<select id="g-topic" style="min-width:200px">${data.topics.map((t) => `<option>${esc(t)}</option>`).join("")}</select></label>
-    <label>Content win / chuyện<select id="g-story" style="min-width:160px"><option value="">Tự chọn · ${data.stories.length} mục</option>${data.stories.map((s) => `<option value="${esc(s.id)}">${esc(s.title)}</option>`).join("")}</select></label>
+    <label>Tham khảo (tuỳ chọn)<select id="g-story" style="width:clamp(190px,22vw,230px)">
+      <option value="">Không dùng tham khảo</option>
+      ${material.length ? `<option value="${AUTO_MATERIAL}">Tự chọn chất liệu</option>` : ""}
+      ${group("Content win", wins)}${group("Chất liệu thật", material)}
+    </select></label>
     <label>Sản phẩm<select id="g-sku" style="min-width:130px"><option value="">Không gắn</option>${(data.products || []).map((p) => `<option value="${esc(p.sku)}">${esc(p.sku)}</option>`).join("")}</select></label>
     <div><span class="f">Số bài</span><div class="stepper" role="group" aria-label="Số bài"><button type="button" data-cnt="-1" aria-label="Bớt">−</button><span id="g-count">${genCount}</span><button type="button" data-cnt="1" aria-label="Thêm">+</button></div></div>
     <label style="flex:1;min-width:180px">Ý tưởng thêm<input id="g-brief" type="text" placeholder="tuỳ chọn"></label>
@@ -484,8 +495,11 @@ export async function render(view, ctx) {
       }
       if (t.dataset.stDel) { if (!confirmDelete(t)) return; await api.storyDelete(t.dataset.stDel); storyEdit = null; await reload(); toast("Đã xoá"); return; }
       if (t.id === "g-run") {
+        const reference = el.querySelector("#g-story").value;
+        const autoMaterial = reference === AUTO_MATERIAL;
         const body = { family: el.querySelector("#g-fam").value, topic: el.querySelector("#g-topic").value, sku: el.querySelector("#g-sku").value,
-          brief: el.querySelector("#g-brief").value, count: genCount, story_id: el.querySelector("#g-story").value,
+          brief: el.querySelector("#g-brief").value, count: genCount,
+          story_id: autoMaterial ? "" : reference, auto_material: autoMaterial,
           language: el.querySelector("#g-lang")?.value || "vi" };
         t.disabled = true; t.textContent = `Đang viết ${body.count} bài…`;
         const t0 = Date.now();
