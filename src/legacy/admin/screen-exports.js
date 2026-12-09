@@ -68,7 +68,7 @@ function viewer(items, tg) {
     <div style="display:flex;gap:8px;flex-wrap:wrap">
       <button class="btn pri" type="button" data-tgone="${esc(it.name)}">${PLANE} ${sentAt ? "Gửi lại Telegram" : "Gửi lên Telegram"}</button>
       <button class="btn" type="button" data-schedone="${esc(it.name)}">Lên lịch đăng</button>
-      <a class="btn" href="${esc(url(it.name))}" download="${esc(it.name)}">Tải về</a>
+      <a class="btn" href="${esc(url(it.name))}&dl=1" download="${esc(it.name)}">Tải về</a>
       <button class="btn" type="button" data-copy="${esc(it.name)}">Chép tên file</button>
       <button class="btn danger" type="button" data-delone="${esc(it.name)}">Xoá video</button>
       ${it.job_id ? `<a class="btn" href="#/review/${encodeURIComponent(it.job_id)}">Mở trong Duyệt</a><a class="btn" href="/?job=${encodeURIComponent(it.job_id)}">Sửa trong Studio</a>` : ""}</div></aside>`;
@@ -175,6 +175,26 @@ export async function render(view, ctx) {
     } catch (err) { toast(err.message, true); }
   };
   el.addEventListener("click", async (e) => {
+    const file = e.target.closest("a[download]");
+    if (file) {
+      e.preventDefault();
+      let frame = document.getElementById("vcb-dl");
+      if (!frame) {
+        frame = document.createElement("iframe");
+        frame.id = "vcb-dl";
+        frame.name = "vcb-dl";
+        frame.hidden = true;
+        frame.setAttribute("aria-hidden", "true");
+        document.body.append(frame);
+      }
+      const a = document.createElement("a");
+      a.href = file.href;
+      a.target = "vcb-dl";
+      document.body.append(a);
+      a.click();
+      a.remove();
+      return;
+    }
     const dz = e.target.closest("[data-del]");
     if (dz) { e.preventDefault(); e.stopPropagation(); await del([dz.dataset.del], dz); return; }
     const t = e.target.closest("button, [data-close], [data-sclose]");

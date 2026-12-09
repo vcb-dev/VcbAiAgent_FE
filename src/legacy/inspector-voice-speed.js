@@ -35,45 +35,121 @@ export function wireVoiceTab(el, part) {
 
 export function renderSpeedTab(s, part, shot) {
   const sel = shot.selected;
+  const step = part.craft_label || (part.craft_step ? part.craft_step.replace(/_/g, " ") : part.role_label);
   const cutBar = `<div class="sec-title" style="margin-top:4px">Cắt ghép · ${esc(part.role_label)}</div>
     <div class="chips"><button class="small-btn" id="split-shot" ${store.busy ? "disabled" : ""} title="Ctrl+B">✂ Tách shot</button>
-      <button class="small-btn" id="delete-shot" ${store.busy || part.shots.length < 2 ? "disabled" : ""} title="Delete">🗑 Xoá shot</button></div>
-    <p class="hint">Tách: phần này thêm 1 shot (cùng clip, có thể kéo clip khác thả vào). Xoá: các shot còn lại giãn ra phủ kín lời đọc. Phím tắt Ctrl+B / Delete.</p>`;
-  if (sel.kind !== "clip") return cutBar + '<p class="hint">Shot đang dùng đề xuất AI — kéo footage thật thả vào timeline để chỉnh điểm cắt/tốc độ/khung.</p>';
+      <button class="small-btn" id="delete-shot" ${store.busy || part.shots.length < 2 ? "disabled" : ""} title="Delete">🗑 Xoá shot</button></div>`;
+  if (sel.kind !== "clip") return cutBar + '<p class="hint">Shot đang dùng đề xuất AI — kéo footage thật thả vào timeline để cắt source.</p>';
   const clip = s.job.clips[sel.clip_id] || {};
   const zoom = sel.zoom || 1;
-  const [lo, hi] = clip.usable || [0, 0];
-  const maxIn = Math.max(lo, hi - shot.duration * sel.speed);
+  const [lo, hi0] = clip.usable?.length === 2 ? clip.usable : [0, 0];
+  const speed = sel.speed || 1;
+  const srcIn = Number(sel.src_in) || lo;
+  const guessEnd = hi0 > lo + 0.4 ? hi0 : Math.max(srcIn + shot.duration * speed + 4, 8);
+  const srcOut = Math.min(guessEnd, srcIn + shot.duration * speed);
   return `${cutBar}
-    <div class="part-head" style="margin-top:12px"><h3>Shot ${shot.index + 1}</h3><span class="chip">${shot.duration.toFixed(1)}s</span></div>
-    <div class="hint" style="margin:6px 0">${esc(clip.name)} — khả dụng ${lo.toFixed(1)}–${hi.toFixed(1)}s</div>
-    <video id="trim-preview" src="${media(clip.proxy)}#t=${sel.src_in}" muted playsinline preload="auto" style="width:100%;max-height:220px;background:#000;border-radius:6px"></video>
-    <div class="sec-title" style="margin-top:10px">Điểm cắt (in-point nguồn)</div>
-    <div class="trim-row"><input id="trim-in" type="range" min="${lo}" max="${maxIn.toFixed(2)}" step="0.1" value="${sel.src_in}" ${maxIn <= lo ? "disabled" : ""}>
-      <output id="trim-out">${sel.src_in.toFixed(1)}s → ${(sel.src_in + shot.duration * sel.speed).toFixed(1)}s</output></div>
+    <div class="part-head" style="margin-top:12px"><h3>${esc(step)}</h3><span class="chip">shot ${shot.index + 1} · ${shot.duration.toFixed(1)}s</span></div>
+    <p class="hint" style="margin:6px 0">Source của cảnh này. Kéo để chọn lấy từ giây nào đến giây nào. Ô xem bên trái phát đúng đoạn đang chọn.</p>
+    <video id="trim-preview" src="${media(clip.proxy)}" muted playsinline preload="auto" style="width:100%;max-height:220px;background:#000;border-radius:6px"></video>
+    <div class="sec-title" style="margin-top:10px">Trong source</div>
+    <div class="trim-row"><span class="hint">Từ</span><input id="trim-in" type="range" min="${lo}" max="${guessEnd.toFixed(2)}" step="0.1" value="${srcIn.toFixed(2)}">
+      <output id="trim-in-lbl">${srcIn.toFixed(1)}s</output></div>
+    <div class="trim-row"><span class="hint">Đến</span><input id="trim-to" type="range" min="${lo}" max="${guessEnd.toFixed(2)}" step="0.1" value="${srcOut.toFixed(2)}">
+      <output id="trim-to-lbl">${srcOut.toFixed(1)}s</output></div>
+    <p class="hint" id="trim-sum">Lấy ${srcIn.toFixed(1)}s → ${srcOut.toFixed(1)}s · ${(srcOut - srcIn).toFixed(1)}s source</p>
+    <div class="chips" style="margin-top:8px">
+      <button class="small-btn" type="button" id="play-range">▶ Xem đoạn này</button>
+      <button class="primary" type="button" id="apply-frame" ${store.busy ? "disabled" : ""}>Dùng đoạn này</button>
+    </div>
     <div class="sec-title" style="margin-top:12px">Tốc độ</div>
-    <div class="chips">${SPEEDS.map((v) => `<button class="small-btn ${Math.abs(sel.speed - v) < 0.01 ? "on" : ""}" data-speed="${v}">${v}×</button>`).join("")}</div>
+    <div class="chips">${SPEEDS.map((v) => `<button class="small-btn ${Math.abs(speed - v) < 0.01 ? "on" : ""}" data-speed="${v}">${v}×</button>`).join("")}</div>
     <div class="sec-title" style="margin-top:12px">Phóng khung (punch-in)</div>
-    <div class="range-row"><input id="zoom-range" type="range" min="1" max="1.4" step="0.05" value="${zoom}"><output id="zoom-out">${zoom.toFixed(2)}×</output></div>
-    <button id="apply-frame" class="primary" ${store.busy ? "disabled" : ""}>Áp dụng cho shot này</button>`;
+    <div class="range-row"><input id="zoom-range" type="range" min="1" max="1.4" step="0.05" value="${zoom}"><output id="zoom-out">${zoom.toFixed(2)}×</output></div>`;
 }
 
 export function wireSpeedTab(el, part, shot) {
   el.querySelector("#split-shot")?.addEventListener("click", () => actions.split(part.part_id, shot.index));
   el.querySelector("#delete-shot")?.addEventListener("click", () => actions.deleteShot(part.part_id, shot.index));
   if (shot.selected.kind !== "clip") return;
-  let speed = shot.selected.speed;
-  const zoomInput = el.querySelector("#zoom-range"), trim = el.querySelector("#trim-in"), prev = el.querySelector("#trim-preview");
+  const clip = store.job?.clips?.[shot.selected.clip_id] || {};
+  const inn = el.querySelector("#trim-in");
+  const out = el.querySelector("#trim-to");
+  const prev = el.querySelector("#trim-preview");
+  const zoomInput = el.querySelector("#zoom-range");
+  const player = document.getElementById("player");
+  const src = media(clip.proxy);
+  let speedPick = null;
+  const lo = () => Number(inn.min) || 0;
+  const hi = () => Number(inn.max) || 0;
+  const showAt = (t) => {
+    const at = Math.min(Math.max(t, 0), hi() || t);
+    if (prev && Math.abs((prev.currentTime || 0) - at) > 0.05) prev.currentTime = at;
+    if (player) {
+      player.pause();
+      if (src && player.dataset.slipSrc !== src) {
+        if (!player.dataset.slipAt) player.dataset.slipAt = String(shot.start || 0);
+        player.dataset.slipSrc = src;
+        player.src = src;
+        player.addEventListener("loadedmetadata", () => { player.currentTime = at; }, { once: true });
+      }
+      if (Math.abs((player.currentTime || 0) - at) > 0.05) player.currentTime = at;
+    }
+  };
+  const paint = (edge) => {
+    let a = Number(inn.value);
+    let b = Number(out.value);
+    if (b < a + 0.4) {
+      if (edge === "out") out.value = String(Math.min(hi(), a + 0.4));
+      else inn.value = String(Math.max(lo(), b - 0.4));
+      a = Number(inn.value);
+      b = Number(out.value);
+    }
+    el.querySelector("#trim-in-lbl").textContent = `${a.toFixed(1)}s`;
+    el.querySelector("#trim-to-lbl").textContent = `${b.toFixed(1)}s`;
+    el.querySelector("#trim-sum").textContent = `Lấy ${a.toFixed(1)}s → ${b.toFixed(1)}s · ${(b - a).toFixed(1)}s source cho shot ${shot.duration.toFixed(1)}s`;
+    showAt(edge === "out" ? b : a);
+    return [a, b];
+  };
+  const fitMax = (dur) => {
+    if (!dur || dur < 0.4) return;
+    const max = Math.max(lo(), dur - 0.05);
+    inn.max = out.max = max.toFixed(2);
+    if (Number(out.value) > max) out.value = max.toFixed(2);
+    if (Number(inn.value) > max - 0.4) inn.value = Math.max(lo(), max - 0.4).toFixed(2);
+    paint("in");
+  };
+  inn?.addEventListener("input", () => paint("in"));
+  out?.addEventListener("input", () => paint("out"));
+  prev?.addEventListener("loadedmetadata", () => fitMax(prev.duration));
   zoomInput?.addEventListener("input", () => { el.querySelector("#zoom-out").textContent = `${Number(zoomInput.value).toFixed(2)}×`; });
-  trim?.addEventListener("input", () => {
-    const t = Number(trim.value);
-    el.querySelector("#trim-out").textContent = `${t.toFixed(1)}s → ${(t + shot.duration * speed).toFixed(1)}s`;
-    if (prev) prev.currentTime = t;                    // scrub the source while dragging the in-point
-  });
   el.querySelectorAll("[data-speed]").forEach((b) => b.addEventListener("click", () => {
-    speed = Number(b.dataset.speed);
+    speedPick = Number(b.dataset.speed);
+    const a = Number(inn.value);
+    const b = Math.min(hi(), a + shot.duration * speedPick);
+    out.value = b.toFixed(2);
     el.querySelectorAll("[data-speed]").forEach((x) => x.classList.toggle("on", x === b));
+    paint("out");
   }));
-  el.querySelector("#apply-frame")?.addEventListener("click", () => actions.choose(part.part_id, shot.index,
-    { kind: "clip", clip_id: shot.selected.clip_id, speed, zoom: Number(zoomInput.value), src_in: trim ? Number(trim.value) : undefined, manual: true }));
+  el.querySelector("#play-range")?.addEventListener("click", () => {
+    const [a, b] = paint("in");
+    const play = (v) => {
+      if (!v) return;
+      v.currentTime = a;
+      v.play().catch(() => {});
+      const stop = () => { if (v.currentTime >= b - 0.04) { v.pause(); v.removeEventListener("timeupdate", stop); } };
+      v.addEventListener("timeupdate", stop);
+    };
+    play(prev);
+    play(player);
+  });
+  el.querySelector("#apply-frame")?.addEventListener("click", () => {
+    const [a, b] = paint("in");
+    const span = Math.max(0.4, b - a);
+    const speed = speedPick || Math.min(4, Math.max(0.4, span / Math.max(shot.duration, 0.4)));
+    actions.choose(part.part_id, shot.index, {
+      kind: "clip", clip_id: shot.selected.clip_id, speed: Number(speed.toFixed(2)),
+      zoom: Number(zoomInput?.value || shot.selected.zoom || 1), src_in: Number(a.toFixed(2)), manual: true,
+    });
+  });
+  showAt(Number(inn.value) || 0);
 }

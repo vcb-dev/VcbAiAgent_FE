@@ -135,6 +135,7 @@ export async function startStudio() {
     if (kind === "seek") {
       renderPlayer(s);
       markTimelineActive(s);
+      renderInspector(s);
       return;
     }
     renderTopbar(s); renderLibrary(s); renderInspector(s); renderTimeline($("timeline"), s); renderPlayer(s); renderExportMenu(s);

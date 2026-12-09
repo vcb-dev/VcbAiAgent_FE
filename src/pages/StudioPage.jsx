@@ -82,7 +82,7 @@ export default function StudioPage({ hidden = false }) {
             <div className="tl-tools" role="group" aria-label="Công cụ timeline">
               <button id="tl-split" className="small-btn" title="Tách shot đang chọn làm 2 (Ctrl+B)">✂ Tách</button>
               <button id="tl-delete" className="small-btn" title="Xoá shot đang chọn (Delete)">🗑 Xoá</button>
-              <span className="tl-tip-text">Kéo shot để đổi chỗ · kéo mép phải để chỉnh độ dài · thả file từ máy lên shot để thay</span>
+              <span className="tl-tip-text">Kéo shot để đổi chỗ · kéo mép phải để chỉnh độ dài · bấm cảnh rồi kéo ngang để lấy từ giây khác · thả file từ máy lên shot để thay</span>
             </div>
             <span className="spacer" />
             <label className="outro-pick">Outro <select id="outro-select" disabled><option>—</option></select></label>
