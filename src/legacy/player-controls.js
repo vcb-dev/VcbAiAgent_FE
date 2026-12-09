@@ -16,7 +16,8 @@ export function initPlayer(signal) {
     const t = v.currentTime || 0;
     $("timecode").textContent = `${tc(t)} / ${tc(v.duration || store.job?.timeline.duration || 0)}`;
     $("play-btn").textContent = v.paused ? "▶" : "❚❚";
-    updatePlayhead(t);
+    // Source preview uses the clip's own seconds. The timeline line stays on the shot that was clicked.
+    if (!v.dataset.slipSrc) updatePlayhead(t);
   };
   ["timeupdate", "play", "pause", "loadedmetadata"].forEach((ev) => v.addEventListener(ev, sync));
   $("play-btn").addEventListener("click", () => (v.paused ? v.play() : v.pause()));
@@ -69,8 +70,11 @@ export function renderPlayer(s) {
   }
   if (s.seekTo != null && r?.status === "done") {
     const to = s.seekTo + 0.05;
-    if (!v.paused) v.pause();
-    if (Math.abs((v.currentTime || 0) - to) > 0.08) v.currentTime = to;
+    if (!v.dataset.slipSrc) {
+      if (!v.paused) v.pause();
+      if (Math.abs((v.currentTime || 0) - to) > 0.08) v.currentTime = to;
+    } else if (!v.paused) v.pause();
+    updatePlayhead(s.seekTo);
     s.seekTo = null;
   }
   $("render-meta").textContent = r?.status === "done" ? `bản ${r.revision} · ${r.quality === "preview" ? "nháp" : "HD"}` : "";
