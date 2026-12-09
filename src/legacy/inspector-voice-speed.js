@@ -71,28 +71,19 @@ export function wireSpeedTab(el, part, shot) {
   el.querySelector("#split-shot")?.addEventListener("click", () => actions.split(part.part_id, shot.index));
   el.querySelector("#delete-shot")?.addEventListener("click", () => actions.deleteShot(part.part_id, shot.index));
   if (shot.selected.kind !== "clip") return;
-  const clip = store.job?.clips?.[shot.selected.clip_id] || {};
   const inn = el.querySelector("#trim-in");
   const out = el.querySelector("#trim-to");
   const prev = el.querySelector("#trim-preview");
   const zoomInput = el.querySelector("#zoom-range");
-  const player = document.getElementById("player");
-  const src = media(clip.proxy);
   let speedPick = null;
   const lo = () => Number(inn.min) || 0;
   const hi = () => Number(inn.max) || 0;
   const showAt = (t) => {
     const at = Math.min(Math.max(t, 0), hi() || t);
-    if (prev && Math.abs((prev.currentTime || 0) - at) > 0.05) prev.currentTime = at;
-    if (player) {
-      player.pause();
-      if (src && player.dataset.slipSrc !== src) {
-        if (!player.dataset.slipAt) player.dataset.slipAt = String(shot.start || 0);
-        player.dataset.slipSrc = src;
-        player.src = src;
-        player.addEventListener("loadedmetadata", () => { player.currentTime = at; }, { once: true });
-      }
-      if (Math.abs((player.currentTime || 0) - at) > 0.05) player.currentTime = at;
+    if (prev && Math.abs((prev.currentTime || 0) - at) > 0.05) {
+      const seek = () => { prev.currentTime = at; };
+      if (prev.readyState >= 1) seek();
+      else prev.addEventListener("loadedmetadata", seek, { once: true });
     }
   };
   const paint = (edge) => {
@@ -132,15 +123,11 @@ export function wireSpeedTab(el, part, shot) {
   }));
   el.querySelector("#play-range")?.addEventListener("click", () => {
     const [a, b] = paint("in");
-    const play = (v) => {
-      if (!v) return;
-      v.currentTime = a;
-      v.play().catch(() => {});
-      const stop = () => { if (v.currentTime >= b - 0.04) { v.pause(); v.removeEventListener("timeupdate", stop); } };
-      v.addEventListener("timeupdate", stop);
-    };
-    play(prev);
-    play(player);
+    if (!prev) return;
+    prev.currentTime = a;
+    prev.play().catch(() => {});
+    const stop = () => { if (prev.currentTime >= b - 0.04) { prev.pause(); prev.removeEventListener("timeupdate", stop); } };
+    prev.addEventListener("timeupdate", stop);
   });
   el.querySelector("#apply-frame")?.addEventListener("click", () => {
     const [a, b] = paint("in");
