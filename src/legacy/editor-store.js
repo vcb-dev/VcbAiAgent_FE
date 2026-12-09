@@ -109,9 +109,9 @@ export async function run(label, action) {
 }
 
 export const actions = {
-  build: (body) => run("Đang lập kế hoạch, lồng tiếng giọng HuyK, chọn footage", async () => {
+  build: (body) => run("Đang lập kế hoạch và chọn footage", async () => {
     const job = await api.createJob(body);
-    await hydrateLibrary(job.sku);
+    hydrateLibrary(job.sku).then(() => { if (store.job?.id === job.id) emit(); });
     return job;
   }),
   load: (id) => run("Đang mở dự án", async () => {

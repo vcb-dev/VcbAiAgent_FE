@@ -27,8 +27,9 @@ function renderTopbar(s) {
   const part = s.job?.parts.find((p) => p.part_id === s.sel.part);
   $("tl-split").disabled = !s.job || !!s.busy || (part?.shots.length || 0) >= 8;
   $("tl-delete").disabled = !s.job || !!s.busy;          // last shot of a part: the next suggested clip takes its place
-  $("busy-chip").classList.toggle("hidden", !s.busy && s.job?.render.status !== "rendering");
-  $("busy-chip").textContent = s.busy ? `${s.busy}…` : "Đang dựng lại video…";
+  const voicing = !!s.job?.voice_pending && s.job?.render?.status !== "rendering";
+  $("busy-chip").classList.toggle("hidden", !s.busy && s.job?.render.status !== "rendering" && !voicing);
+  $("busy-chip").textContent = s.busy ? `${s.busy}…` : voicing ? "Đang lồng tiếng…" : "Đang dựng lại video…";
   const sel = $("outro-select");
   const off = s.job?.settings?.outro === false || (s.job && s.job.lang && s.job.lang !== "vi");
   const cur = off ? "" : s.job?.outro?.clip_id || "";
