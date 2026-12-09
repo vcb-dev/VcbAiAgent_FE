@@ -20,13 +20,45 @@ export function initPlayer(signal) {
     if (!v.dataset.slipSrc) updatePlayhead(t);
   };
   ["timeupdate", "play", "pause", "loadedmetadata"].forEach((ev) => v.addEventListener(ev, sync));
-  $("play-btn").addEventListener("click", () => (v.paused ? v.play() : v.pause()));
+  $("play-btn").addEventListener("click", () => togglePlay());
   $("fullscreen-btn").addEventListener("click", () => v.requestFullscreen?.());
   document.addEventListener("keydown", (e) => {
     if (["TEXTAREA", "INPUT", "SELECT"].includes(e.target.tagName)) return;
-    if (e.code === "Space") { e.preventDefault(); v.paused ? v.play() : v.pause(); }
+    if (e.code === "Space") { e.preventDefault(); togglePlay(); }
     if ((e.metaKey || e.ctrlKey) && e.key === "z" && store.job?.history?.length && !store.busy) { e.preventDefault(); actions.undo(); }
   }, signal ? { signal } : undefined);
+}
+
+function cutSrc() {
+  const r = store.job?.render;
+  if (r?.status !== "done" || !r.url) return "";
+  return `${media(r.url)}?r=${r.revision}`;
+}
+
+/** The big player always plays the finished cut (picture + voice + music), never a silent source preview. */
+function togglePlay() {
+  const v = $("player");
+  if (!v) return;
+  if (!v.paused && !v.ended) { v.pause(); return; }
+  const start = () => {
+    if (v.ended || (v.duration && v.currentTime >= v.duration - 0.08)) v.currentTime = 0;
+    v.play().catch(() => {});
+  };
+  if (v.dataset.slipSrc) {
+    const at = Number(v.dataset.slipAt || 0);
+    delete v.dataset.slipSrc;
+    delete v.dataset.slipAt;
+    const back = cutSrc();
+    if (back) {
+      v.src = back;
+      v.addEventListener("loadedmetadata", () => {
+        v.currentTime = Math.min(Math.max(at, 0), Math.max((v.duration || at) - 0.05, 0));
+        v.play().catch(() => {});
+      }, { once: true });
+      return;
+    }
+  }
+  start();
 }
 
 let barTimer = 0;

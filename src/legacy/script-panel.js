@@ -979,7 +979,10 @@ export function paintScriptAudio(force = false) {
       paintScriptAudio(true);
     }
   });
-  box.querySelectorAll("[data-music]").forEach((btn) => btn.addEventListener("click", () => pick({ music_track: btn.dataset.music })));
+  box.querySelectorAll("[data-music]").forEach((btn) => btn.addEventListener("click", () => {
+    stopMusicPreview();
+    pick({ music_track: btn.dataset.music });
+  }));
   box.querySelectorAll("[data-music-play]").forEach((btn) => btn.addEventListener("click", (e) => {
     e.stopPropagation();
     toggleMusicPreview(btn.dataset.musicPlay);
