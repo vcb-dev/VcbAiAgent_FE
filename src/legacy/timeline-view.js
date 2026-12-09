@@ -71,7 +71,8 @@ export function renderTimeline(container, s) {
   const music = block("music", 0, T, `♪ ${esc(s.boot.music.find((m) => m.id === cfg.music_track)?.name || "nhạc nền")} · ${Math.round((cfg.music_volume ?? 0.32) * 100)}% · tự hạ khi có giọng`);
   container.innerHTML = `<div class="tl-inner" style="width:${width + HEAD + 20}px">
     <div class="tl-ruler" style="width:${width}px">${ticks}</div>
-    ${row(job.web_pending ? '<span class="is-busy" title="AI đang tìm hình trên mạng / vẽ ảnh AI cho các đoạn minh hoạ, xong sẽ tự dựng lại">Đang tìm hình…</span>' : "Phần kịch bản", parts, "parts")}
+    ${row(job.lipsync?.status === "pending" ? '<span class="is-busy" title="HeyGen đang tạo HuyK nhép miệng (vài phút), xong video tự dựng lại có HuyK">Đang tạo HuyK nhép miệng…</span>'
+      : job.web_pending ? '<span class="is-busy" title="AI đang tìm hình trên mạng / vẽ ảnh AI cho các đoạn minh hoạ, xong sẽ tự dựng lại">Đang tìm hình…</span>' : "Phần kịch bản", parts, "parts")}
     ${row("Văn bản", subs, "", ["subtitles", cfg.subtitles !== false, ["👁", "🚫"]])}
     ${row("Hình chính", shots, "main")}
     ${row("Lồng tiếng", vo)}

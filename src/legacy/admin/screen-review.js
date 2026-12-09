@@ -46,6 +46,10 @@ function checks(job) {
   const items = [[hd, hd ? "Bản HD sẵn sàng" : "Mới có bản nháp 360p"], [!gaps, gaps ? `${gaps} phần thiếu cảnh` : "Đủ cảnh"],
     [final, "Có cảnh hoàn thiện"], [aiShare <= 0.3, `Cảnh AI ${Math.round(aiShare * 100)}%`],
     [!!job.outro && job.settings?.outro !== false, job.outro && job.settings?.outro !== false ? `Outro ${job.outro.label}` : "Không có outro"]];
+  // A1 bản tin: HuyK (HeyGen) arrives a few minutes after the draft — do not approve the draft by mistake
+  if (job.lipsync) items.unshift([job.lipsync.status === "done", job.lipsync.status === "pending" ? "Đang tạo HuyK nhép miệng… (chờ vài phút, video tự dựng lại)"
+    : job.lipsync.status === "done" ? `HuyK nhép miệng · ${(job.lipsync.done || []).length} đoạn` : "HuyK nhép miệng lỗi"]);
+  if (job.web_pending) items.unshift([false, "Đang tìm / vẽ hình minh hoạ…"]);
   return `<div class="checks">${items.map(([ok, l]) => `<span><i class="${ok ? "ok" : "no"}">${ok ? "✓" : "!"}</i>${esc(l)}</span>`).join("")}</div>`;
 }
 
@@ -218,7 +222,7 @@ export async function render(view, ctx) {
     }
   };
   document.addEventListener("keydown", onKey);
-  const timer = setInterval(() => { if (el.getClientRects().length && tab === "video" && (job?.render.status === "rendering" || jobs.some((j) => ["rendering", "created"].includes(j.state)))) refresh(); }, 4000);
+  const timer = setInterval(() => { if (el.getClientRects().length && tab === "video" && (job?.render.status === "rendering" || job?.lipsync?.status === "pending" || job?.web_pending || jobs.some((j) => ["rendering", "created"].includes(j.state)))) refresh(); }, 4000);
   ctx.setShow?.(() => refresh());
   ctx.setCleanup(() => { clearInterval(timer); document.removeEventListener("keydown", onKey); });
 }

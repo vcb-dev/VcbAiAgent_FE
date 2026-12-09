@@ -10,6 +10,7 @@ const countriesOf = () => data?.countries || COUNTRY_FALLBACK;
 const itemLang = (c) => (c?.language && countriesOf()[c.language] ? c.language : "vi");
 const ROLE = { HOOK: "HOOK", HUYK: "HUYK", NOI_DUNG: "NỘI DUNG", CHE_TAC: "KỂ", MONTAGE: "MONTAGE", HOAN_THIEN: "HOÀN THIỆN", CHIA_DOI: "CHIA ĐÔI", OUTRO: "OUTRO" };
 const SRC = { ai: "AI viết", manual: "Viết tay", sample: "Mẫu" };
+const PHAN = { hook: "HOOK · HUYK", gia: "GIÁ", nguyen_nhan: "VÌ SAO", vi_du: "VÍ DỤ", chot: "CHỐT · HUYK" };   // A1 bản tin parts
 let data = null;
 let tab = "scripts";
 let contentOnly = false;
@@ -22,6 +23,10 @@ const voicePicks = {};             // language -> chosen HuyK voice id (Cartesia
 let genCount = 5;
 let reviewQueue = [];              // ids from the last "Viết n bài"
 let reviewOpen = false;            // reading modal so new drafts are reviewed before hunting the grid
+let btOpen = false;                // A1 · Bản tin bar shown
+let btInfo = null;                 // GET /api/a1-ban-tin (recent news, models, seconds)
+let btRun = null;                  // the run being followed
+let btTimer = null;
 
 const IC = {
   mic: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/></svg>',
@@ -74,6 +79,7 @@ function header() {
     <div class="seg" role="tablist" aria-label="Mục">${t("scripts", `Kịch bản · ${n}`)}${t("stories", `Content win · ${data.stories.length}`)}${t("topics", `Chủ đề · ${data.topics.length}`)}${mine}</div>
     <div class="sp"></div>
     ${tab === "scripts" ? `<label class="search" style="width:260px">${IC.search}<span class="sr">Tìm kịch bản</span><input id="c-q" type="search" placeholder="Tìm kịch bản" value="${esc(f.q)}"></label>
+      <button class="btn${btOpen ? " pri" : ""}" type="button" id="bt-toggle" aria-pressed="${btOpen}" title="Cào tin vàng, trang sức hôm nay rồi AI viết bản tin A1, máy kiểm và chấm PAAST">A1 · Bản tin</button>
       <button class="btn" type="button" id="new-manual">+ Viết tay</button>` : ""}
     ${tab === "stories" ? '<button class="btn" type="button" data-st-new>+ Thêm content win</button>' : ""}
   </header>`;
@@ -86,13 +92,59 @@ function genbar() {
     <label>Nước<select id="g-lang" style="min-width:120px">${Object.entries(countries).map(([k, v]) => `<option value="${esc(k)}" ${k === "vi" ? "selected" : ""}>${esc(k.toUpperCase())} · ${esc(v)}</option>`).join("")}</select></label>
     <label>Tuyến<select id="g-fam" style="min-width:76px">${Object.keys(data.families).map(fam).join("")}</select></label>
     <label>Chủ đề<select id="g-topic" style="min-width:200px">${data.topics.map((t) => `<option>${esc(t)}</option>`).join("")}</select></label>
-    <label>Content win / chuyện<select id="g-story" style="min-width:160px"><option value="">Tự chọn · ${data.stories.length} mục</option>${data.stories.map((s) => `<option value="${esc(s.id)}">${esc(s.title)}</option>`).join("")}</select></label>
+    <label>Content win / chuyện<select id="g-story" style="min-width:160px"><option value="">Tự chọn · ${storyPicks().length} mục</option>${storyPicks().map((s) => `<option value="${esc(s.id)}">${esc(s.title)}</option>`).join("")}</select></label>
     <label>Sản phẩm<select id="g-sku" style="min-width:130px"><option value="">Không gắn</option>${(data.products || []).map((p) => `<option value="${esc(p.sku)}">${esc(p.sku)}</option>`).join("")}</select></label>
     <div><span class="f">Số bài</span><div class="stepper" role="group" aria-label="Số bài"><button type="button" data-cnt="-1" aria-label="Bớt">−</button><span id="g-count">${genCount}</span><button type="button" data-cnt="1" aria-label="Thêm">+</button></div></div>
     <label style="flex:1;min-width:180px">Ý tưởng thêm<input id="g-brief" type="text" placeholder="tuỳ chọn"></label>
     ${data.ai_available ? "" : '<span class="chip bad">Chưa có khoá AI</span>'}
     <button id="g-run" class="btn pri lg" type="button" ${data.ai_available ? "" : "disabled"}>${IC.pen}Viết ${genCount} bài</button>
   </section>`;
+}
+
+// ---------- A1 · Bản tin thị trường vàng ----------
+
+const BT_LEVEL = { nghiem_trong: "Phải sửa", nen_sua: "Nên sửa", nho: "Nhỏ", can_xem: "Cần xem" };
+
+function btStatusLine() {
+  if (!btRun) return "";
+  const log = (btRun.log || []).slice(-4).map((l) => `<div>${esc(l)}</div>`).join("");
+  const head = btRun.status === "running" ? '<span class="chip warn">Đang chạy</span>'
+    : btRun.status === "error" ? `<span class="chip bad">Lỗi</span> ${esc(btRun.error || "")}`
+    : `<span class="chip ok">Xong</span> ${esc(btRun.title || "")} · ${btRun.approved ? "tự duyệt" : "nháp chờ duyệt"}`;
+  return `<div>${head}</div><div class="mono" style="margin-top:4px">${log}</div>`;
+}
+
+function btBar() {
+  if (!btOpen && btRun?.status !== "running") return "";
+  const busy = btRun?.status === "running";
+  const news = btInfo?.news || [];
+  return `<section class="box genbar" id="bt-bar" aria-label="A1 · Bản tin thị trường vàng">
+    <label style="flex:1;min-width:220px">Chủ đề gợi ý<input id="bt-hint" type="text" maxlength="300" placeholder="tuỳ chọn · trống = AI chọn tin nóng nhất"></label>
+    <label>Số giây<input id="bt-sec" type="number" min="20" max="120" value="${esc(String(btInfo?.seconds || 75))}" style="width:76px"></label>
+    <label>Tin<select id="bt-crawl"><option value="1">Cào tin mới</option><option value="0">Dùng tin đã cào · ${news.length} bài</option></select></label>
+    <button id="bt-run" class="btn pri lg" type="button" ${busy ? "disabled" : ""}>${IC.pen}${busy ? "Đang viết bản tin…" : "Viết bản tin"}</button>
+    <div class="small muted" id="bt-status" style="flex-basis:100%">${btStatusLine() || `Viết: ${esc(btInfo?.writer_model || "…")} · chấm: ${esc(btInfo?.reviewer_model || "…")}. Mất 1–4 phút. Kịch bản đạt đủ điều kiện thì tự duyệt, không thì vào nháp chờ duyệt.`}</div>
+  </section>`;
+}
+
+function btBox(c) {
+  const b = c?.ban_tin;
+  if (!b) return "";
+  const rv = b.review;
+  const state = b.auto_approved ? '<span class="chip ok">Tự duyệt</span>' : b.passed ? '<span class="chip warn">Chờ leader duyệt</span>' : '<span class="chip bad">Chưa đạt</span>';
+  const fail = (b.conditions || []).filter((x) => !x.dat);
+  const finds = [...(rv?.phat_hien || b.machine?.phat_hien || [])].filter((p) => p.muc_do !== "nho").slice(0, 6);
+  const src = (c.research?.sources || []).map((s) => `<li><a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.id ? `${s.id} · ` : "")}${esc(s.title || s.url)}</a>${s.date ? ` <span class="muted">${esc(s.date)}</span>` : ""}</li>`).join("");
+  return `<details class="small" ${fail.length ? "open" : ""} style="margin:6px 0"><summary>Bản tin · PAAST ${rv ? `${rv.diem}/10` : "chưa chấm"} · ${(b.rounds || []).length} vòng ${state}</summary>
+    ${fail.length ? `<div class="warnbox" style="margin-top:6px"><b>Chưa tự duyệt vì:</b><ul>${fail.map((x) => `<li>${esc(x.chi_tiet)}</li>`).join("")}</ul></div>` : ""}
+    ${finds.length ? `<ul style="margin-top:6px">${finds.map((p) => `<li><b>${esc(BT_LEVEL[p.muc_do] || p.muc_do)}</b> · <span class="mono">${esc(p.vi_tri)}</span> · ${esc(p.van_de)}${p.de_xuat_sua ? ` <span class="muted">→ ${esc(p.de_xuat_sua)}</span>` : ""}</li>`).join("")}</ul>` : ""}
+    ${src ? `<div class="muted" style="margin-top:6px">Nguồn</div><ul>${src}</ul>` : ""}
+    ${(b.lich_su || []).length ? `<div class="muted" style="margin-top:6px">Đã sửa ${b.lich_su.length} lần · gần nhất ${esc(b.lich_su.at(-1).at || "")}: ${esc(String(b.lich_su.at(-1).diem_cu ?? "?"))} → ${esc(String(b.lich_su.at(-1).diem_moi ?? "?"))}/10</div>` : ""}
+    <div style="display:flex;flex-direction:column;gap:6px;margin-top:8px">
+      <textarea id="bt-note-${esc(c.id)}" class="in" rows="2" maxlength="1500" placeholder="Ghi chú cho AI (tuỳ chọn), vd: bỏ câu nhắc Reuters, nói rõ giá bạc lúc mấy giờ"></textarea>
+      <button class="btn" type="button" data-bt-revise="${esc(c.id)}" ${btRun?.status === "running" ? "disabled" : ""} title="AI sửa theo các góp ý ở trên và ghi chú của bạn; chỉ giữ bản mới nếu tốt hơn">${IC.pen}AI sửa lại</button>
+    </div>
+  </details>`;
 }
 
 function card(c) {
@@ -183,6 +235,7 @@ function reviewModal() {
           ${draft ? '<span class="chip warn">Nháp</span>' : '<span class="chip ok">Đã duyệt</span>'}</div>
         <h2 id="ct-rev-title">${esc(c.title)}</h2>
         ${pendBox(c)}
+        ${btBox(c)}
         ${draft ? readScript(c) : `<div class="read-script">${(c.script || "").split(/\n+/).filter(Boolean).map((l) => `<p>${hl(l, c)}</p>`).join("")}</div>`}
         ${c.caption ? `<details><summary class="small muted">Caption</summary><div class="small" style="white-space:pre-line;margin-top:6px">${esc(c.caption)}</div></details>` : ""}
       </div>
@@ -207,6 +260,7 @@ function reviewDetail(c) {
     <div class="dt-body">
       <p class="muted small" style="margin:0">Đọc hết bài. Ấn Duyệt mới chia công đoạn, voice và tạo video.</p>
       ${pendBox(c)}
+      ${btBox(c)}
       ${readScript(c)}
       ${c.caption ? `<details><summary class="small muted">Caption</summary><div class="small" style="white-space:pre-line;margin-top:6px">${esc(c.caption)}</div></details>` : ""}
     </div>
@@ -224,7 +278,7 @@ function detail(c) {
   if (!c) return '<div class="empty" style="margin:auto">Chọn một kịch bản để xem lời, voice và tạo video.</div>';
   if (c.status === "draft") return reviewDetail(c);
   const lines = (c.storyboard || []).length ? c.storyboard.filter((l) => l.vo)
-    .map((l) => `<div class="vline"><span class="r">${esc(ROLE[l.role] || l.role)}</span><span>${hl(l.vo, c)}</span></div>`).join("")
+    .map((l) => `<div class="vline"><span class="r">${esc(PHAN[l.phan] || ROLE[l.role] || l.role)}</span><span>${hl(l.vo, c)}${l.pins?.length ? ` <span class="chip" title="Hình ghim đầu đoạn (tự vẽ từ số liệu có nguồn)">${l.phan === "gia" ? "bảng giá" : "bài báo"}</span>` : ""}${l.the?.so ? ` <span class="chip mono" title="Thẻ số trên hình${l.the.nhan ? ` · ${esc(l.the.nhan)}` : ""}">${esc(l.the.so)}</span>` : ""}</span></div>`).join("")
     : (c.lines || c.script.split("\n").filter(Boolean)).map((l, i) => `<div class="vline num"><span class="r">${i + 1}</span><span>${hl(l, c)}</span></div>`).join("");
   const blocked = pend(c).length > 0;
   const vOff = !data.voice_available || blocked ? `disabled${blocked ? ` title="${PEND_TIP}"` : ""}` : "";
@@ -259,6 +313,7 @@ function detail(c) {
     <h2>${esc(c.title)}</h2></div>
     <div class="dt-body">
       ${pendBox(c)}
+      ${btBox(c)}
       <div>${lines}</div>
       ${c.hooks?.length ? `<details><summary class="small muted">Phương án hook (${c.hooks.length})</summary><ol class="small" style="margin:6px 0 0;padding-left:18px">${c.hooks.map((h) => `<li>${esc(h)}</li>`).join("")}</ol></details>` : ""}
       ${c.caption ? `<details><summary class="small muted">Caption</summary><div class="small" style="white-space:pre-line;margin-top:6px">${esc(c.caption)}</div></details>` : ""}
@@ -283,28 +338,36 @@ function detail(c) {
 function scriptsView() {
   const list = filtered();
   return `<div class="split">
-    <section class="list">${genbar()}${filters()}
+    <section class="list">${btBar()}${genbar()}${filters()}
       <div class="ct-grid">${list.length ? list.map(card).join("") : '<div class="empty">Chưa có kịch bản phù hợp.</div>'}</div></section>
     <aside class="side-r" aria-label="Chi tiết kịch bản" id="detail">${detail(openId ? data.items.find((c) => c.id === openId) : null)}</aside></div>${reviewModal()}`;
 }
 
+// Win types: content win (A2–A5 writer) and bản tin win (A1 bản tin writer, 09/12/2026). Both keep link / views / why.
+const winTypes = () => data.storyWins || [data.storyWin || "content_win"];
+
+// Stories the A2–A5 writer may be pointed at: everything but bản tin wins (only the bản tin writer reads those).
+const storyPicks = () => data.stories.filter((s) => s.type === (data.storyWin || "content_win") || !winTypes().includes(s.type));
+
 function storiesView() {
   const WIN = data.storyWin || "content_win";
+  const wins = winTypes();
   const ed = storyEdit && (storyEdit === "new" ? { type: stFilter || WIN, title: "", facts: "", link: "", views: "", why: "" } : data.stories.find((s) => s.id === storyEdit));
   const counts = {};
   data.stories.forEach((s) => { counts[s.type] = (counts[s.type] || 0) + 1; });
   const list = data.stories.filter((s) => !stFilter || s.type === stFilter);
-  const isWin = ed && ed.type === WIN;
+  const isWin = ed && wins.includes(ed.type);
   const custom = (k) => k.startsWith("t_");
   return `<div class="split">
     <section class="list"><p class="muted" style="margin:0">Content win = video đã chạy tốt, AI học cách mở, nhịp, góc kể (không chép). Các loại còn lại là chuyện thật / kiến thức đã xác nhận — AI chỉ kể lại từ đây, không bịa thêm.</p>
       <div style="display:flex;gap:6px;flex-wrap:wrap">
         <button type="button" class="pill" data-st-filter="" aria-pressed="${!stFilter}">Tất cả<span class="n">${data.stories.length}</span></button>
-        ${Object.entries(data.storyTypes).filter(([k]) => counts[k] || k === WIN).map(([k, v]) => `<button type="button" class="pill" data-st-filter="${esc(k)}" aria-pressed="${stFilter === k}">${esc(v.split(" · ")[0])}<span class="n">${counts[k] || 0}</span></button>`).join("")}</div>
+        ${Object.entries(data.storyTypes).filter(([k]) => counts[k] || wins.includes(k)).map(([k, v]) => `<button type="button" class="pill" data-st-filter="${esc(k)}" aria-pressed="${stFilter === k}">${esc(v.split(" · ")[0])}<span class="n">${counts[k] || 0}</span></button>`).join("")}</div>
       ${list.length ? `<div class="ct-grid">${list.map((s) => `<button type="button" class="ct-card${storyEdit === s.id ? " sel" : ""}" data-st-edit="${esc(s.id)}">
-        <span style="display:flex;gap:6px;align-items:center"><span class="chip ${s.type === WIN ? "ok" : ""}">${esc((data.storyTypes[s.type] || s.type).split(" · ")[0])}</span>${s.views ? `<span class="small muted">${esc(s.views)}</span>` : ""}</span><span class="ttl">${esc(s.title)}</span>
+        <span style="display:flex;gap:6px;align-items:center"><span class="chip ${wins.includes(s.type) ? "ok" : ""}">${esc((data.storyTypes[s.type] || s.type).split(" · ")[0])}</span>${s.views ? `<span class="small muted">${esc(s.views)}</span>` : ""}</span><span class="ttl">${esc(s.title)}</span>
         <span class="ex" style="-webkit-line-clamp:4">${esc(s.facts)}</span></button>`).join("")}</div>`
-        : `<div class="empty">${stFilter === WIN ? "Chưa có content win. Bấm \"+ Thêm content win\" và dán kịch bản / lời của video đã chạy tốt." : "Chưa có mục nào."}</div>`}</section>
+        : `<div class="empty">${stFilter === WIN ? "Chưa có content win. Bấm \"+ Thêm content win\" và dán kịch bản / lời của video đã chạy tốt."
+          : wins.includes(stFilter) ? "Chưa có bản tin win. Bấm \"+ Thêm content win\" và dán lời của bản tin đã chạy tốt (kênh mình hoặc kênh khác) — AI viết bản tin học cách mở, nhịp, góc kể, không chép số liệu." : "Chưa có mục nào."}</div>`}</section>
     <aside class="side-r" aria-label="Sửa content win / chất liệu">${ed ? `<div class="dt-head"><span class="eyebrow">${storyEdit === "new" ? "Thêm mới" : "Sửa"}</span></div>
       <div class="dt-body">
         <div><label class="f" for="st-type">Loại</label>
@@ -369,6 +432,7 @@ export async function render(view, ctx) {
     data.stories = st?.items || [];
     data.storyTypes = st?.types || {};
     data.storyWin = st?.win || "content_win";
+    data.storyWins = st?.wins || [data.storyWin];
     writeContentCache({ c, st });
   };
   const load = async () => {
@@ -406,6 +470,26 @@ export async function render(view, ctx) {
     }
   }
   const reload = async () => { await load(); paint(); ctx.refreshBadges(); };
+  // A1 · Bản tin: poll the background run, repaint only its status line, open the script when it lands
+  const btFollow = () => {
+    clearInterval(btTimer);
+    btTimer = setInterval(async () => {
+      if (!btRun || !el.isConnected) { clearInterval(btTimer); return; }
+      try { btRun = await api.banTinStatus(btRun.id); } catch { return; }
+      const box = el.querySelector("#bt-status");
+      if (box) box.innerHTML = btStatusLine();
+      if (btRun.status === "running") return;
+      clearInterval(btTimer);
+      if (btRun.status === "error") { toast(`Bản tin lỗi: ${btRun.error}`, true); paint(); return; }
+      await reload();
+      if (btRun.item_id && data.items.some((x) => x.id === btRun.item_id)) {
+        reviewQueue = [btRun.item_id]; openId = btRun.item_id; reviewOpen = true; editing = false; f.family = "";
+      }
+      paint();
+      toast(btRun.approved ? "Bản tin đạt đủ điều kiện · đã tự duyệt" : "Bản tin đã vào nháp · đọc rồi duyệt");
+    }, 3000);
+  };
+  if (btRun?.status === "running") btFollow();     // back on this screen while a run is still going
   const paintDetail = () => { const d = el.querySelector("#detail"); if (d) d.innerHTML = detail(openId ? data.items.find((c) => c.id === openId) : null); };
   const confirmDelete = (btn) => {
     if (btn.dataset.armed) return true;
@@ -423,7 +507,7 @@ export async function render(view, ctx) {
   });
   el.addEventListener("change", async (e) => {
     if (e.target.id === "st-type") {                 // content win shows link / views / why fields
-      const win = e.target.value === (data.storyWin || "content_win");
+      const win = winTypes().includes(e.target.value);
       el.querySelectorAll(".win-only").forEach((x) => { x.hidden = !win; });
       el.querySelector("#st-facts-l").textContent = win ? "Kịch bản / lời của video" : "Chuyện thật · ai, chuyện gì, nút thắt, câu nói đáng nhớ, kết quả";
     }
@@ -514,6 +598,28 @@ export async function render(view, ctx) {
         return;
       }
       if (t.dataset.open) { openId = t.dataset.open; editing = false; el.querySelectorAll(".ct-card").forEach((x) => x.classList.toggle("sel", x.dataset.open === openId)); paintDetail(); return; }
+      if (t.id === "bt-toggle") {
+        btOpen = !btOpen;
+        if (btOpen) {
+          btInfo = await api.banTin();
+          const live = (btInfo.runs || []).find((r) => r.status === "running");
+          if (live) { btRun = live; btFollow(); }
+        }
+        paint(); return;
+      }
+      if (t.dataset.btRevise) {
+        const id = t.dataset.btRevise;
+        const note = el.querySelector(`#bt-note-${CSS.escape(id)}`)?.value || "";
+        btRun = await api.banTinRevise(id, note);
+        btOpen = true; reviewOpen = false;
+        if (!btInfo) btInfo = await api.banTin().catch(() => null);   // the bar shows the configured length, not a guess
+        btFollow(); paint(); toast("AI đang sửa lại bản tin · theo dõi ở thanh A1 · Bản tin"); return;
+      }
+      if (t.id === "bt-run") {
+        const sec = Number(el.querySelector("#bt-sec")?.value) || undefined;
+        btRun = await api.banTinRun({ hint: el.querySelector("#bt-hint")?.value || "", seconds: sec, crawl: el.querySelector("#bt-crawl")?.value !== "0" });
+        btFollow(); paint(); return;
+      }
       if (t.id === "new-manual") { openId = null; editing = true; reviewOpen = false; paintDetail(); return; }
       if (t.hasAttribute("data-cancel")) { editing = false; paintDetail(); return; }
       if (t.dataset.edit) { editing = true; reviewOpen = false; paint(); return; }
@@ -625,5 +731,5 @@ export async function render(view, ctx) {
     if (tab === "collect" || tab === "team") { kho.load().then(paint).catch(() => {}); return; }
     if (!editing) reload();
   });
-  ctx.setCleanup(() => document.removeEventListener("keydown", onKey));
+  ctx.setCleanup(() => { document.removeEventListener("keydown", onKey); clearInterval(btTimer); });
 }

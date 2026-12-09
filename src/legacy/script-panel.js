@@ -1060,7 +1060,8 @@ export async function initScriptPanel(signal) {
       line, plan: line === "A4" ? a4Payload() : null, planner: "rules", content_id: st.content?.id || null, voice_track: useVoice ? st.voice.audio : null, lang: st.lang,
       settings: store.draftSettings || null,
       // fast 360p draft while editing; HD from the Xuất menu. A1 is built on pictures found for its lines.
-      preview: true, web_search: line === "A1", ai_images: false });
+      // A1 bản tin: AI pictures follow its own rules (data/a1-ban-tin.json → hinh → anh_minh_hoa → anh_ai)
+      preview: true, web_search: line === "A1", ai_images: st.content?.format === "ban_tin" ? null : false });
   });
   paintScriptAudio();
   $("aiw-btn").addEventListener("click", (e) => aiWrite(e.currentTarget));
