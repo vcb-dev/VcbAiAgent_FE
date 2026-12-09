@@ -565,7 +565,7 @@ function inspector(w, D) {
     body = f("Ngôn ngữ xuất", oneChip(langs.map((l) => [l.code, `${l.code.toUpperCase()} ${l.label}`]), w.lang || "vi", "data-lang"),
       "Một workflow = một tiếng (lời HuyK + phụ đề đúng tiếng đó). Muốn thêm tiếng khác thì tạo workflow mới. Outro HuyK và logo chỉ trên bản tiếng Việt.")
       + f("Giọng đọc", `<select class="in" data-k="voice"><option value="" ${!w.voice ? "selected" : ""}>Tự động theo ngôn ngữ (HuyK chuẩn từng thứ tiếng)</option>
-        ${voices.map((v) => `<option value="${esc(v.id)}" ${w.voice === v.id ? "selected" : ""}>${esc(v.label || v.id)}${v.lang ? ` (${esc(String(v.lang).toUpperCase())})` : ""}</option>`).join("")}</select>`,
+        ${voices.map((v) => `<option value="${esc(v.id)}" ${w.voice === v.id ? "selected" : ""}>${esc(v.label || v.id)}${v.multi ? " (mọi ngôn ngữ)" : v.lang ? ` (${esc(String(v.lang).toUpperCase())})` : ""}</option>`).join("")}</select>`,
       "Để trống = HuyK VN / USA / TH… theo tiếng xuất.");
   }
   if (id === "music") body = f("Nhạc nền", `<select class="in" data-k="music_track">

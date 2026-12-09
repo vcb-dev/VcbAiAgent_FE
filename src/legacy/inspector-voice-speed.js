@@ -10,12 +10,12 @@ const SPEEDS = [0.75, 1, 1.25, 1.5, 2];
 export function renderVoiceTab(s, part) {
   if (!part.vo) return '<p class="hint">Phần này chỉ có hình + nhạc (không có lời đọc).</p>';
   const isEleven = part.vo.provider?.startsWith("elevenlabs");
-  const isMinimax = part.vo.provider?.startsWith("minimax");
+  const online = { cartesia: "Cartesia", minimax: "MiniMax" }[(part.vo.provider || "").split(":")[0]] || "";
   const auto = part.emotion_override === undefined || part.emotion_override === null;
   const options = [`<option value="__auto" ${auto ? "selected" : ""}>Tự động (agent chọn) — hiện: ${esc(EMOTION_VI[part.vo.direction || ""] || part.vo.direction || "Tự nhiên")}</option>`]
     .concat(s.boot.emotions.map((t) => `<option value="${esc(t)}" ${!auto && part.emotion_override === t ? "selected" : ""}>${esc(EMOTION_VI[t] || t)} ${t ? esc(t) : ""}</option>`));
-  const chip = isMinimax ? "HuyK · MiniMax" : isEleven ? "HuyK · eleven_v4" : "giọng demo";
-  return `<div class="part-head"><h3>Giọng đọc · ${esc(part.role_label)}</h3><span class="chip ${isMinimax || isEleven ? "ok" : "warn"}">${chip}</span></div>
+  const chip = online ? `HuyK · ${online}` : isEleven ? "HuyK · eleven_v4" : "giọng demo";
+  return `<div class="part-head"><h3>Giọng đọc · ${esc(part.role_label)}</h3><span class="chip ${online || isEleven ? "ok" : "warn"}">${chip}</span></div>
     <div class="vo">${esc(part.vo_text)}</div>
     <audio controls src="${media(part.vo.audio)}" style="width:100%;margin:6px 0"></audio>
     <div class="hint">${part.vo.duration.toFixed(1)}s · ${esc(part.vo.provider)}${part.vo.direction ? ` · tag <b>${esc(part.vo.direction)}</b>` : ""}</div>
@@ -23,7 +23,7 @@ export function renderVoiceTab(s, part) {
     <select id="emotion-select" ${isEleven && !store.busy ? "" : "disabled"}>${options.join("")}</select>
     <button id="revoice-btn" class="primary" ${isEleven && !store.busy ? "" : "disabled"}>🎙 Đọc lại với cảm xúc này</button>
     <p class="hint" style="margin-top:8px">Đọc lại cả kịch bản trong 1 lượt để cảm xúc nối mạch (~10–25s, ≈ $0,07). Tag không bị đọc thành lời (đã kiểm bằng Scribe).
-      ${isMinimax ? "<br>Đoạn này đang đọc bằng giọng HuyK MiniMax." : isEleven ? "" : "<br>Chọn giọng HuyK MiniMax ở trên rồi bấm Tạo voice."}</p>`;
+      ${online ? `<br>Đoạn này đang đọc bằng giọng HuyK ${online}.` : isEleven ? "" : "<br>Chọn giọng HuyK ở mục Giọng rồi bấm Tạo voice."}</p>`;
 }
 
 export function wireVoiceTab(el, part) {

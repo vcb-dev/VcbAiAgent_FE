@@ -18,7 +18,7 @@ let editing = false;            // true = editor in the side panel (new when ope
 let storyEdit = null;           // story id, "new" or null
 let stFilter = "";              // Content win tab: filter by type
 let voicePick = "";
-const voicePicks = {};             // language -> chosen MiniMax voice id
+const voicePicks = {};             // language -> chosen HuyK voice id (Cartesia / MiniMax)
 let genCount = 5;
 let reviewQueue = [];              // ids from the last "Viết n bài"
 let reviewOpen = false;            // reading modal so new drafts are reviewed before hunting the grid
@@ -200,11 +200,12 @@ function detail(c) {
     .map((l) => `<div class="vline"><span class="r">${esc(ROLE[l.role] || l.role)}</span><span>${esc(l.vo)}</span></div>`).join("")
     : (c.lines || c.script.split("\n").filter(Boolean)).map((l, i) => `<div class="vline num"><span class="r">${i + 1}</span><span>${esc(l)}</span></div>`).join("");
   const langs = Object.entries(data.languages);
-  const mm = data.minimax?.active ? data.minimax : null;
-  // MiniMax: every language row has its own HuyK voice (a Vietnamese voice reading English is not native)
+  const hv = data.voice || data.minimax;
+  const mm = hv?.active ? hv : null;
+  // Cartesia: one HuyK clone reads every language (multi). MiniMax: each language row has its own HuyK voice.
   const vsel = (code) => {
     if (!mm) return "";
-    const own = mm.voices.filter((v) => v.lang === code);
+    const own = mm.voices.filter((v) => v.lang === code || v.multi);
     const list = own.length ? own : mm.voices.filter((v) => v.lang === "vi");
     const pick = voicePicks[code] || mm.by_lang[code] || list[0]?.id;
     return `<select class="in" data-vsel="${code}" style="width:150px;min-height:30px;font-size:12.5px" aria-label="Giọng ${esc(code)}" title="${own.length ? "Giọng HuyK cho tiếng này" : "Chưa có giọng HuyK riêng cho tiếng này — dùng giọng Việt"}">
@@ -521,7 +522,7 @@ export async function render(view, ctx) {
         t.disabled = true; t.textContent = "Đang tạo…";
         const code = t.dataset.voice;
         voicePick = el.querySelector("#d-omni")?.value || voicePick;
-        const chosen = el.querySelector(`[data-vsel="${code}"]`)?.value || voicePicks[code] || (data.minimax?.active ? "" : voicePick);
+        const chosen = el.querySelector(`[data-vsel="${code}"]`)?.value || voicePicks[code] || ((data.voice || data.minimax)?.active ? "" : voicePick);
         await api.contentVoice(openId, code, chosen); await reload(); toast("Đã tạo voice"); return;
       }
       if (t.dataset.job) {

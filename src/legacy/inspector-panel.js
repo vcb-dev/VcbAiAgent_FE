@@ -4,7 +4,7 @@ import { isVi } from "./i18n.js";
 const ZERO = () => (isVi() ? "0đ" : "$0");
 import { esc, fmtTime, media, money, GEN_LABEL, STATUS_CHIP, STATUS_LABEL } from "./format-helpers.js";
 import { renderSpeedTab, renderVoiceTab, wireSpeedTab, wireVoiceTab } from "./inspector-voice-speed.js";
-import { ensureMiniMaxVoices, mountVoiceStudio } from "./script-panel.js";
+import { ensureHuykVoices, mountVoiceStudio } from "./script-panel.js";
 import { openWebSearch } from "./web-search.js";
 
 const TABS = [["scene", "Cảnh"], ["voice", "Giọng"], ["speed", "Cắt & khung"]];
@@ -94,7 +94,7 @@ function renderVoiceStudio(s) {
     el.innerHTML = `<div id="voice-studio"></div><div id="voice-part"></div>`;
     mountVoiceStudio(el.querySelector("#voice-studio"));
   }
-  ensureMiniMaxVoices();
+  ensureHuykVoices();
   const part = currentPart();
   const partEl = el.querySelector("#voice-part");
   const html = s.job && part?.vo ? renderVoiceTab(s, part) : "";
