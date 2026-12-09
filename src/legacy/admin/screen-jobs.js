@@ -209,15 +209,9 @@ function planForm(auto, s) {
   const lang = langs[0] || "vi";
   const fam = (s.families && s.families[0]) || "A4";
   const curVoice = s.voice || "";
-  const voiceList = (auto.voices && auto.voices.length) ? auto.voices : [
-    { id: "HuyK_VN_4720ecdb", label: "HuyK VN · giọng Việt chính", lang: "vi" },
-    { id: "HuyK_USA_c0f8e735", label: "HuyK USA", lang: "en" },
-    { id: "HuyK_TH_e26deb62", label: "HuyK TH", lang: "th" },
-    { id: "HuyK_TBN_71a9c0d2", label: "HuyK TBN", lang: "es" },
-    { id: "Huyk_JP_4548aedc", label: "HuyK JP", lang: "ja" },
-  ];
+  const voiceList = auto.voices || [];   // Cartesia clones (every language) + MiniMax backup + local OmniVoice
   const voiceOptions = voiceList.map((v) =>
-    `<option value="${esc(v.id)}" ${curVoice === v.id ? "selected" : ""}>${esc(v.label || v.id)}${v.lang ? ` (${esc(v.lang.toUpperCase())})` : ""}</option>`
+    `<option value="${esc(v.id)}" ${curVoice === v.id ? "selected" : ""}>${esc(v.label || v.id)}${v.multi ? " (mọi ngôn ngữ)" : v.lang ? ` (${esc(v.lang.toUpperCase())})` : ""}</option>`
   ).join("");
   const langChips = (auto.languages || [{ code: "vi", label: "Tiếng Việt", voice: true, outro: true }]).map((l) =>
     `<label class="chip" style="cursor:pointer;min-height:32px" title="${l.voice ? "Có giọng HuyK" : "Chưa có giọng HuyK cho ngôn ngữ này"}${l.outro ? " · có outro" : ""}">
