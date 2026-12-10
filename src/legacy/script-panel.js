@@ -177,7 +177,14 @@ function paintVoice() {
   sel.disabled = false;
   const chips = $("huyk-voices");
   if (chips) {
-    chips.innerHTML = voices.map((v) => `<button type="button" class="small-btn ${v.id === pick ? "on" : ""}" data-huyk-voice="${esc(v.id)}" title="${esc(tag(v))}">${esc(v.label)}${v.engine === "minimax" ? ' <span class="hint" style="opacity:.6">· MM</span>' : ''}</button>`).join("");
+    const chipOf = (v) => `<button type="button" class="small-btn ${v.id === pick ? "on" : ""}" data-huyk-voice="${esc(v.id)}" title="${esc(tag(v))}">${esc(v.label)}</button>`;
+    const ctList = voices.filter((v) => (v.engine || "cartesia") === "cartesia");
+    const mmList = voices.filter((v) => v.engine === "minimax");
+    const section = (title, list) => list.length
+      ? `<div class="hint" style="font-size:11px;letter-spacing:.04em;opacity:.7;margin:6px 0 4px">${title}</div>
+         <div class="chips" style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px">${list.map(chipOf).join("")}</div>`
+      : "";
+    chips.innerHTML = `${section("CARTESIA", ctList)}${section("MINIMAX", mmList)}`;
   }
   // Nhãn engine theo voice đang chọn (không phải engine mặc định của hệ thống).
   const head = $("voice-engine");
