@@ -162,20 +162,29 @@ function paintVoice() {
       <input type="radio" name="voice-pick" value="${esc(lang)}" ${st.voice?.audio === v.audio ? "checked" : ""}>
       Voice có sẵn · ${esc(lang.toUpperCase())} · ${(v.duration || 0).toFixed(1)}s · ${v.uploaded ? "file tải lên" : esc((v.provider || "").split(":")[0])}</label>`).join("")
     : st.voice ? "" : '<div class="hint">Kịch bản này chưa có voice — chọn giọng HuyK rồi bấm "Tạo voice".</div>';
-  const head = $("voice-engine");
-  if (head) head.textContent = `Giọng HuyK · ${engineLabel()}`;
-  // No voice listed yet (no key, or the list is loading): "" lets the server pick HuyK's voice for the language.
-  const voices = st.hv?.voices?.length ? st.hv.voices : [{ id: "", label: "Giọng HuyK mặc định", multi: true }];
+  // Gộp voices từ cả Cartesia + MiniMax (voices_all có engine tag). Nếu BE chưa trả voices_all,
+  // fallback về list cũ. Lọc theo lang hiện tại: VI → chỉ hiện voice vi hoặc multi; JA → chỉ voice ja; ...
+  const allVoices = st.hv?.voices_all?.length ? st.hv.voices_all
+                                              : (st.hv?.voices?.length ? st.hv.voices : [{ id: "", label: "Giọng HuyK mặc định", multi: true }]);
+  const voices = allVoices.filter((v) => v.multi || !v.lang || v.lang === st.lang || !st.lang);
   const byLang = st.hv?.by_lang || {};
   const sel = $("omni-voice");
   const preferred = byLang[st.lang] || byLang.vi || voices[0]?.id;
   const pick = voices.some((v) => v.id === sel.value) ? sel.value : preferred;
-  const tag = (v) => (v.multi ? "mọi ngôn ngữ" : (v.lang || "").toUpperCase());
+  const engTag = (v) => (v.engine ? ` · ${v.engine === "minimax" ? "MiniMax" : "Cartesia"}` : "");
+  const tag = (v) => `${v.multi ? "mọi ngôn ngữ" : (v.lang || "").toUpperCase()}${engTag(v)}`;
   sel.innerHTML = voices.map((v) => `<option value="${esc(v.id)}" ${v.id === pick ? "selected" : ""}>${esc(v.label)} · ${tag(v)}</option>`).join("");
   sel.disabled = false;
   const chips = $("huyk-voices");
   if (chips) {
-    chips.innerHTML = voices.map((v) => `<button type="button" class="small-btn ${v.id === pick ? "on" : ""}" data-huyk-voice="${esc(v.id)}">${esc(v.label)}</button>`).join("");
+    chips.innerHTML = voices.map((v) => `<button type="button" class="small-btn ${v.id === pick ? "on" : ""}" data-huyk-voice="${esc(v.id)}" title="${esc(tag(v))}">${esc(v.label)}${v.engine === "minimax" ? ' <span class="hint" style="opacity:.6">· MM</span>' : ''}</button>`).join("");
+  }
+  // Nhãn engine theo voice đang chọn (không phải engine mặc định của hệ thống).
+  const head = $("voice-engine");
+  if (head) {
+    const pickedVoice = voices.find((v) => v.id === pick);
+    const eng = pickedVoice?.engine === "minimax" ? "MiniMax" : pickedVoice?.engine === "cartesia" ? "Cartesia" : engineLabel();
+    head.textContent = `Giọng HuyK · ${eng}`;
   }
   const v = st.voice;
   $("voice-player").innerHTML = v ? `<audio controls preload="metadata" src="${esc(media(v.audio))}" style="width:100%;height:34px"></audio>
