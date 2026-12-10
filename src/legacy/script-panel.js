@@ -163,10 +163,15 @@ function paintVoice() {
       Voice có sẵn · ${esc(lang.toUpperCase())} · ${(v.duration || 0).toFixed(1)}s · ${v.uploaded ? "file tải lên" : esc((v.provider || "").split(":")[0])}</label>`).join("")
     : st.voice ? "" : '<div class="hint">Kịch bản này chưa có voice — chọn giọng HuyK rồi bấm "Tạo voice".</div>';
   // Gộp voices từ cả Cartesia + MiniMax (voices_all có engine tag). Nếu BE chưa trả voices_all,
-  // fallback về list cũ. Lọc theo lang hiện tại: VI → chỉ hiện voice vi hoặc multi; JA → chỉ voice ja; ...
+  // fallback về list cũ. KHÔNG lọc theo lang nữa — hiện hết để user chọn tự do; tag lang nằm
+  // trong title/label để phân biệt. Sắp voice khớp lang hiện tại lên đầu.
   const allVoices = st.hv?.voices_all?.length ? st.hv.voices_all
                                               : (st.hv?.voices?.length ? st.hv.voices : [{ id: "", label: "Giọng HuyK mặc định", multi: true }]);
-  const voices = allVoices.filter((v) => v.multi || !v.lang || v.lang === st.lang || !st.lang);
+  const voices = [...allVoices].sort((a, b) => {
+    const am = a.multi || a.lang === st.lang ? 0 : 1;
+    const bm = b.multi || b.lang === st.lang ? 0 : 1;
+    return am - bm;
+  });
   const byLang = st.hv?.by_lang || {};
   const sel = $("omni-voice");
   const preferred = byLang[st.lang] || byLang.vi || voices[0]?.id;
