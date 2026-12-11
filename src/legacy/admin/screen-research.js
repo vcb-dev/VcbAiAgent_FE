@@ -1,6 +1,6 @@
 // Nghiên cứu đối thủ: thêm kênh (link) → TikHub crawl → AI gắn tag (content / sản phẩm, tuyến, loại SP) → video win
 // → đọc kịch bản (phụ đề / Whisper / Gemini) → AI viết 3 bản HuyK → lưu vào Kho content / dựng video.
-import { api, esc, swr, toast } from "./admin-api.js";
+import { api, esc, swr, toast, topicName, topicsForFamily } from "./admin-api.js";
 import * as DR from "./date-range.js";
 
 const PF = { tiktok: ["TT", "#E11D48", "TikTok"], douyin: ["DY", "#7C3AED", "Douyin"], instagram: ["IG", "#C13584", "Instagram"],
@@ -185,9 +185,11 @@ function remixView(v, d, products) {
   const vs = r.variants || [];
   const cur = vs[Math.min(st.opt, Math.max(0, vs.length - 1))];
   const fam = st.fam2 || r.params?.family || t.family || "A1";
-  const topic = st.topic || r.params?.topic || (d.topics.includes(t.topic) ? t.topic : d.topics[0]);
+  const topicPool = topicsForFamily(d.topics, fam).map(topicName);
+  const topic = st.topic || r.params?.topic || (topicPool.includes(t.topic) ? t.topic : topicPool[0]);
   const srcName = { caption: "phụ đề của nền tảng", whisper: "Whisper trên máy", elevenlabs: "ElevenLabs", none: "không có lời thoại · đọc từ caption" };
   const savedId = cur ? (r.saved || {})[String(st.opt)] : null;
+  const purpose = st.purpose || r.params?.purpose || "idea";
   return `<div class="page rs"><a class="btn sm" href="#/research" style="align-self:flex-start">← Danh sách video</a>
     <div class="rs-wrap">
     <section class="box rs-src">
@@ -214,7 +216,12 @@ function remixView(v, d, products) {
       <div class="rs-rtabs"><div class="seg" role="group" aria-label="Chế độ">${(modeOf(v) === "design" ? [["design", "Redesign · bản thiết kế"], ["script", "Convert content"]] : [["script", "Convert content"], ["design", "Redesign · bản thiết kế"]]).map(([k2, l]) => `<button type="button" aria-pressed="${modeOf(v) === k2}" data-rtab="${k2}">${l}${k2 === "design" && (v.designs || []).length ? ` <span class="mono n">${v.designs.length}</span>` : ""}</button>`).join("")}</div></div>
       ${modeOf(v) === "design" ? designPanel(v) : `<div class="pad rs-ctl">
         <label class="small muted">Tuyến<select class="in" data-rx="fam2">${Object.keys(FAMN).map((f) => `<option value="${f}" ${fam === f ? "selected" : ""}>${f} · ${FAMN[f]}</option>`).join("")}</select></label>
-        <label class="small muted">Chủ đề<select class="in" data-rx="topic">${d.topics.map((x) => `<option ${topic === x ? "selected" : ""}>${esc(x)}</option>`).join("")}</select></label>
+        <label class="small muted">Chủ đề<select class="in" data-rx="topic">${topicsForFamily(d.topics, fam).map((x) => {
+          const n = topicName(x); return `<option ${topic === n ? "selected" : ""}>${esc(n)}</option>`;
+        }).join("")}</select></label>
+        <label class="small muted">Cách dùng video<select class="in" data-rx="purpose" title="Lấy ý tưởng: chỉ học câu hỏi và cơ chế giữ người xem, viết bài HuyK mới. Bình luận: HuyK kể lại / nêu quan điểm về chính câu chuyện gốc.">
+          <option value="idea" ${purpose === "idea" ? "selected" : ""}>Lấy ý tưởng · viết bài mới</option>
+          <option value="retell" ${purpose === "retell" ? "selected" : ""}>Bình luận chuyện gốc</option></select></label>
         <label class="small muted">Gắn sản phẩm<select class="in" data-rx="sku"><option value="">Không gắn SPU</option>${products.map((p) => `<option value="${esc(p.sku)}" ${(st.sku || r.params?.sku) === p.sku ? "selected" : ""}>${esc(p.sku)} · ${esc((p.name || "").slice(0, 40))}</option>`).join("")}</select></label>
         <label class="small muted">Độ dài (giây)<input class="in" type="number" min="0" max="900" step="5" data-rx="secs" list="rs-secs" style="width:110px"
           placeholder="Tự do" value="${st.secs ?? r.params?.seconds ?? ""}" title="Để trống = tự do, AI kể trọn câu chuyện"><datalist id="rs-secs">${[30, 45, 60, 90, 120, 180].map((x) => `<option value="${x}">`).join("")}</datalist></label>
@@ -226,7 +233,9 @@ function remixView(v, d, products) {
         <div class="pad rs-sec"><span class="small muted">Tiêu đề</span><b class="rs-title">${esc(cur.title)}</b><p class="small muted" style="white-space:pre-wrap;margin:0">${esc(cur.positioning || "")}</p></div>
         <div class="pad rs-lines">${(cur.storyboard || []).filter((l) => l.vo || l.role !== "OUTRO").map((l) => `<div class="rs-line"><span class="rs-role ${ROLE[l.role] || ""}">${esc(l.role.replace("_", " "))}</span><span>${esc(l.vo || "(outro)")}</span></div>`).join("")}</div>
         <details class="pad rs-sec"><summary class="small"><b>3 phương án hook · caption</b></summary>${(cur.hooks || []).map((h) => `<div class="rs-why"><i></i><span>${esc(h)}</span></div>`).join("")}<p class="small muted" style="white-space:pre-wrap">${esc(cur.caption || "")}</p></details>
-        <div class="rs-note small"><b>Bám câu chuyện gốc:</b> HuyK kể lại, nêu quan điểm, hoặc chuyển cốt truyện sang nghề kim hoàn; lời viết mới, không dịch nguyên văn. Hình lấy từ Kho footage. Chỗ ghi [CẦN XÁC NHẬN] là dữ kiện cần anh kiểm tra.</div>
+        <div class="rs-note small">${(cur.purpose || r.params?.purpose) === "idea"
+          ? "<b>Bài mới từ ý tưởng:</b> chỉ học câu hỏi và cơ chế giữ người xem của video gốc; không dùng nhân vật, tình tiết, lời của họ."
+          : "<b>Bám câu chuyện gốc:</b> HuyK kể lại, nêu quan điểm, hoặc chuyển cốt truyện sang nghề kim hoàn; lời viết mới, không dịch nguyên văn."} Hình lấy từ Kho footage. Chỗ ghi [CẦN XÁC NHẬN] là dữ kiện cần anh kiểm tra.</div>
         <div class="pad rs-foot">${savedId ? `<a class="btn" href="#/content">Mở trong Kho content</a>` : `<button class="btn" type="button" data-rsave="${st.opt}">Lưu vào Kho content</button>`}
           <div style="flex:1"></div><button class="btn pri" type="button" data-rbuild="${st.opt}">Dựng video ngay</button></div>`
       : `<div class="empty">${st.busy ? "AI đang viết 3 bản HuyK (khoảng 15–30 giây)…" : "Chọn tuyến, chủ đề, sản phẩm rồi bấm “Viết 3 bản HuyK”."}</div>`}`}
@@ -323,7 +332,11 @@ export async function render(view, ctx) {
     try {
       if (t.dataset.rf) { st[t.dataset.rf] = t.dataset.rf === "days" ? +t.value : t.value; st.shown = 48; paint(); return; }
       if (t.dataset.dx) { st[t.dataset.dx] = t.value; if (t.dataset.dx === "vres" || t.dataset.dx === "vmot") paint(); return; }
-      if (t.dataset.rx) { st[t.dataset.rx] = t.dataset.rx === "secs" ? (t.value === "" ? "" : Math.max(0, +t.value)) : t.value; return; }
+      if (t.dataset.rx) {
+        st[t.dataset.rx] = t.dataset.rx === "secs" ? (t.value === "" ? "" : Math.max(0, +t.value)) : t.value;
+        if (t.dataset.rx === "fam2") { st.topic = ""; paint(); } // chủ đề phải thuộc tuyến vừa chọn
+        return;
+      }
       if (t.hasAttribute("data-rsched")) {
         const x = t.value;
         d.settings = await api.researchSettings(x === "off" ? { mode: "off" } : x === "daily" ? { mode: "daily" } : { mode: "interval", every_h: +x.slice(1) });
@@ -376,9 +389,12 @@ export async function render(view, ctx) {
       if (t.dataset.ropt !== undefined) { st.opt = +t.dataset.ropt; paint(); return; }
       if (t.hasAttribute("data-rremix")) {
         const r = v.remix || {}, tg = v.tags || {};
+        const fam = st.fam2 || r.params?.family || tg.family || "A1";
+        const pool = topicsForFamily(d.topics, fam).map(topicName);
+        const topic = [st.topic, r.params?.topic, tg.topic].find((x) => x && pool.includes(x)) || pool[0] || "";
         st.busy = true; paint();
         try {
-          await api.researchRemix(st.key, { family: st.fam2 || r.params?.family || tg.family || "", topic: st.topic || r.params?.topic || "",
+          await api.researchRemix(st.key, { family: fam, topic, purpose: st.purpose || r.params?.purpose || "idea",
             sku: st.sku || r.params?.sku || "", seconds: +(st.secs ?? r.params?.seconds ?? 0) || 0 });
           st.opt = 0; await loadV(); toast("Đã viết 3 bản HuyK");
         } finally { st.busy = false; paint(); }

@@ -6,7 +6,15 @@ import { actions, store, toast } from "./editor-store.js";
 import { esc, media } from "./format-helpers.js";
 
 const FAM = { A1: "A1 · Mass traffic", A2: "A2 · Kiến thức", A3: "A3 · Niềm tin", A4: "A4 · Chế tác", A5: "A5 · Hero" };
-const st = { items: [], omni: null, hv: null, langs: {}, content: null, voice: null, scriptAtVoice: "", lang: "vi", trSeq: 0, a4: null, huyk: [] };
+const RMX_ANGLES = { ke_lai: "HuyK kể lại câu chuyện", quan_diem: "Quan điểm HuyK", chuyen_nghe: "Chuyển vào nghề kim hoàn" };
+const st = { items: [], topics: [], omni: null, hv: null, langs: {}, content: null, voice: null, scriptAtVoice: "", lang: "vi", trSeq: 0, a4: null, huyk: [],
+  rmx: [], rmxWait: 0, signal: null, a2: { kho: true, vcbi: true, web: true, ai: true }, a2status: null };
+// Tuyến A2: chọn content A2 là dựng được, không chọn template. Mỗi cảnh tự lấy hình khớp câu thoại theo thứ tự nguồn
+// bên dưới (Kho trước; thiếu mới tìm web + VCBI). Ảnh AI bật sẵn nhưng chỉ lấp cảnh không còn hình thật nào (không cho
+// cảnh Chứng minh); cảnh vẫn trống thì HuyK nói câu đó — không để thẻ trống.
+const A2_SRC = { kho: "Kho ảnh / video (theo chủ đề, main topic, tên thư mục / file)", web: "Nguồn web (bảo tàng, báo, Wikimedia…)",
+  vcbi: "VCBI · video MXH đã cào", ai: "Ảnh AI lấp cảnh còn thiếu" };
+const isA2Line = () => st.content?.family === "A2";
 const LANG_NAMES = { vi: "Tiếng Việt", en: "English", th: "ไทย · Thái", ja: "日本語 · Nhật", id: "Indonesia", zh: "中文 · Đài Loan", es: "Español" };
 // HuyK's online voice (Cartesia, MiniMax as backup): /api/voice/status → `voice`; `minimax` is the old name of it.
 const hvOf = (vs) => vs?.voice || vs?.minimax || null;
@@ -25,20 +33,37 @@ export function scriptForm(boot) {
       <div id="content-voice-dur" class="hint"></div>
       <details class="aiw-fold"><summary>AI viết kịch bản</summary>
         <div class="aiw">
-          <textarea id="aiw-topic" rows="2" placeholder="Chủ đề, VD: Viên kim cương Hope" aria-label="Chủ đề cho AI viết"></textarea>
           <div class="aiw-row"><select id="aiw-family" aria-label="Tuyến nội dung">${Object.keys(FAM).map((f) => `<option value="${f}">${f}</option>`).join("")}</select>
-            <label class="aiw-chk"><input type="checkbox" id="aiw-web" checked> Tìm mạng</label>
+            <select id="aiw-topic-pick" aria-label="Chủ đề của tuyến" style="flex:1;min-width:0"><option value="">Đang tải chủ đề…</option></select></div>
+          <input id="aiw-topic-new" type="text" maxlength="80" placeholder="Tên chủ đề mới cho tuyến" aria-label="Tên chủ đề mới" hidden>
+          <div class="aiw-row" id="aiw-main-row" hidden><select id="aiw-main" aria-label="Main topic" style="flex:1;min-width:0"
+            title="Chọn main topic: bài bám hướng dẫn của nó, AI ưu tiên tư liệu Kho xếp trong main topic này"></select></div>
+          <textarea id="aiw-topic" rows="2" placeholder="Ý tưởng cụ thể trong chủ đề (tuỳ chọn), VD: Viên kim cương Hope" aria-label="Ý tưởng cho AI viết"></textarea>
+          <div class="aiw-row"><label class="aiw-chk" title="Kho sưu tầm có đủ tư liệu cho ý tưởng thì AI dùng Kho, không tìm mạng (đỡ phí)"><input type="checkbox" id="aiw-web" checked> Tìm mạng khi Kho thiếu</label>
             <button id="aiw-btn" class="small-btn aiw-go" type="button">Viết</button></div>
-          <div id="aiw-hint" class="hint"></div></div></details></div>
+          <div id="aiw-team" class="hint" hidden></div>
+          <div id="aiw-hint" class="hint"></div></div></details>
+      <details class="aiw-fold" id="rmx-fold"><summary>Viết lại từ video trong Kho</summary>
+        <div class="aiw">
+          <select id="rmx-video" aria-label="Video hay trong Kho ảnh / video"><option value="">Đang tải video trong Kho…</option></select>
+          <div id="rmx-info" class="hint"></div>
+          <div class="aiw-row"><select id="rmx-family" aria-label="Tuyến nội dung">${Object.keys(FAM).map((f) => `<option value="${f}">${f}</option>`).join("")}</select>
+            <select id="rmx-topic" aria-label="Chủ đề của tuyến" style="flex:1;min-width:0"><option value="">Đang tải chủ đề…</option></select></div>
+          <div class="aiw-row"><select id="rmx-angle" aria-label="Cách viết lại" style="flex:1;min-width:0">
+              ${Object.entries(RMX_ANGLES).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("")}</select>
+            <button id="rmx-btn" class="small-btn aiw-go" type="button">Viết lại</button></div>
+          <textarea id="rmx-note" rows="2" maxlength="600" placeholder="Ghi chú cho AI (tuỳ chọn), VD: nhấn vào chi tiết chữ khắc" aria-label="Ghi chú cho AI viết lại"></textarea>
+          <div id="rmx-hint" class="hint">Đưa video hay vào Kho ảnh / video (tải file hoặc dán link), chọn ở đây: AI viết lại theo giọng HuyK, video dựng bằng chính các đoạn của video gốc.</div></div></details></div>
     <div class="step-card">${stepHead(2, "Cảnh")}
       <select id="product-select" aria-label="Bộ footage sản phẩm"><option value="">— Chọn mã sản phẩm —</option>
         ${boot.products.map((p) => `<option value="${p.sku}">${esc(p.sku)} · ${esc((p.name || "").replace(/-/g, " "))}</option>`).join("")}</select>
       <div id="product-steps" class="hint ell"></div>
-      <select id="line-select" class="hidden" aria-hidden="true"><option value="A4" selected>A4</option></select>
-      <label class="field">Template
+      <select id="line-select" class="hidden" aria-hidden="true"><option value="A4" selected>A4</option><option value="A2">A2</option></select>
+      <label class="field" id="template-field">Template
         <select id="template-select" aria-label="Template dựng"><option value="">— Chọn template —</option>
           ${boot.templates.map((t) => `<option value="${esc(t.id)}">${esc(t.label)}</option>`).join("")}</select></label>
-      <div id="a4-route"></div></div>
+      <div id="a4-route"></div>
+      <div id="a2-opts" class="a2-opts hidden"></div></div>
     <div class="step-card">${stepHead(3, "Âm thanh")}
       <div id="script-audio"></div></div>
     <button id="build-btn" class="primary">Dựng video</button>
@@ -263,7 +288,8 @@ function pickContent(id) {
     $("script-input").value = c.script;
     applyLang();
     if (c.sku && store.boot.products.some((p) => p.sku === c.sku)) $("product-select").value = c.sku;
-    $("content-meta").innerHTML = `${esc(c.topic)}${c.kind ? ` · dùng chung mọi ${esc(c.kind)}` : ""}`;
+    $("content-meta").innerHTML = `${esc(c.topic)}${c.kind ? ` · dùng chung mọi ${esc(c.kind)}` : ""}`
+      + (c.format === "remix" ? ` · viết lại từ video Kho${c.remix?.lines ? `, ${c.remix.lines_matched || 0}/${c.remix.lines} câu chiếu đoạn video gốc` : ""}` : "");
     $("content-fam").innerHTML = `<span class="fam ${esc(c.family)}">${esc(c.family)}</span>`;
     const a1 = c.family === "A1" && (store.boot?.templates || []).find((t) => isA1Template(t) && !needsProduct(t));
     if (a1 && !isA1Template(selectedTemplate())) {         // A1 script: open on the A1 template, not A4's
@@ -277,21 +303,91 @@ function pickContent(id) {
     $("content-fam").innerHTML = "";
     paintContentDur();
   }
-  if (c && FAM[c.family]) $("aiw-family").value = c.family;
+  if (c && FAM[c.family]) { $("aiw-family").value = c.family; paintAiTopics(c.topic); }
+  paintLine();
   showSteps();
   paintVoice();
 }
 
-/** Topic typed by the editor → AI looks it up on the web → 5A script, saved in Kho content as a draft, picked here. */
+/** Content A2 → tuyến A2: không chọn template, mỗi cảnh tự lấy footage khớp câu thoại (Kho → web + VCBI). */
+function paintLine() {
+  const a2 = isA2Line();
+  $("line-select").value = a2 ? "A2" : "A4";
+  $("a4-route").classList.toggle("hidden", a2);
+  $("template-field").classList.toggle("hidden", a2);
+  const box = $("a2-opts");
+  box.classList.toggle("hidden", !a2);
+  if (!a2) { box.innerHTML = ""; return; }
+  const off = st.a2status && !st.a2status.vcbi?.enabled;
+  const cap = st.a2status?.vcbi_max_dl;
+  box.innerHTML = `<div class="hint"><b>Tuyến A2 · Chuyên gia</b> — không cần chọn template hay mã sản phẩm: mỗi cảnh tự lấy hình khớp câu thoại.
+      Kho ảnh / video trước (cùng chủ đề, main topic của bài, tên thư mục / tên file khớp); cảnh nào Kho chưa có mới tìm web và VCBI.
+      Hình / video cào về được lưu vào Kho (thư mục của bài) trước khi timeline hiện ra. Cảnh vẫn không có hình: ảnh AI, rồi HuyK nói câu đó.</div>
+    <div class="a2-src-list">${Object.entries(A2_SRC).map(([k, label]) => {
+      const dis = k === "vcbi" && off;
+      return `<label class="aiw-chk a2-src"><input type="checkbox" data-a2src="${k}" ${st.a2[k] && !dis ? "checked" : ""} ${dis ? "disabled" : ""}> ${esc(label)}${
+        dis ? ' <span class="muted">· chưa cấu hình</span>' : k === "vcbi" && cap != null ? ` <span class="muted">· tải tối đa ${cap} video / lần dựng (tính phí)</span>` : ""}</label>`;
+    }).join("")}</div>
+    <div class="hint">Tìm và tải footage mất khoảng 1–3 phút. Cảnh thiếu hình khớp có nút “Cào thêm từ VCBI” trên timeline.</div>`;
+}
+
+const NEW_TOPIC = "__new";
+
+/** Topics the AI may write for a line: the line's own topics and the old ones not tied to a line. */
+function topicNamesFor(fam) {
+  return (st.topics || []).filter((t) => typeof t === "string" || !t.family || t.family === fam)
+    .map((t) => (typeof t === "string" ? t : t.name)).filter(Boolean);
+}
+
+function paintAiTopics(prefer = "") {
+  const sel = $("aiw-topic-pick");
+  if (!sel) return;
+  const fam = $("aiw-family").value;
+  const names = topicNamesFor(fam);
+  const cur = prefer || sel.value;
+  sel.innerHTML = names.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join("")
+    + `<option value="${NEW_TOPIC}">＋ Chủ đề mới cho ${esc(fam)}…</option>`;
+  sel.value = names.includes(cur) ? cur : (names[0] || NEW_TOPIC);
+  $("aiw-topic-new").hidden = sel.value !== NEW_TOPIC;
+  paintAiMains();
+}
+
+/** Main topic đang dùng của chủ đề đang chọn (GET /api/content trả kèm từng chủ đề); chủ đề chưa có thì ẩn ô. */
+function paintAiMains() {
+  const sel = $("aiw-main");
+  if (!sel) return;
+  const fam = $("aiw-family").value;
+  const topic = $("aiw-topic-pick").value;
+  const list = (st.topics || []).filter((t) => typeof t === "object" && t.name === topic);
+  const mains = (list.find((t) => t.family === fam) || list.find((t) => !t.family))?.main_topics || [];
+  const cur = sel.value;
+  sel.innerHTML = `<option value="">Main topic: AI tự chọn</option>`
+    + mains.map((m) => `<option value="${esc(m.id)}" title="${esc(m.central_question || "")}">${esc(m.name)}</option>`).join("");
+  sel.value = mains.some((m) => m.id === cur) ? cur : "";
+  $("aiw-main-row").hidden = topic === NEW_TOPIC || !mains.length;
+}
+
+/** A topic of the line (or a new one, created first) + the editor's idea → AI looks it up on the web → 5A script,
+ *  saved in Kho content as a draft, picked here. */
 async function aiWrite(btn) {
-  const topic = $("aiw-topic").value.trim();
-  if (topic.length < 3) { toast("Nhập chủ đề cho AI viết"); $("aiw-topic").focus(); return; }
+  const fam = $("aiw-family").value;
+  const isNew = $("aiw-topic-pick").value === NEW_TOPIC;
+  const topic = isNew ? $("aiw-topic-new").value.trim() : $("aiw-topic-pick").value;
+  if (isNew && (topic.length < 2 || topic.length > 80)) { toast("Nhập tên chủ đề mới (2–80 ký tự)"); $("aiw-topic-new").focus(); return; }
+  if (!topic) { toast("Chọn chủ đề cho AI viết"); $("aiw-topic-pick").focus(); return; }
+  const idea = $("aiw-topic").value.trim();
   const web = $("aiw-web").checked;
+  const main = isNew ? "" : ($("aiw-main")?.value || "");
   btn.disabled = true; btn.textContent = "⏳ Đang viết…";
-  $("aiw-hint").innerHTML = `<span class="aiw-busy"></span>${web ? "AI đang tìm thông tin trên mạng rồi viết kịch bản" : "AI đang viết kịch bản"} · khoảng ${web ? "40–90" : "20–40"} giây`;
+  $("aiw-hint").innerHTML = `<span class="aiw-busy"></span>${web ? "AI đọc tư liệu trong Kho (thiếu mới tìm mạng) rồi viết kịch bản" : "AI đọc tư liệu trong Kho rồi viết kịch bản"} · khoảng ${web ? "30–90" : "20–40"} giây`;
   try {
+    if (isNew) {                                   // the line gets the topic first, so the script is filed under it
+      const added = await api.contentTopicAdd(topic, fam);
+      st.topics = added.topics || st.topics;
+      paintAiTopics(topic);
+    }
     const res = await fetch("/api/content/write", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ topic, family: $("aiw-family").value, sku: $("product-select").value || "", web }) });
+      body: JSON.stringify({ topic, idea, family: fam, sku: $("product-select").value || "", web, main_topic_id: main }) });
     const r = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(r.detail || res.statusText);
     st.items = [r, ...st.items.filter((x) => x.id !== r.id)];
@@ -299,11 +395,158 @@ async function aiWrite(btn) {
     $("content-select").value = r.id;
     pickContent(r.id);
     const src = r.research?.sources || [];
-    $("aiw-hint").innerHTML = `✓ Đã viết <b>${esc(r.title)}</b> · lưu nháp trong Kho content${src.length ? ` · ${src.length} nguồn: ` + src.slice(0, 4).map((x) =>
-      `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title || "nguồn")}</a>`).join(", ") : web ? " · không tìm được nguồn, AI viết theo hiểu biết chung — nên kiểm tra lại dữ kiện" : ""}`;
+    const refs = r.source_refs || [];
+    const nLink = refs.filter((x) => x.type === "link").length;
+    const nPost = refs.filter((x) => x.type === "team_item" || x.type === "kho_item").length;
+    const fromKho = r.research?.via === "kho";
+    const kho = [nLink ? `${nLink} link` : "", nPost ? `${nPost} bài viết tay` : ""].filter(Boolean).join(" + ");
+    $("aiw-hint").innerHTML = `✓ Đã viết <b>${esc(r.title)}</b> · lưu nháp trong Kho content${kho ? ` · dùng ${kho} trong Kho${r.research?.subject ? ` (${esc(r.research.subject)})` : ""}` : ""}${fromKho ? " · Kho đủ tư liệu nên không tìm mạng"
+      : src.length ? ` · ${src.length} nguồn web: ` + src.slice(0, 4).map((x) =>
+        `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title || "nguồn")}</a>`).join(", ")
+        : web && !kho ? " · không tìm được nguồn, AI viết theo hiểu biết chung — nên kiểm tra lại dữ kiện" : ""}`;
   } catch (err) {
     $("aiw-hint").innerHTML = `<span style="color:var(--warn)">AI viết lỗi: ${esc(err.message)}</span>`;
   } finally { btn.disabled = false; btn.textContent = "✨ AI viết kịch bản"; }
+}
+
+// ---------- Viết lại từ video trong Kho (AI video_remix) ----------
+// Video hay (tải lên hoặc link video) trong Kho ảnh / video → máy nghe lời thoại có mốc thời gian (Whisper trên máy,
+// miễn phí) + dò cảnh → AI viết lại theo giọng HuyK, mỗi câu mang đoạn video gốc nó kể tới → lưu nháp Kho content.
+// Khi dựng, câu minh hoạ chiếu đúng đoạn đó của video gốc; câu HuyK nói vẫn là cảnh HuyK.
+const fmtCount = (n) => {
+  const v = Number(n) || 0;
+  if (v >= 1e6) return `${(v / 1e6).toLocaleString("vi-VN", { maximumFractionDigits: 1 })} triệu`;
+  if (v >= 1e3) return `${(v / 1e3).toLocaleString("vi-VN", { maximumFractionDigits: 1 })} nghìn`;
+  return v.toLocaleString("vi-VN");
+};
+const rmxOf = (id) => st.rmx.find((x) => x.id === id) || null;
+const rmxLabel = (r) => [r.title || "Video", r.views ? `${fmtCount(r.views)} view` : "", r.duration ? fmt(r.duration) : "",
+  r.state === "ready" ? "✓ đã nghe" : ""].filter(Boolean).join(" · ");
+
+function paintRmxVideos(prefer = "") {
+  const sel = $("rmx-video");
+  if (!sel) return;
+  const cur = prefer || sel.value;
+  const mine = st.rmx.filter((r) => r.place !== "team");   // Kho dùng chung: video của mọi người
+  const team = st.rmx.filter((r) => r.place === "team");
+  const opts = (rows) => rows.map((r) => `<option value="${esc(r.id)}">${esc(rmxLabel(r))}</option>`).join("");
+  sel.innerHTML = st.rmx.length
+    ? `<option value="">— Chọn video hay trong Kho —</option>`
+      + (mine.length ? `<optgroup label="Kho sưu tầm (${mine.length})">${opts(mine)}</optgroup>` : "")
+      + (team.length ? `<optgroup label="Kho team · đã duyệt (${team.length})">${opts(team)}</optgroup>` : "")
+    : `<option value="">Kho chưa có video nào</option>`;
+  if (st.rmx.some((r) => r.id === cur)) sel.value = cur;
+  paintRmxInfo();
+}
+
+function paintRmxInfo() {
+  const box = $("rmx-info");
+  if (!box) return;
+  const r = rmxOf($("rmx-video").value);
+  if (!r) {
+    box.innerHTML = st.rmxLoaded && !st.rmx.length
+      ? `Vào <a href="/footage">Kho › Kho sưu tầm</a> tải file video hoặc dán link video hay, rồi quay lại đây chọn.` : "";
+    return;
+  }
+  const state = r.state === "failed"
+    ? `<span style="color:var(--warn)">Chuẩn bị lỗi: ${esc(r.error || "không rõ")}</span> <button type="button" class="small-btn" data-rmx-retry>Chuẩn bị lại</button>`
+    : r.state === "ready"
+      ? `✓ Đã nghe lời thoại · ${r.segments || 0} câu${r.timing === "approx" ? " (mốc thời gian ước lượng, ghép cảnh gần đúng)" : ""}${r.lang && r.lang !== "vi" ? ` · tiếng ${esc(r.lang)}` : ""}`
+      : r.state === "queued" || r.state === "working"
+        ? `<span class="aiw-busy"></span>${esc(r.step || "Đang chuẩn bị")}`
+        : r.state === "reading" ? "Máy đang đọc link này, chờ đọc xong rồi viết lại"
+          : "Chưa nghe lời thoại · bấm Viết lại, máy nghe trước bằng Whisper (video vài phút thì chờ vài phút)";
+  const from = [r.kind === "link" ? (r.site || "link") : "video tải lên", r.channel, r.likes ? `${fmtCount(r.likes)} thích` : "",
+    r.place === "team" ? `Kho team ${r.team}` : ""].filter(Boolean).join(" · ");
+  box.innerHTML = `${esc(from)}${r.url ? ` · <a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">mở video gốc</a>` : ""}<br>${state}`
+    + `<br><span class="muted"><b>BẢN QUYỀN</b> · footage của kênh khác, kiểm tra quyền trước khi đăng.</span>`;
+}
+
+function paintRmxTopics(prefer = "") {
+  const sel = $("rmx-topic");
+  if (!sel) return;
+  const names = topicNamesFor($("rmx-family").value);
+  const cur = prefer || sel.value;
+  sel.innerHTML = names.length ? names.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join("")
+    : `<option value="">Tuyến chưa có chủ đề · thêm ở Kho content › Chủ đề</option>`;
+  if (names.includes(cur)) sel.value = cur;
+}
+
+/** Video vừa chọn: lấy tuyến + chủ đề đã xếp trong Kho làm mặc định. */
+function onRmxVideo() {
+  const r = rmxOf($("rmx-video").value);
+  if (r && FAM[r.family]) {
+    $("rmx-family").value = r.family;
+    const t = (st.topics || []).find((x) => typeof x === "object" && x.id === r.plan_topic_id);
+    paintRmxTopics(t?.name || "");
+  }
+  paintRmxInfo();
+}
+
+async function loadRmx(prefer = "") {
+  try {
+    st.rmx = (await api.remixSources()).sources || [];
+  } catch (err) {
+    st.rmx = [];
+    $("rmx-hint").innerHTML = `<span style="color:var(--warn)">Không tải được video trong Kho: ${esc(err.message)}</span>`;
+  }
+  st.rmxLoaded = true;
+  paintRmxVideos(prefer);
+  if (prefer) onRmxVideo();
+}
+
+/** Chờ máy chuẩn bị xong (nghe lời thoại + dò cảnh chạy ở nền), cập nhật dòng trạng thái mỗi 2,5 giây. */
+async function rmxReady(id) {
+  const seq = ++st.rmxWait;
+  const until = Date.now() + 40 * 60 * 1000;
+  for (;;) {
+    const r = await api.remixSource(id);
+    st.rmx = st.rmx.map((x) => (x.id === id ? { ...x, ...r } : x));
+    if ($("rmx-video")?.value === id) paintRmxInfo();
+    if (r.state === "ready") { paintRmxVideos(); return r; }
+    if (r.state === "failed") throw new Error(r.error || "Chuẩn bị video lỗi");
+    if (st.signal?.aborted || seq !== st.rmxWait) throw new Error("Đã dừng chờ");
+    if (Date.now() > until) throw new Error("Chuẩn bị quá lâu, thử lại sau");
+    await new Promise((ok) => setTimeout(ok, 2500));
+  }
+}
+
+async function rmxPrepare(id, force) {
+  const p = await api.remixPrepare(id, force);
+  st.rmx = st.rmx.map((x) => (x.id === id ? { ...x, ...p } : x));
+  paintRmxInfo();
+  return rmxReady(id);
+}
+
+async function remixWrite(btn) {
+  const id = $("rmx-video").value;
+  const r = rmxOf(id);
+  if (!r) { toast("Chọn video hay trong Kho"); $("rmx-video").focus(); return; }
+  if (r.state === "reading") { toast("Máy đang đọc link này, chờ đọc xong"); return; }
+  const topic = $("rmx-topic").value;
+  if (!topic) { toast("Chọn chủ đề cho bài viết lại"); $("rmx-topic").focus(); return; }
+  const hint = $("rmx-hint");
+  btn.disabled = true;
+  try {
+    if (r.state !== "ready") {
+      btn.textContent = "⏳ Đang nghe…";
+      hint.innerHTML = `<span class="aiw-busy"></span>Máy đang nghe lời thoại và dò cảnh của video (chạy ở nền, rời trang vẫn chạy tiếp)`;
+      await rmxPrepare(id, r.state === "failed");
+    }
+    btn.textContent = "⏳ Đang viết…";
+    hint.innerHTML = `<span class="aiw-busy"></span>AI đang viết lại theo giọng HuyK và ghép từng câu với đoạn video gốc · khoảng 20–60 giây`;
+    const item = await api.remixWrite({ clip_id: id, family: $("rmx-family").value, topic, angle: $("rmx-angle").value,
+      sku: $("product-select").value || "", note: $("rmx-note").value.trim() });
+    st.items = [item, ...st.items.filter((x) => x.id !== item.id)];
+    contentOptions();
+    $("content-select").value = item.id;
+    pickContent(item.id);
+    const m = item.remix || {};
+    hint.innerHTML = `✓ Đã viết <b>${esc(item.title)}</b> · lưu nháp trong Kho content · ${m.lines_matched || 0}/${m.lines || 0} câu chiếu đúng đoạn video gốc`
+      + ((item.script || "").includes("[CẦN XÁC NHẬN") ? ` · <span style="color:var(--warn)">còn chỗ [CẦN XÁC NHẬN], sửa trong lời trước khi dựng</span>` : "");
+  } catch (err) {
+    hint.innerHTML = `<span style="color:var(--warn)">Viết lại lỗi: ${esc(err.message)}</span>`;
+  } finally { btn.disabled = false; btn.textContent = "Viết lại"; }
 }
 
 const A4_SLOTS = [
@@ -669,7 +912,7 @@ function a4Payload() {
 
 function paintA4() {
   const root = $("a4-route");
-  if (!root) return;
+  if (!root || isA2Line()) return;
   const tpl = selectedTemplate();
   const p = productOf();
   const draft = ensureA4();
@@ -1063,7 +1306,8 @@ export function paintScriptAudio(force = false) {
 }
 
 export async function initScriptPanel(signal) {
-  Object.assign(st, { items: [], content: null, voice: null, scriptAtVoice: "", lang: "vi", trSeq: 0, a4: null });
+  Object.assign(st, { items: [], content: null, voice: null, scriptAtVoice: "", lang: "vi", trSeq: 0, a4: null,
+    rmx: [], rmxLoaded: false, rmxWait: 0, signal });
   combo($("product-select"), { favoritesKey: "sku", favoritesUrl: "/api/v1/me/favorite-skus" });
   // Load yêu thích của user hiện tại (store in-memory, dropdown tự re-render khi có).
   import("./combo.js").then(({ FavoritesStore }) => FavoritesStore.load("sku", "/api/v1/me/favorite-skus")).catch(() => {});
@@ -1076,6 +1320,15 @@ export async function initScriptPanel(signal) {
   $("template-select").addEventListener("change", () => { st.a4 = null; showSteps(); });
   $("a4-route").addEventListener("change", onA4Change);
   $("a4-route").addEventListener("click", onA4Click);
+  $("a2-opts").addEventListener("change", (e) => {
+    const k = e.target.dataset?.a2src;
+    if (k) st.a2[k] = e.target.checked;
+  });
+  api.a2Status().then((d) => {
+    st.a2status = d;
+    if (!d?.vcbi?.enabled) st.a2.vcbi = false;
+    paintLine();
+  }).catch(() => {});
   fetch("/api/a4/huyk").then((r) => r.json()).then((d) => {
     st.huyk = d.actions || [];
     if (st.a4 && !(st.a4.huyk || []).some((h) => h?.name)) st.a4 = null;
@@ -1084,6 +1337,14 @@ export async function initScriptPanel(signal) {
   $("build-btn").addEventListener("click", () => {
     const useVoice = st.voice && !voiceStale();
     if (st.voice && !useVoice && !confirm("Kịch bản đã sửa sau khi tạo voice. Dựng không dùng voice này (tự lồng tiếng lại)?")) return;
+    if (isA2Line()) {                    // A2: server dùng công thức A2 nội bộ, footage theo nội dung từng cảnh
+      if (!Object.values(st.a2).some(Boolean)) { toast("Chọn ít nhất một nguồn footage"); return; }
+      actions.build({ script: $("script-input").value, sku: $("product-select").value, template_id: "auto", line: "A2",
+        plan: { sources: { ...st.a2 } }, planner: "rules", content_id: st.content?.id || null,
+        voice_track: useVoice ? st.voice.audio : null, lang: st.lang, settings: store.draftSettings || null,
+        preview: true, web_search: true, ai_images: st.a2.ai });
+      return;
+    }
     const picked = $("template-select").value;
     if (!picked) { toast("Chọn template trước khi dựng"); return; }
     const line = lineOf();
@@ -1102,13 +1363,43 @@ export async function initScriptPanel(signal) {
   paintScriptAudio();
   $("aiw-btn").addEventListener("click", (e) => aiWrite(e.currentTarget));
   $("aiw-topic").addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) $("aiw-btn").click(); });
+  $("aiw-family").addEventListener("change", () => paintAiTopics());
+  // Viết lại từ video trong Kho: danh sách video tải khi mở mục (hoặc ngay nếu Kho mở Studio với ?remix=<id>)
+  const wantRmx = new URLSearchParams(location.search).get("remix") || "";
+  const rmxLoad = wantRmx ? loadRmx(wantRmx) : null;
+  if (wantRmx) $("rmx-fold").open = true;
+  $("rmx-fold").addEventListener("toggle", () => { if ($("rmx-fold").open && !st.rmxLoaded) loadRmx(); });
+  $("rmx-btn").addEventListener("click", (e) => remixWrite(e.currentTarget));
+  $("rmx-video").addEventListener("change", onRmxVideo);
+  $("rmx-family").addEventListener("change", () => paintRmxTopics());
+  $("rmx-info").addEventListener("click", (e) => {
+    const id = $("rmx-video").value;
+    if (!e.target.closest("[data-rmx-retry]") || !id) return;
+    rmxPrepare(id, true).catch((err) => { $("rmx-hint").innerHTML = `<span style="color:var(--warn)">Chuẩn bị lỗi: ${esc(err.message)}</span>`; });
+  });
+  signal?.addEventListener("abort", () => { st.rmxWait += 1; }, { once: true });
+  $("aiw-topic-pick").addEventListener("change", (e) => {
+    $("aiw-topic-new").hidden = e.currentTarget.value !== NEW_TOPIC;
+    paintAiMains();
+    if (e.currentTarget.value === NEW_TOPIC) $("aiw-topic-new").focus();
+  });
   api.content().then((lib) => {
     st.items = lib.items || [];
+    st.topics = lib.topics || [];
+    paintAiTopics();
+    paintRmxTopics();
+    rmxLoad?.then(() => onRmxVideo());            // chủ đề về sau danh sách video: chọn lại chủ đề của video
     contentOptions();
     const want = new URLSearchParams(location.search).get("content");
     const picked = want && st.items.find((c) => c.id === want);
     if (picked) pickContent(picked.id);
   }).catch(() => { st.items = []; contentOptions(); });
+  api.contentTeams().then((ti) => {                  // Studio dùng Kho team của chính team người viết (admin: không dùng)
+    const box = $("aiw-team");
+    if (!box) return;
+    box.textContent = `Dùng link và bài viết tay trong Kho sưu tầm đúng chủ đề (Kho dùng chung${ti.team ? `, ưu tiên bài của team ${ti.team}` : ""})`;
+    box.hidden = false;
+  }).catch(() => {});
   api.voiceStatus().then((vs) => { st.omni = vs.omni; st.hv = hvOf(vs); paintVoice(); }).catch(() => {});
   const poll = setInterval(async () => {
     if (signal?.aborted || st.hv?.voices?.length) return clearInterval(poll);

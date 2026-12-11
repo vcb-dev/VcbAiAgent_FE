@@ -41,6 +41,9 @@ function Shell() {
         try {
           localStorage.removeItem("vcb-footage-skus");
           sessionStorage.removeItem("vcb-boot-v1");
+          // Kho content lọc theo người xem: người đăng nhập sau không được thấy danh sách / lượt viết của người trước
+          sessionStorage.removeItem("vcb-cache-content-v1");
+          sessionStorage.removeItem("vcb-content-generation-task");
           for (let i = sessionStorage.length - 1; i >= 0; i -= 1) {
             const key = sessionStorage.key(i);
             if (key && key.startsWith("vcb-col-v2:")) sessionStorage.removeItem(key);

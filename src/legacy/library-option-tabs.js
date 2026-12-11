@@ -71,6 +71,7 @@ export function renderTextTab(s) {
           ${opt(s, "subtitle_style", "box", "Nền đen · chữ trắng", "hộp như CapCut")}
           ${opt(s, "subtitle_style", "outline", "Chữ trắng · viền đen", "không nền")}
           ${opt(s, "subtitle_style", "gold", "Nền đen · chữ vàng", "chữ đậm")}
+          ${opt(s, "subtitle_style", "kenh", "Chuẩn kênh", "trắng viền mảnh · 4–8 từ")}
         </div>
         <div class="opt-grid" style="margin-top:8px">
           ${opt(s, "subtitle_size", "sm", "Cỡ nhỏ", "")}
