@@ -56,8 +56,9 @@ const peopleInScope = () => {
   const people = collectRef.people || [];
   return st.watchTeam ? people.filter((p) => p.team === st.watchTeam) : people;
 };
+// Kho sưu tầm dùng chung (2026-12-11): ai cũng thấy mục, thư mục và Kho team của mọi người; lọc theo team / người.
+// Sửa, xoá, gửi duyệt, thêm vào thư mục vẫn chỉ chủ (và admin) — xem ownClip / canPlaceClip / canRename.
 const inAdminScope = (c) => {
-  if (!isAdminKho()) return true;
   if (st.watchUser) return clipOfPerson(c, st.watchUser);
   if (!st.watchTeam) return true;
   if (c.team === st.watchTeam) return true;
@@ -71,14 +72,16 @@ const clipOfPerson = (c, id) => {
   const person = personById(id);
   return !!(person && c.owner && sameVi(c.owner, person.name));
 };
-const watchingSelf = () => !isAdminKho() || st.watchUser === (collectRef.viewer || {}).id;
+// Thêm file / link / thư mục khi không lọc sang người khác ("Tất cả người dùng" hoặc chính mình) — admin cũng vậy,
+// giống writingSelf ở Kho content. Lọc sang người khác thì chỉ xem: mục mới là của mình, sẽ không hiện trong bộ lọc đó.
+const watchingSelf = () => !st.watchUser || st.watchUser === (collectRef.viewer || {}).id;
 const isCollect = () => st.kho === "collect";
 const isTeam = () => st.kho === "team";
 // Kho sưu tầm / Kho team ảnh, video: Tuyến → Chủ đề → Main topic (chung với Kho content và AI viết).
 const legacyTopic = (id) => (collectRef.topics || []).find((t) => t.id === id)?.name || "Không rõ chủ đề";
 const tree = createTree({ legacyName: legacyTopic });
 const PLACE = "fx";            // tiền tố id ô chọn chỗ xếp trong khung xem clip
-const viewerTeam = () => { const v = collectRef.viewer || {}; return v.admin || st.roleAdmin ? st.watchTeam : v.team; };
+const viewerTeam = () => st.watchTeam;   // Kho team của mọi team; ô Team trên thanh lọc chọn một team
 // Thư mục (riêng từng người) trong chỗ đang xem; Kho team dựng lại cây từ folder_path chép lúc gửi duyệt.
 const FOLDER_IC = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6H9l2 2h8.5A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></svg>';
 const fileTitle = (c) => c.title || String(c.name || c.description_vi || "Video").replace(/\.[^.]+$/, "");
@@ -90,7 +93,7 @@ const folderTrail = (id) => {
   return out;
 };
 const pathText = (names) => names.join(" › ");
-/** Gốc thư mục thuộc chỗ đang xem (Tất cả main topic: mọi thư mục của chủ đề). */
+/** Gốc thư mục thuộc chỗ đang xem (chủ đề chưa có main topic: mọi thư mục của chủ đề). */
 const folderHere = (f) => f.family === tree.s.fam && f.plan_topic_id === tree.s.topic
   && (!tree.s.main || (tree.s.main === NO_MAIN ? !f.main_topic_id : f.main_topic_id === tree.s.main));
 const subFolders = (parent) => (collectRef.folders || [])
@@ -381,9 +384,10 @@ function header(lib, src) {
     ["team", "Kho team", String((collectRef.teamClips || []).length)],
   ].filter(([k]) => !(st.collectOnly && k === "footage")).map(([k, v, count]) => `<button type="button" role="tab" data-kho="${k}" aria-selected="${st.kho === k}">${v}${count !== "" ? `<span class="n">${count}</span>` : ""}</button>`).join("")}</div>`;
   const libSeg = isCollect() || isTeam() ? "" : `<div class="kho-libs" role="tablist" aria-label="Kho footage">${Object.entries(LIBS).map(([k, v]) => `<button type="button" role="tab" data-lib="${k}" aria-selected="${st.lib === k}"><span>${v}</span><span class="n">${n(k)}</span></button>`).join("")}</div>`;
-  const adminBar = isAdminKho() && (isCollect() || isTeam()) ? `<div class="kho-admin">
+  const adminBar = isCollect() || isTeam() ? `<div class="kho-admin">
       <label>Team<select id="f-team" class="in kho-pick" aria-label="Team"><option value="">Tất cả team</option>${[...new Set((collectRef.people || []).map((p) => p.team).filter(Boolean))].sort((a, b) => a.localeCompare(b, "vi")).map((team) => `<option value="${esc(team)}" ${st.watchTeam === team ? "selected" : ""}>${esc(team)}</option>`).join("")}</select></label>
-      <label>Người dùng<select id="f-person" class="in kho-pick" aria-label="Người dùng trong team"><option value="">${st.watchTeam ? `Mọi người trong ${esc(st.watchTeam)}` : "Tất cả người dùng"}</option>${peopleInScope().map((p) => `<option value="${esc(p.id)}" ${st.watchUser === p.id ? "selected" : ""}>${esc(p.name)}${p.team && !st.watchTeam ? ` · ${esc(p.team)}` : ""}</option>`).join("")}</select></label>
+      <label>Người dùng<select id="f-person" class="in kho-pick" aria-label="Người dùng trong team"><option value="">${st.watchTeam ? `Mọi người trong ${esc(st.watchTeam)}` : "Tất cả người dùng"}</option>${peopleInScope().map((p) => `<option value="${esc(p.id)}" ${st.watchUser === p.id ? "selected" : ""}>${esc(p.name)}${p.id === (collectRef.viewer || {}).id ? " (tôi)" : ""}${p.team && !st.watchTeam ? ` · ${esc(p.team)}` : ""}</option>`).join("")}</select></label>
+      <span class="muted small kho-admin-note">Kho dùng chung: ai cũng xem và dùng được; chỉ người lưu (và admin) sửa, xoá.</span>
     </div>` : "";
   const tools = isCollect() || isTeam()
     ? searchField()
@@ -480,8 +484,9 @@ function mainHead(lib, gs) {
     const n = rows.length;
     const nLink = rows.filter(isLink).length;
     const searching = !!st.q.trim();
-    const edit = isCollect() && watchingSelf() && tree.canAdd();
     const inFolder = isCollect() && !!st.folder;
+    const here = inFolder ? folderById(st.folder) : null;      // thư mục của người khác: chỉ xem, không thêm vào
+    const edit = isCollect() && watchingSelf() && tree.canAdd() && (!here || ownClip(here) || isAdminKho());
     const acts = !edit ? "" : `<span class="kho-head-acts">
       ${inFolder ? `<button class="btn sm" type="button" data-folder-rename>Đổi tên</button><button class="btn sm" type="button" data-folder-del>Xoá thư mục</button>` : ""}
       <button class="btn" type="button" data-folder-new>+ Thư mục</button>
@@ -492,7 +497,7 @@ function mainHead(lib, gs) {
     const nf = searching || tree.s.fam === LEGACY ? 0 : isTeam() ? teamFolders().length : subFolders(st.folder).length;
     const count = [`${n - nLink} file`, nLink ? `${nLink} link` : "", nf ? `${nf} thư mục` : ""].filter(Boolean).join(" · ");
     const sub = searching ? `${n} mục khớp “${esc(st.q.trim())}” trong chủ đề này`
-      : isTeam() ? `${count} · ${esc(viewerTeam() || (isAdminKho() ? "mọi team" : "chưa gắn team"))}${v.leader ? " · leader" : ""}`
+      : isTeam() ? `${count} · ${esc(viewerTeam() || "mọi team")}${v.leader ? " · leader" : ""}`
         : `${count}${tree.s.fam === LEGACY ? " · mở clip và bấm Gắn tuyến để xếp vào Tuyến → Chủ đề → Main topic" : ""}`;
     const form = st.folderEd && edit ? `<form id="col-folder-form" class="cc-add kho-folder-form" autocomplete="off">
       <input class="in" id="col-folder-name" maxlength="80" value="${esc(st.folderEd.name)}" placeholder="${st.folderEd.mode === "rename" ? "Tên mới của thư mục" : `Tên thư mục mới${inFolder ? " (thư mục con)" : ""}`}" aria-label="Tên thư mục" enterkeyhint="done">
@@ -542,23 +547,25 @@ function card(c, lb) {
   if ((isCollect() || isTeam()) && isLink(c)) return linkCard(c);
   if (isCollect() || isTeam()) {
     const title = fileTitle(c);
-    const own = !isAdminKho() || clipOfPerson(c, (collectRef.viewer || {}).id);
+    const own = ownClip(c);
     const legacy = placeOf(c).fam === LEGACY;
-    const acts = !isCollect() || c._local || !own ? "" : `<span class="kho-acts">${c.place === "pending"
+    // dùng (viết content, làm video) thì ai cũng được; gửi duyệt / gắn tuyến chỉ chủ; xoá chủ hoặc admin
+    const send = !own ? "" : c.place === "pending"
       ? `<span class="muted small">Chờ duyệt</span>`
       : legacy ? `<button class="btn sm" type="button" data-place-open="${esc(c.id)}">Gắn tuyến</button>`
-        : `<button class="btn sm" type="button" data-col-send="${esc(c.id)}">Gửi duyệt</button>`}
+        : `<button class="btn sm" type="button" data-col-send="${esc(c.id)}">Gửi duyệt</button>`;
+    const acts = !isCollect() || c._local ? "" : `<span class="kho-acts">${send}
       <button class="btn sm" type="button" data-cc-add="${esc(c.id)}">Thêm vào kho content</button>
       <button class="btn sm" type="button" data-cc-write="${esc(c.id)}">Viết content mới</button>
       ${remixBtn(c)}
-      <button class="btn sm" type="button" data-col-del="${esc(c.id)}">${c._armed ? "Xoá?" : "Xoá"}</button></span>`;
+      ${own || isAdminKho() ? `<button class="btn sm" type="button" data-col-del="${esc(c.id)}">${c._armed ? "Xoá?" : "Xoá"}</button>` : ""}</span>`;
     const reason = c.review_reason ? `<span class="kho-reason">Từ chối: ${esc(c.review_reason)}</span>` : "";
     const pct = Math.max(0, Math.min(100, Number(c._pct) || 0));
     const saving = c._phase === "save";
     const veil = c._local ? `<span class="up-veil"><span class="up-lab" data-pct-lab>${saving ? "Đang lưu" : `${pct}%`}</span><span class="up-track"><span class="up-bar" data-pct style="width:${saving ? 100 : pct}%"></span></span></span>` : "";
     return `<div class="cclip kho-card${st.picked === c.id ? " sel" : ""}${c._local ? " uploading" : ""}" data-clip="${esc(c.id)}">
       <span class="tmb">${shot}${veil}${c.place === "pending" ? '<span class="lb">CHỜ</span>' : ""}<span class="tc">${c._local || still ? "" : dur(c)}</span></span>
-      <span class="meta"><span>${esc(title)}</span>${c.found ? `<span class="chip small" title="${esc(`AI lấy từ ${c.found.site || "trang nguồn"} lúc ${c.found.origin === "build" ? "dựng video" : c.found.origin === "seed" ? "gom tư liệu chủ đề" : "viết bài"}`)}">AI tìm</span>` : ""}${mainOf(placeOf(c).main) ? `<span class="chip small">${esc(mainOf(placeOf(c).main).name)}</span>` : ""}${isAdminKho() && (c.owner || c.team) ? `<span class="muted small">${esc([c.owner, c.team].filter(Boolean).join(" · "))}</span>` : ""}</span>${reason}${acts}</div>`;
+      <span class="meta"><span>${esc(title)}</span>${c.found ? `<span class="chip small" title="${esc(`AI lấy từ ${c.found.site || "trang nguồn"} lúc ${c.found.origin === "build" ? "dựng video" : c.found.origin === "seed" ? "gom tư liệu chủ đề" : "viết bài"}`)}">AI tìm</span>` : ""}${mainOf(placeOf(c).main) ? `<span class="chip small">${esc(mainOf(placeOf(c).main).name)}</span>` : ""}${c.owner || c.team ? `<span class="muted small">${esc([c.owner, c.team].filter(Boolean).join(" · "))}</span>` : ""}</span>${reason}${acts}</div>`;
   }
   const label = c._local ? "ĐANG TẢI" : lb;
   return `<button type="button" class="cclip${st.picked === c.id ? " sel" : ""}${tick ? " tick" : ""}${c._local ? " uploading" : ""}" data-clip="${esc(c.id)}">
@@ -568,23 +575,25 @@ function card(c, lb) {
       <span class="meta"><span>${esc(clipTitle(c))}</span><span class="dot ${c.tags?.aesthetic >= 3 ? "ok" : "warn"}"></span></span></button>`;
 }
 function linkCard(c) {
-  const own = !isAdminKho() || clipOfPerson(c, (collectRef.viewer || {}).id);
+  const own = ownClip(c);
+  const boss = own || isAdminKho();                          // chủ link hoặc admin: đọc lại, xoá
   const legacy = placeOf(c).fam === LEGACY;
   const open = `<a class="btn sm" href="${esc(c.url)}" target="_blank" rel="noopener noreferrer" data-ext>Mở link</a>`;
-  const acts = !isCollect() || !own ? `<span class="kho-acts">${open}</span>` : `<span class="kho-acts">${c.place === "pending"
+  const send = !own ? "" : c.place === "pending"
     ? `<span class="muted small">Chờ duyệt</span>`
     : legacy ? `<button class="btn sm" type="button" data-place-open="${esc(c.id)}">Gắn tuyến</button>`
-      : `<button class="btn sm" type="button" data-col-send="${esc(c.id)}">Gửi duyệt</button>`}
+      : `<button class="btn sm" type="button" data-col-send="${esc(c.id)}">Gửi duyệt</button>`;
+  const acts = !isCollect() ? `<span class="kho-acts">${open}</span>` : `<span class="kho-acts">${send}
       ${open}
       ${remixBtn(c)}
-      ${linkReading(c) ? "" : `<button class="btn sm" type="button" data-link-read="${esc(c.id)}">Đọc lại</button>`}
-      <button class="btn sm" type="button" data-col-del="${esc(c.id)}">Xoá</button></span>`;
+      ${boss && !linkReading(c) ? `<button class="btn sm" type="button" data-link-read="${esc(c.id)}">Đọc lại</button>` : ""}
+      ${boss ? `<button class="btn sm" type="button" data-col-del="${esc(c.id)}">Xoá</button>` : ""}</span>`;
   const reason = c.review_reason ? `<span class="kho-reason">Từ chối: ${esc(c.review_reason)}</span>` : "";
   const main = mainOf(placeOf(c).main);
   return `<div class="cclip kho-card kho-link${st.picked === c.id ? " sel" : ""}" data-clip="${esc(c.id)}">
       <span class="tmb">${linkShot(c)}<span class="lb">${LINK_KIND[c.link_kind] || "LINK"}${c.place === "pending" ? " · CHỜ" : ""}</span><span class="tc">${c.video_duration ? mmss(c.video_duration) : ""}</span></span>
       <span class="meta"><span>${esc(fileTitle(c))}</span><span class="muted small kho-site">${esc([c.site, viewsText(c)].filter(Boolean).join(" · "))}</span>
-        <span class="kho-read is-${esc(c.read_state || "queued")}">${esc(linkState(c))}</span>${main ? `<span class="chip small">${esc(main.name)}</span>` : ""}${isAdminKho() && (c.owner || c.team) ? `<span class="muted small">${esc([c.owner, c.team].filter(Boolean).join(" · "))}</span>` : ""}</span>${reason}${acts}</div>`;
+        <span class="kho-read is-${esc(c.read_state || "queued")}">${esc(linkState(c))}</span>${main ? `<span class="chip small">${esc(main.name)}</span>` : ""}${c.owner || c.team ? `<span class="muted small">${esc([c.owner, c.team].filter(Boolean).join(" · "))}</span>` : ""}</span>${reason}${acts}</div>`;
 }
 const clipTitle = (c) => {
   if (isCollect()) return c.description_vi || c.step_label || c.name;
@@ -819,7 +828,6 @@ function folderBox() {
 }
 function teamView(lib) {
   const v = collectRef.viewer || {};
-  if (!v.admin && !st.roleAdmin && !v.team) return `<div class="kho-empty"><b>Chưa gắn team</b><p>Điền cột team trên tài khoản. Leader thì bật thêm team_leader.</p></div>`;
   const team = viewerTeam();
   const pending = (collectRef.pending || []).filter((c) => inAdminScope(c) && (!team || c.team === team));
   const list = clipsOf(lib);

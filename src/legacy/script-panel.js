@@ -36,8 +36,10 @@ export function scriptForm(boot) {
           <div class="aiw-row"><select id="aiw-family" aria-label="Tuyến nội dung">${Object.keys(FAM).map((f) => `<option value="${f}">${f}</option>`).join("")}</select>
             <select id="aiw-topic-pick" aria-label="Chủ đề của tuyến" style="flex:1;min-width:0"><option value="">Đang tải chủ đề…</option></select></div>
           <input id="aiw-topic-new" type="text" maxlength="80" placeholder="Tên chủ đề mới cho tuyến" aria-label="Tên chủ đề mới" hidden>
+          <div class="aiw-row" id="aiw-main-row" hidden><select id="aiw-main" aria-label="Main topic" style="flex:1;min-width:0"
+            title="Chọn main topic: bài bám hướng dẫn của nó, AI ưu tiên tư liệu Kho xếp trong main topic này"></select></div>
           <textarea id="aiw-topic" rows="2" placeholder="Ý tưởng cụ thể trong chủ đề (tuỳ chọn), VD: Viên kim cương Hope" aria-label="Ý tưởng cho AI viết"></textarea>
-          <div class="aiw-row"><label class="aiw-chk"><input type="checkbox" id="aiw-web" checked> Tìm mạng</label>
+          <div class="aiw-row"><label class="aiw-chk" title="Kho sưu tầm có đủ tư liệu cho ý tưởng thì AI dùng Kho, không tìm mạng (đỡ phí)"><input type="checkbox" id="aiw-web" checked> Tìm mạng khi Kho thiếu</label>
             <button id="aiw-btn" class="small-btn aiw-go" type="button">Viết</button></div>
           <div id="aiw-team" class="hint" hidden></div>
           <div id="aiw-hint" class="hint"></div></div></details>
@@ -347,6 +349,22 @@ function paintAiTopics(prefer = "") {
     + `<option value="${NEW_TOPIC}">＋ Chủ đề mới cho ${esc(fam)}…</option>`;
   sel.value = names.includes(cur) ? cur : (names[0] || NEW_TOPIC);
   $("aiw-topic-new").hidden = sel.value !== NEW_TOPIC;
+  paintAiMains();
+}
+
+/** Main topic đang dùng của chủ đề đang chọn (GET /api/content trả kèm từng chủ đề); chủ đề chưa có thì ẩn ô. */
+function paintAiMains() {
+  const sel = $("aiw-main");
+  if (!sel) return;
+  const fam = $("aiw-family").value;
+  const topic = $("aiw-topic-pick").value;
+  const list = (st.topics || []).filter((t) => typeof t === "object" && t.name === topic);
+  const mains = (list.find((t) => t.family === fam) || list.find((t) => !t.family))?.main_topics || [];
+  const cur = sel.value;
+  sel.innerHTML = `<option value="">Main topic: AI tự chọn</option>`
+    + mains.map((m) => `<option value="${esc(m.id)}" title="${esc(m.central_question || "")}">${esc(m.name)}</option>`).join("");
+  sel.value = mains.some((m) => m.id === cur) ? cur : "";
+  $("aiw-main-row").hidden = topic === NEW_TOPIC || !mains.length;
 }
 
 /** A topic of the line (or a new one, created first) + the editor's idea → AI looks it up on the web → 5A script,
@@ -359,8 +377,9 @@ async function aiWrite(btn) {
   if (!topic) { toast("Chọn chủ đề cho AI viết"); $("aiw-topic-pick").focus(); return; }
   const idea = $("aiw-topic").value.trim();
   const web = $("aiw-web").checked;
+  const main = isNew ? "" : ($("aiw-main")?.value || "");
   btn.disabled = true; btn.textContent = "⏳ Đang viết…";
-  $("aiw-hint").innerHTML = `<span class="aiw-busy"></span>${web ? "AI đang tìm thông tin trên mạng rồi viết kịch bản" : "AI đang viết kịch bản"} · khoảng ${web ? "40–90" : "20–40"} giây`;
+  $("aiw-hint").innerHTML = `<span class="aiw-busy"></span>${web ? "AI đọc tư liệu trong Kho (thiếu mới tìm mạng) rồi viết kịch bản" : "AI đọc tư liệu trong Kho rồi viết kịch bản"} · khoảng ${web ? "30–90" : "20–40"} giây`;
   try {
     if (isNew) {                                   // the line gets the topic first, so the script is filed under it
       const added = await api.contentTopicAdd(topic, fam);
@@ -368,7 +387,7 @@ async function aiWrite(btn) {
       paintAiTopics(topic);
     }
     const res = await fetch("/api/content/write", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ topic, idea, family: fam, sku: $("product-select").value || "", web }) });
+      body: JSON.stringify({ topic, idea, family: fam, sku: $("product-select").value || "", web, main_topic_id: main }) });
     const r = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(r.detail || res.statusText);
     st.items = [r, ...st.items.filter((x) => x.id !== r.id)];
@@ -376,9 +395,15 @@ async function aiWrite(btn) {
     $("content-select").value = r.id;
     pickContent(r.id);
     const src = r.research?.sources || [];
-    const team = (r.source_refs || []).filter((x) => x.type === "team_item").length;
-    $("aiw-hint").innerHTML = `✓ Đã viết <b>${esc(r.title)}</b> · lưu nháp trong Kho content${team ? ` · dùng ${team} bài Kho team` : ""}${src.length ? ` · ${src.length} nguồn: ` + src.slice(0, 4).map((x) =>
-      `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title || "nguồn")}</a>`).join(", ") : web ? " · không tìm được nguồn, AI viết theo hiểu biết chung — nên kiểm tra lại dữ kiện" : ""}`;
+    const refs = r.source_refs || [];
+    const nLink = refs.filter((x) => x.type === "link").length;
+    const nPost = refs.filter((x) => x.type === "team_item" || x.type === "kho_item").length;
+    const fromKho = r.research?.via === "kho";
+    const kho = [nLink ? `${nLink} link` : "", nPost ? `${nPost} bài viết tay` : ""].filter(Boolean).join(" + ");
+    $("aiw-hint").innerHTML = `✓ Đã viết <b>${esc(r.title)}</b> · lưu nháp trong Kho content${kho ? ` · dùng ${kho} trong Kho${r.research?.subject ? ` (${esc(r.research.subject)})` : ""}` : ""}${fromKho ? " · Kho đủ tư liệu nên không tìm mạng"
+      : src.length ? ` · ${src.length} nguồn web: ` + src.slice(0, 4).map((x) =>
+        `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title || "nguồn")}</a>`).join(", ")
+        : web && !kho ? " · không tìm được nguồn, AI viết theo hiểu biết chung — nên kiểm tra lại dữ kiện" : ""}`;
   } catch (err) {
     $("aiw-hint").innerHTML = `<span style="color:var(--warn)">AI viết lỗi: ${esc(err.message)}</span>`;
   } finally { btn.disabled = false; btn.textContent = "✨ AI viết kịch bản"; }
@@ -402,13 +427,13 @@ function paintRmxVideos(prefer = "") {
   const sel = $("rmx-video");
   if (!sel) return;
   const cur = prefer || sel.value;
-  const mine = st.rmx.filter((r) => r.place !== "team");
+  const mine = st.rmx.filter((r) => r.place !== "team");   // Kho dùng chung: video của mọi người
   const team = st.rmx.filter((r) => r.place === "team");
   const opts = (rows) => rows.map((r) => `<option value="${esc(r.id)}">${esc(rmxLabel(r))}</option>`).join("");
   sel.innerHTML = st.rmx.length
     ? `<option value="">— Chọn video hay trong Kho —</option>`
-      + (mine.length ? `<optgroup label="Kho sưu tầm của tôi (${mine.length})">${opts(mine)}</optgroup>` : "")
-      + (team.length ? `<optgroup label="Kho team (${team.length})">${opts(team)}</optgroup>` : "")
+      + (mine.length ? `<optgroup label="Kho sưu tầm (${mine.length})">${opts(mine)}</optgroup>` : "")
+      + (team.length ? `<optgroup label="Kho team · đã duyệt (${team.length})">${opts(team)}</optgroup>` : "")
     : `<option value="">Kho chưa có video nào</option>`;
   if (st.rmx.some((r) => r.id === cur)) sel.value = cur;
   paintRmxInfo();
@@ -1355,6 +1380,7 @@ export async function initScriptPanel(signal) {
   signal?.addEventListener("abort", () => { st.rmxWait += 1; }, { once: true });
   $("aiw-topic-pick").addEventListener("change", (e) => {
     $("aiw-topic-new").hidden = e.currentTarget.value !== NEW_TOPIC;
+    paintAiMains();
     if (e.currentTarget.value === NEW_TOPIC) $("aiw-topic-new").focus();
   });
   api.content().then((lib) => {
@@ -1371,8 +1397,7 @@ export async function initScriptPanel(signal) {
   api.contentTeams().then((ti) => {                  // Studio dùng Kho team của chính team người viết (admin: không dùng)
     const box = $("aiw-team");
     if (!box) return;
-    box.textContent = ti.team ? `Dùng thêm bài Kho team đã duyệt của team ${ti.team}`
-      : ti.admin ? "Không dùng Kho team ở đây (chọn team khi viết hàng loạt trong Kho content)" : "Tài khoản chưa gắn team · không dùng Kho team";
+    box.textContent = `Dùng link và bài viết tay trong Kho sưu tầm đúng chủ đề (Kho dùng chung${ti.team ? `, ưu tiên bài của team ${ti.team}` : ""})`;
     box.hidden = false;
   }).catch(() => {});
   api.voiceStatus().then((vs) => { st.omni = vs.omni; st.hv = hvOf(vs); paintVoice(); }).catch(() => {});

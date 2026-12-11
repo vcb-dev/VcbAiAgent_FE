@@ -822,7 +822,9 @@ button.witem:hover { border-color: var(--accent); } .witem.sel { outline: 2px so
 .fscreen > .split.kho-collect > .list { background: var(--bg); padding: 18px 22px 32px; gap: 14px; }
 .fscreen .kho-grid { grid-template-columns: repeat(auto-fill, 176px); justify-content: start; gap: 16px; }
 .fscreen .kho-card .tmb { aspect-ratio: 9/16; }
-.fscreen .kho-admin { display: flex; gap: 14px; align-items: center; padding: 0 0 12px; }
+/* Thanh lọc Team / Người dùng: hàng riêng dưới hàng tiêu đề, không chen lên ô tìm kiếm */
+.fscreen .kho-admin { display: flex; flex: 1 1 100%; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding: 0 18px 12px; }
+.fscreen .kho-admin-note { flex: 1 1 260px; min-width: 0; }
 .fscreen .kho-admin label { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
 .fscreen .kho-pick { width: 220px; min-height: 36px; }
 .fscreen .kho-card .up-lab { font: 700 15px var(--sans); letter-spacing: .02em; }

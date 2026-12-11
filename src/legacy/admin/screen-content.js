@@ -206,12 +206,13 @@ function sourcesBox(c) {
     + `${c.origin?.views ? ` · ${Number(c.origin.views).toLocaleString("vi-VN")} view` : ""}${rx.angle_name ? ` · ${esc(rx.angle_name)}` : ""}`
     + ` · ${rx.lines_matched || 0}/${rx.lines || 0} câu chiếu đúng đoạn video gốc khi dựng · <span class="muted">footage có BẢN QUYỀN của kênh gốc</span></div>` : "";
   if (!refs.length && !c.team_id) return head;
-  const KIND = { team_item: "Kho team", own_item: "Bài của tôi", link: "Link trong kho", video: "Video trong kho" };
+  const KIND = { team_item: "Kho team (đã duyệt)", kho_item: "Kho sưu tầm", own_item: "Bài tham khảo đã chọn", link: "Link trong Kho",
+    video: "Video trong kho" };
   const name = (r) => ((r.type === "link" || r.type === "video") && /^https?:\/\//i.test(r.url || "")
     ? `<a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">${esc(r.title || r.url)}</a>` : esc(r.title || r.id));
   return `${head}<details><summary class="small muted">Nguồn nội bộ AI đã dùng${refs.length ? ` (${refs.length})` : ""}${c.team_id ? ` · team ${esc(c.team_id)}` : ""}</summary>
     <ul class="small" style="margin:6px 0 0;padding-left:18px">${refs.map((r) => `<li>${esc(KIND[r.type] || r.type)} · ${name(r)} <span class="muted mono">${esc(r.id)}</span></li>`).join("")}</ul>
-    <p class="small muted" style="margin:6px 0 0">Dữ kiện lấy từ Kho team và link trong kho vẫn cần xác minh trước khi duyệt.</p></details>`;
+    <p class="small muted" style="margin:6px 0 0">Dữ kiện lấy từ bài viết tay và link trong Kho vẫn cần xác minh trước khi duyệt.</p></details>`;
 }
 
 function flagsBox(c) {
@@ -247,25 +248,27 @@ function header() {
 }
 
 function ownRefsGroup() {
-  const mine = kho.ownItems();
-  return mine.length ? `<optgroup label="Bài của tôi · Kho sưu tầm" data-own-refs>
-    ${mine.map((c) => `<option value="${OWN_REF}${esc(c.id)}">${esc(c.title)}</option>`).join("")}</optgroup>` : "";
+  const { mine, others } = kho.refItems();              // Kho sưu tầm dùng chung: chọn được bài của bất kỳ ai
+  const opt = (c) => `<option value="${OWN_REF}${esc(c.id)}">${esc(c.title)}${c.owner && !mine.includes(c) ? ` · ${esc(c.owner)}` : ""}</option>`;
+  return (mine.length ? `<optgroup label="Bài của tôi · Kho sưu tầm" data-own-refs>${mine.map(opt).join("")}</optgroup>` : "")
+    + (others.length ? `<optgroup label="Bài người khác · Kho sưu tầm" data-own-refs>${others.map(opt).join("")}</optgroup>` : "");
 }
 
-/** Team đang viết: AI chỉ dùng bài Kho team đã được leader duyệt của đúng team này. */
+/** Team đang viết. Kho sưu tầm dùng chung: AI luôn dùng mọi link và bài viết tay đúng chủ đề (bài đã duyệt trước);
+ *  team chỉ để ưu tiên bài của team đó và ghi team lên bài nháp. */
 function teamField() {
   const ti = teamInfo;
   if (!ti) return "";
   if (ti.admin) {
-    if (!ti.teams?.length) return '<span class="chip" title="Chưa có team nào nên AI không dùng Kho team">Kho team: chưa có team</span>';
+    if (!ti.teams?.length) return '<span class="chip" title="AI vẫn dùng mọi link và bài viết tay trong Kho sưu tầm đúng chủ đề">Kho dùng chung</span>';
     let saved = "";
     try { saved = localStorage.getItem(GEN_TEAM_KEY) || ""; } catch { /* ignore */ }
-    return `<label>Team đang viết<select id="g-team" style="min-width:150px" title="AI dùng bài Kho team đã được leader duyệt của team này">
-      <option value="">Không dùng Kho team</option>${ti.teams.map((x) => `<option ${x === saved ? "selected" : ""}>${esc(x)}</option>`).join("")}</select></label>`;
+    return `<label>Team đang viết<select id="g-team" style="min-width:150px" title="AI dùng mọi link và bài viết tay trong Kho đúng chủ đề; chọn team để ưu tiên bài của team đó">
+      <option value="">Không ưu tiên team nào</option>${ti.teams.map((x) => `<option ${x === saved ? "selected" : ""}>${esc(x)}</option>`).join("")}</select></label>`;
   }
   return ti.team
-    ? `<span class="chip ok" title="AI dùng bài Kho team đã được leader duyệt của team này làm gợi ý góc và dữ kiện cần xác minh">Kho team · ${esc(ti.team)}</span>`
-    : '<span class="chip" title="Tài khoản chưa gắn team nên AI không dùng Kho team">Chưa gắn team</span>';
+    ? `<span class="chip ok" title="AI dùng mọi link và bài viết tay trong Kho đúng chủ đề, ưu tiên bài đã duyệt và bài của team này">Kho dùng chung · ưu tiên ${esc(ti.team)}</span>`
+    : '<span class="chip" title="AI dùng mọi link và bài viết tay trong Kho sưu tầm đúng chủ đề">Kho dùng chung</span>';
 }
 
 function genbar() {

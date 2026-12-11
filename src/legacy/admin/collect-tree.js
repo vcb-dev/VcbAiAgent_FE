@@ -132,8 +132,16 @@ export function createTree({ legacyName = () => "Không rõ chủ đề" } = {})
       s.topic = (list.find((t) => has(t.id)) || list[0])?.id || "";
       s.main = "";
     }
+    // Không có dòng "Tất cả main topic": chủ đề có main topic thì luôn đứng ở một main topic hoặc "Chưa gắn main topic".
     const t = topicById.get(s.topic);
-    if (s.main && s.main !== NO_MAIN && !(t?.main_topics || []).some((m) => m.id === s.main)) s.main = "";
+    const mains = t && s.fam !== LEGACY ? mainsOf(t, s.fam, count) : [];
+    const key = `${s.fam}|${s.topic}`;
+    const n = (id) => count.main[`${key}|${id}`] || 0;
+    const valid = s.main === NO_MAIN ? n(NO_MAIN) > 0 : mains.some((m) => m.id === s.main);
+    if (!mains.length) s.main = "";
+    else if (!valid || (!s.pinned && !n(s.main) && mains.some((m) => n(m.id)))) {
+      s.main = mains.find((m) => n(m.id))?.id || (n(NO_MAIN) ? NO_MAIN : mains[0].id);
+    }
     return count;
   }
 
@@ -144,7 +152,7 @@ export function createTree({ legacyName = () => "Không rõ chủ đề" } = {})
   /** Chỗ xếp cho mục mới thêm từ chỗ đang xem. */
   const target = () => ({ family: s.fam, plan_topic_id: s.topic, main_topic_id: s.main && s.main !== NO_MAIN ? s.main : "" });
   const canAdd = () => s.fam !== LEGACY && usableTopic(s.fam, s.topic);
-  const goTo = (place) => { s.fam = place.family; s.topic = place.plan_topic_id; s.main = place.main_topic_id || ""; s.pinned = true; };
+  const goTo = (place) => { s.fam = place.family; s.topic = place.plan_topic_id; s.main = place.main_topic_id || NO_MAIN; s.pinned = true; };
 
   function crumbs() {
     if (s.fam === LEGACY) return `<span class="chip small">Chưa phân tuyến</span><span>${esc(s.topic ? legacyName(s.topic) : "Không rõ chủ đề")}</span>`;
@@ -175,7 +183,6 @@ export function createTree({ legacyName = () => "Không rõ chủ đề" } = {})
       ? (s.adding === "main" ? quickAdd("main") : '<button type="button" class="cc-mini cc-add-btn" data-tree-adding="main">+ Main topic</button>')
       : "";
     return `<div class="cc-mains" role="group" aria-label="Main topic">
-      ${row("", "Tất cả main topic", count.topic[key] || 0)}
       ${mains.map((m) => row(m.id, esc(m.name), count.main[`${key}|${m.id}`] || 0, m.status !== "active" ? '<span class="chip small">Đã ngưng</span>' : "")).join("")}
       ${none && mains.length ? row(NO_MAIN, "Chưa gắn main topic", none) : ""}
       ${add}</div>`;

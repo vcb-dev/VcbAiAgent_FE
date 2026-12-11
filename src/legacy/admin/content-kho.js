@@ -24,14 +24,15 @@ const isAdmin = () => !!viewer().admin;
 const peopleIn = () => (watchTeam ? (pack.people || []).filter((p) => p.team === watchTeam) : (pack.people || []));
 const owns = (row, id) => id && String(row.owner_id || "") === String(id);
 const mine = (row) => owns(row, viewer().id) || (!row.owner_id && viewer().name && row.owner === viewer().name);
+// Kho sưu tầm dùng chung (2026-12-11): ai cũng thấy bài và Kho team của mọi người, lọc theo team / người.
+// Sửa, xoá, gửi duyệt vẫn chỉ chủ bài (và admin) — xem canText / canPlace / detail().
 const inScope = (row) => {
-  if (!isAdmin()) return true;
   if (watchUser) return owns(row, watchUser);
   if (!watchTeam) return true;
   if (row.team === watchTeam) return true;
   return peopleIn().some((p) => owns(row, p.id));
 };
-const writingSelf = () => !isAdmin() || !watchUser || watchUser === viewer().id;
+const writingSelf = () => !watchUser || watchUser === viewer().id;
 const findItem = (id) => [...(pack.items || []), ...(pack.team_items || []), ...(pack.pending || [])].find((c) => c.id === id);
 const rowsFor = (mode) => ((mode === "team" ? pack.team_items : pack.items) || []).filter(inScope);
 
@@ -57,9 +58,11 @@ export function consumeDraft() {
   return true;
 }
 
-/** Bài trong Kho sưu tầm của chính người đang dùng: chọn làm tham khảo khi AI viết (BE kiểm tra lại chủ sở hữu). */
-export function ownItems() {
-  return (pack.items || []).filter((c) => (c.body || "").trim() && mine(c));
+/** Bài trong Kho sưu tầm (dùng chung) chọn làm tham khảo khi AI viết: { mine, others } — bài của tôi trước, rồi Kho
+ *  team đã duyệt và bài của người khác. */
+export function refItems() {
+  const all = [...(pack.items || []), ...(pack.team_items || [])].filter((c) => (c.body || "").trim());
+  return { mine: all.filter(mine), others: all.filter((c) => !mine(c)) };
 }
 
 export async function load() {
@@ -125,7 +128,7 @@ const placeChip = (c) => (c.place === "pending" ? '<span class="chip warn small"
 
 function card(c) {
   const m = mainOf(placeOf(c).main);
-  const who = isAdmin() && (c.owner || c.team) ? `<span class="muted small">${esc([c.owner, c.team].filter(Boolean).join(" · "))}</span>` : "";
+  const who = c.owner || c.team ? `<span class="muted small">${esc([c.owner, c.team].filter(Boolean).join(" · "))}</span>` : "";
   return `<button type="button" class="cc-card cc-item${openId === c.id ? " sel" : ""}" data-cc-open="${esc(c.id)}" aria-pressed="${openId === c.id}">
     <span class="cc-item-top">${m ? `<span class="chip small">${esc(m.name)}</span>` : ""}${placeChip(c)}<span class="sp"></span>${who}</span>
     <b class="cc-item-title">${esc(c.title)}</b>
@@ -153,12 +156,12 @@ function reviewCard(c) {
 }
 
 function adminBar() {
-  if (!isAdmin()) return "";
   const teams = [...new Set((pack.people || []).map((p) => p.team).filter(Boolean))].sort();
   const people = peopleIn();
   return `<div class="cc-admin">
     <label>Team<select id="cc-watch-team" class="in"><option value="">Tất cả team</option>${teams.map((t) => `<option value="${esc(t)}" ${watchTeam === t ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label>
-    <label>Người dùng<select id="cc-watch-user" class="in"><option value="">${watchTeam ? "Mọi người trong team" : "Tất cả người dùng"}</option>${people.map((p) => `<option value="${esc(p.id)}" ${watchUser === p.id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label>
+    <label>Người dùng<select id="cc-watch-user" class="in"><option value="">${watchTeam ? "Mọi người trong team" : "Tất cả người dùng"}</option>${people.map((p) => `<option value="${esc(p.id)}" ${watchUser === p.id ? "selected" : ""}>${esc(p.name)}${p.id === viewer().id ? " (tôi)" : ""}</option>`).join("")}</select></label>
+    <span class="muted small">Kho dùng chung: ai cũng xem và dùng được; chỉ người viết (và admin) sửa, xoá.</span>
   </div>`;
 }
 
@@ -193,7 +196,7 @@ function detail(c) {
       ? '<span class="muted small">Gắn tuyến trước khi gửi duyệt</span>'
       : `<button class="btn sm pri" type="button" data-cc-send="${esc(c.id)}">Gửi duyệt</button>`);
   }
-  if (mine(c) && c.place !== "team") acts.push(`<button class="btn sm" type="button" data-cc-del="${esc(c.id)}">${armed === c.id ? "Xoá?" : "Xoá"}</button>`);
+  if ((mine(c) || isAdmin()) && c.place !== "team") acts.push(`<button class="btn sm" type="button" data-cc-del="${esc(c.id)}">${armed === c.id ? "Xoá?" : "Xoá"}</button>`);
   return `<aside class="cc-detail" aria-label="Chi tiết content">
     <div class="cc-detail-h"><span class="cc-where">${whereHtml(c, legacyName)}</span><button type="button" class="cc-mini" data-cc-close aria-label="Đóng chi tiết">Đóng</button></div>
     <h2>${esc(c.title)}</h2>
