@@ -64,7 +64,10 @@ function tplView(info) {
       ${bar(x.sequence)}
       <span class="tc-tags">${linesOf(x).map((l) => `<span class="tline">${esc(l)}</span>`).join("")}</span></button>`).join("");
   const d = draft;
-  const side = d ? `<div class="dt-head tpl-hd"><input class="tname" id="t-label" value="${esc(d.label)}" placeholder="Tên template" aria-label="Tên template"></div>
+  const isNew = d && d.id === "";
+  const side = d ? `<div class="dt-head tpl-hd">
+      ${isNew ? '<div class="small" style="color:var(--accent);font-weight:600;margin-bottom:6px">+ Template mới · điền tên rồi bấm Lưu</div>' : ""}
+      <input class="tname" id="t-label" value="${esc(d.label)}" placeholder="${isNew ? "Đặt tên template…" : "Tên template"}" aria-label="Tên template"></div>
     <div class="dt-body tpl-body">
       <div class="tmeta"><select id="t-fam" class="in" aria-label="Kiểu dựng">${Object.entries(info.families).map(([k, v]) => `<option value="${k}" ${d.family === k ? "selected" : ""}>${esc(v)}</option>`).join("")}</select>
         <span class="tlines">${(info.lines || ["A1", "A2", "A3", "A4", "A5"]).map((l) => `<button type="button" class="tline${d.lines.includes(l) ? " on" : ""}" data-tline="${l}">${l}</button>`).join("")}</span></div>
@@ -199,7 +202,14 @@ export async function render(view, ctx) {
     if (!b) return;
     try {
       if (b.dataset.tab) { tab = b.dataset.tab; paint(); }
-      else if (b.hasAttribute("data-tnew")) { startEdit(info, ""); paint(); }
+      else if (b.hasAttribute("data-tnew")) {
+        startEdit(info, "");
+        paint();
+        // Autofocus ô tên để user biết luôn phải điền; cuộn panel về đầu nếu đang ở giữa.
+        const ti = el.querySelector("#t-label");
+        if (ti) { ti.focus(); ti.scrollIntoView({ block: "start" }); }
+        toast("Template mới · điền tên rồi bấm Lưu");
+      }
       else if (b.dataset.tsel !== undefined) { startEdit(info, b.dataset.tsel); paint(); }
       else if (b.hasAttribute("data-tcancel")) { draft = null; paint(); }
       else if (b.dataset.tline && draft) { grab(); const l = b.dataset.tline; draft.lines = draft.lines.includes(l) ? draft.lines.filter((x) => x !== l) : [...draft.lines, l].sort(); paint(); }
