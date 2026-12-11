@@ -216,15 +216,19 @@ function paintVoice() {
       : "";
     // No Cartesia voice: say why instead of hiding the section (11/12/2026: the server reads keys from its env only,
     // a key typed in Khoá kết nối lives in a file on the server and is gone after the next deploy).
+    // Also when Cartesia is "ready" (a default voice is set) but its voice list call fails: on 11/12/2026 a 401 there
+    // left the section empty, or showed an old list while every read failed.
     const ct = st.hv?.cartesia;
-    const ctWhy = !ctList.length && ct && !ct.ready ? ({
+    const ctReason = ct && !ct.ready ? ct.reason : ct?.error ? "key_error" : "";
+    const ctWhy = ct && ((!ctList.length && !ct.ready) || ct.error) ? ({
       no_key: "Server chưa có khoá CARTESIA_API_KEY. Đặt khoá trong Railway Variables của server AI: khoá nhập ở Khoá kết nối mất sau mỗi lần deploy.",
-      key_error: `Cartesia từ chối khoá hoặc không gọi được${ct.error ? `: ${ct.error}` : ""}.`,
+      key_error: `Cartesia từ chối khoá hoặc không gọi được${ct.error ? `: ${ct.error}` : ""}. Kiểm tra CARTESIA_API_KEY trong Railway Variables.`,
       no_voice: "Tài khoản Cartesia chưa có giọng HuyK: nhân bản giọng trên Cartesia hoặc điền CARTESIA_VOICE_ID.",
-    })[ct.reason] || "Cartesia chưa sẵn sàng." : "";
+    })[ctReason] || "Cartesia chưa sẵn sàng." : "";
     const ctPart = ctWhy
       ? `<div class="hint" style="font-size:11px;letter-spacing:.04em;opacity:.7;margin:6px 0 4px">CARTESIA</div>
-         <div class="hint" style="color:var(--warn);margin-bottom:6px">${esc(ctWhy)}</div>`
+         <div class="hint" style="color:var(--warn);margin-bottom:6px">${esc(ctWhy)}</div>
+         ${ctList.length ? `<div class="chips" style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px">${ctList.map(chipOf).join("")}</div>` : ""}`
       : section("CARTESIA", ctList);
     chips.innerHTML = `${ctPart}${section("MINIMAX", mmList)}`;
   }
@@ -1357,7 +1361,7 @@ export async function initScriptPanel(signal) {
       line, plan: line === "A4" ? a4Payload() : null, planner: "rules", content_id: st.content?.id || null, voice_track: useVoice ? st.voice.audio : null, lang: st.lang,
       settings: { ...(store.draftSettings || {}), ...(voiceId ? { voice_id: voiceId } : {}) },
       // fast 360p draft while editing; HD from the Xuất menu. A1 is built on pictures found for its lines.
-      // A1 bản tin: AI pictures follow its own rules (data/a1-ban-tin.json → hinh → anh_minh_hoa → anh_ai)
+      // A1 bản tin: AI pictures follow its own rules (data/a1-news.json → hinh → anh_minh_hoa → anh_ai)
       preview: true, web_search: line === "A1", ai_images: st.content?.format === "ban_tin" ? null : false });
   });
   paintScriptAudio();
