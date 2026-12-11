@@ -5,6 +5,54 @@ import { esc } from "./format-helpers.js";
 const fold = (s) => (s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d").toLowerCase();
 const open = new Set();
 
+// Per-user favorite SKUs — chia sẻ store giữa các combo instance dùng cùng key.
+// Dùng: FavoritesStore.load("sku", "/api/v1/me/favorite-skus") sau khi login.
+export const FavoritesStore = {
+  _data: new Map(),
+  _subs: new Map(),
+
+  get(key) { return this._data.get(key) || new Set(); },
+
+  set(key, skus) {
+    this._data.set(key, new Set(skus || []));
+    (this._subs.get(key) || new Set()).forEach((fn) => { try { fn(); } catch { /* noop */ } });
+  },
+
+  subscribe(key, fn) {
+    if (!this._subs.has(key)) this._subs.set(key, new Set());
+    this._subs.get(key).add(fn);
+    return () => this._subs.get(key)?.delete(fn);
+  },
+
+  async load(key, url) {
+    try {
+      const res = await fetch(url, { credentials: "same-origin" });
+      if (!res.ok) return;
+      const d = await res.json();
+      this.set(key, Array.isArray(d?.skus) ? d.skus : []);
+    } catch { /* offline — keep cache */ }
+  },
+
+  async toggle(key, sku, baseUrl) {
+    const cur = this.get(key);
+    const on = !cur.has(sku);
+    const next = new Set(cur);
+    if (on) next.add(sku); else next.delete(sku);
+    this.set(key, [...next]);
+    try {
+      const res = await fetch(`${baseUrl}/${encodeURIComponent(sku)}`, { method: on ? "PUT" : "DELETE", credentials: "same-origin" });
+      if (res.ok) {
+        const d = await res.json();
+        if (Array.isArray(d?.skus)) this.set(key, d.skus);
+      } else {
+        this.set(key, [...cur]);
+      }
+    } catch {
+      this.set(key, [...cur]);
+    }
+  },
+};
+
 function splitLabel(text) {
   const m = String(text || "").match(/^([^·]+?)\s·\s(.+?)(?:\s\((\d+)\s*clip\))?$/i);
   if (!m) return { name: text || "" };
@@ -41,7 +89,7 @@ function place(box, pop, btn) {
   }
 }
 
-export function combo(select, { compact = false } = {}) {
+export function combo(select, { compact = false, favoritesKey = null, favoritesUrl = null } = {}) {
   if (!select) return;
   if (select.dataset.combo === "1") {
     select._comboPaint?.();
@@ -82,14 +130,24 @@ export function combo(select, { compact = false } = {}) {
     btn.disabled = select.disabled;
   };
 
+  const favKey = favoritesKey;
+  const favSet = () => (favKey ? FavoritesStore.get(favKey) : new Set());
+
   const filtered = () => {
     const q = fold(query.value.trim());
-    return rowsOf(select).filter((row) => {
+    const all = rowsOf(select).filter((row) => {
       if (row.disabled) return false;
       if (!q) return true;
       if (!row.value) return false;
       return fold(`${row.text} ${row.group}`).includes(q);
     });
+    if (!favKey) return all;
+    // Thêm nhóm "Yêu thích" đầu khi user có SKU tick và không đang filter theo query.
+    const favs = favSet();
+    if (!favs.size || q) return all;
+    const favRows = all.filter((r) => r.value && favs.has(splitLabel(r.text).sku || r.value))
+                        .map((r) => ({ ...r, group: "Yêu thích", _favRow: true }));
+    return [...favRows, ...all];
   };
 
   const paintList = () => {
@@ -103,13 +161,17 @@ export function combo(select, { compact = false } = {}) {
     }
     const cur = select.value;
     const q = query.value.trim();
+    const favs = favSet();
     let group = "\0";
     list.innerHTML = shown.map((row, i) => {
       const head = !q && row.group && row.group !== group ? `<div class="combo-grp">${esc(row.group)}</div>` : "";
       if (row.group) group = row.group;
       const bits = splitLabel(row.text);
+      const bodySku = bits.sku || row.value;
+      const starOn = favKey && bodySku && favs.has(bodySku);
+      const star = favKey ? `<span class="combo-fav${starOn ? " on" : ""}" data-fav="${esc(bodySku)}" role="button" aria-pressed="${starOn ? "true" : "false"}" title="${starOn ? "Bỏ yêu thích" : "Thêm yêu thích"}">${starOn ? "★" : "☆"}</span>` : "";
       const body = bits.sku
-        ? `<b class="combo-sku">${esc(bits.sku)}</b><span class="combo-name">${esc(bits.name)}</span>${bits.clips ? `<span class="combo-meta">${esc(bits.clips)} clip</span>` : ""}`
+        ? `<b class="combo-sku">${esc(bits.sku)}</b><span class="combo-name">${esc(bits.name)}</span>${bits.clips ? `<span class="combo-meta">${esc(bits.clips)} clip</span>` : ""}${star}`
         : `<span class="combo-name">${esc(row.text)}</span>`;
       return `${head}<button type="button" class="combo-opt${row.value === cur ? " sel" : ""}${i === active ? " on" : ""}" role="option" data-i="${i}" aria-selected="${row.value === cur}">${row.value === cur ? `<span class="combo-tick" aria-hidden="true">✓</span>` : ""}${body}</button>`;
     }).join("");
@@ -158,10 +220,21 @@ export function combo(select, { compact = false } = {}) {
   });
   list.addEventListener("pointerdown", (e) => e.preventDefault());
   list.addEventListener("click", (e) => {
+    const star = e.target.closest(".combo-fav");
+    if (star && favKey) {
+      e.stopPropagation();
+      const sku = star.dataset.fav;
+      if (sku) FavoritesStore.toggle(favKey, sku, favoritesUrl || `/api/v1/me/favorite-skus`);
+      return;
+    }
     const item = e.target.closest(".combo-opt");
     if (!item) return;
     choose(shown[Number(item.dataset.i)]);
   });
+  if (favKey) {
+    const unsub = FavoritesStore.subscribe(favKey, () => { if (!pop.hidden) paintList(); });
+    select._comboUnsub = unsub;
+  }
 
   const desc = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value");
   Object.defineProperty(select, "value", {

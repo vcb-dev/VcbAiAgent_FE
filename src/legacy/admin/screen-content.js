@@ -12,7 +12,7 @@ const itemLang = (c) => (c?.language && countriesOf()[c.language] ? c.language :
 const ROLE = { HOOK: "HOOK", HUYK: "HUYK", NOI_DUNG: "NỘI DUNG", CHE_TAC: "KỂ", MONTAGE: "MONTAGE", HOAN_THIEN: "HOÀN THIỆN", CHIA_DOI: "CHIA ĐÔI", OUTRO: "OUTRO" };
 const SRC = { ai: "AI viết", manual: "Viết tay", sample: "Mẫu" };
 const AUTO_MATERIAL = "__auto_material__";   // "Tự chọn chất liệu": AI picks real material, never a content win
-const PHAN = { hook: "HOOK · HUYK", gia: "GIÁ", nguyen_nhan: "VÌ SAO", vi_du: "VÍ DỤ", chot: "CHỐT · HUYK" };   // A1 bản tin parts
+const PHAN = { hook: "HOOK · HUYK", cam_xuc: "CẢM XÚC · HUYK", gia: "GIÁ", nguyen_nhan: "VÌ SAO", vi_du: "VÍ DỤ", dich_vu: "DỊCH VỤ · HUYK", chot: "CHỐT · HUYK" };   // A1 bản tin parts
 let data = null;
 let tab = "scripts";
 let contentOnly = false;
