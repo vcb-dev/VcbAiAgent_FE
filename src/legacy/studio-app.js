@@ -15,7 +15,7 @@ let outros = [];
 
 function renderTopbar(s) {
   if (s.job) {
-    const sample = s.boot.samples.find((x) => x.script === s.job.script);
+    const sample = (s.boot.samples || []).find((x) => x.script === s.job.script);
     $("project-title").textContent = s.job.content?.title || sample?.title || "Kịch bản tự nhập";
     const r = s.job.render;
     $("q-chip").classList.remove("hidden");
@@ -27,8 +27,9 @@ function renderTopbar(s) {
   const part = s.job?.parts.find((p) => p.part_id === s.sel.part);
   $("tl-split").disabled = !s.job || !!s.busy || (part?.shots.length || 0) >= 8;
   $("tl-delete").disabled = !s.job || !!s.busy;          // last shot of a part: the next suggested clip takes its place
-  $("busy-chip").classList.toggle("hidden", !s.busy && s.job?.render.status !== "rendering");
-  $("busy-chip").textContent = s.busy ? `${s.busy}…` : "Đang dựng lại video…";
+  const voicing = !!s.job?.voice_pending && s.job?.render?.status !== "rendering";
+  $("busy-chip").classList.toggle("hidden", !s.busy && s.job?.render.status !== "rendering" && !voicing);
+  $("busy-chip").textContent = s.busy ? `${s.busy}…` : voicing ? "Đang lồng tiếng…" : "Đang dựng lại video…";
   const sel = $("outro-select");
   const off = s.job?.settings?.outro === false || (s.job && s.job.lang && s.job.lang !== "vi");
   const cur = off ? "" : s.job?.outro?.clip_id || "";
@@ -132,13 +133,22 @@ export async function startStudio() {
   $("tl-zoom").addEventListener("input", (e) => { store.zoom = Number(e.target.value); emit(); });
   subscribe((s, kind) => {
     if (sig.aborted || !document.getElementById("tab-studio")) return;
-    if (kind === "seek") {
-      renderPlayer(s);
-      markTimelineActive(s);
-      renderInspector(s);
-      return;
+    try {
+      if (kind === "seek") {
+        renderPlayer(s);
+        markTimelineActive(s);
+        renderInspector(s);
+        return;
+      }
+      renderTopbar(s); renderLibrary(s); renderInspector(s); renderTimeline($("timeline"), s); renderPlayer(s); renderExportMenu(s);
+    } catch (err) {
+      console.error(err);
+      const overlay = $("render-overlay");
+      if (overlay) {
+        overlay.classList.remove("hidden");
+        overlay.innerHTML = `<div class="ov-err">Không hiện được video: ${esc(err.message || err)}</div>`;
+      }
     }
-    renderTopbar(s); renderLibrary(s); renderInspector(s); renderTimeline($("timeline"), s); renderPlayer(s); renderExportMenu(s);
   });
   emit();
   api.bootstrap(true).then((b) => { if (!sig.aborted) applyBoot(b); }).catch(() => {});

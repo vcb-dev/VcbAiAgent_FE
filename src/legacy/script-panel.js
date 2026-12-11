@@ -162,20 +162,41 @@ function paintVoice() {
       <input type="radio" name="voice-pick" value="${esc(lang)}" ${st.voice?.audio === v.audio ? "checked" : ""}>
       Voice có sẵn · ${esc(lang.toUpperCase())} · ${(v.duration || 0).toFixed(1)}s · ${v.uploaded ? "file tải lên" : esc((v.provider || "").split(":")[0])}</label>`).join("")
     : st.voice ? "" : '<div class="hint">Kịch bản này chưa có voice — chọn giọng HuyK rồi bấm "Tạo voice".</div>';
-  const head = $("voice-engine");
-  if (head) head.textContent = `Giọng HuyK · ${engineLabel()}`;
-  // No voice listed yet (no key, or the list is loading): "" lets the server pick HuyK's voice for the language.
-  const voices = st.hv?.voices?.length ? st.hv.voices : [{ id: "", label: "Giọng HuyK mặc định", multi: true }];
+  // Gộp voices từ cả Cartesia + MiniMax (voices_all có engine tag). Nếu BE chưa trả voices_all,
+  // fallback về list cũ. KHÔNG lọc theo lang nữa — hiện hết để user chọn tự do; tag lang nằm
+  // trong title/label để phân biệt. Sắp voice khớp lang hiện tại lên đầu.
+  const allVoices = st.hv?.voices_all?.length ? st.hv.voices_all
+                                              : (st.hv?.voices?.length ? st.hv.voices : [{ id: "", label: "Giọng HuyK mặc định", multi: true }]);
+  const voices = [...allVoices].sort((a, b) => {
+    const am = a.multi || a.lang === st.lang ? 0 : 1;
+    const bm = b.multi || b.lang === st.lang ? 0 : 1;
+    return am - bm;
+  });
   const byLang = st.hv?.by_lang || {};
   const sel = $("omni-voice");
   const preferred = byLang[st.lang] || byLang.vi || voices[0]?.id;
   const pick = voices.some((v) => v.id === sel.value) ? sel.value : preferred;
-  const tag = (v) => (v.multi ? "mọi ngôn ngữ" : (v.lang || "").toUpperCase());
+  const engTag = (v) => (v.engine ? ` · ${v.engine === "minimax" ? "MiniMax" : "Cartesia"}` : "");
+  const tag = (v) => `${v.multi ? "mọi ngôn ngữ" : (v.lang || "").toUpperCase()}${engTag(v)}`;
   sel.innerHTML = voices.map((v) => `<option value="${esc(v.id)}" ${v.id === pick ? "selected" : ""}>${esc(v.label)} · ${tag(v)}</option>`).join("");
   sel.disabled = false;
   const chips = $("huyk-voices");
   if (chips) {
-    chips.innerHTML = voices.map((v) => `<button type="button" class="small-btn ${v.id === pick ? "on" : ""}" data-huyk-voice="${esc(v.id)}">${esc(v.label)}</button>`).join("");
+    const chipOf = (v) => `<button type="button" class="small-btn ${v.id === pick ? "on" : ""}" data-huyk-voice="${esc(v.id)}" title="${esc(tag(v))}">${esc(v.label)}</button>`;
+    const ctList = voices.filter((v) => (v.engine || "cartesia") === "cartesia");
+    const mmList = voices.filter((v) => v.engine === "minimax");
+    const section = (title, list) => list.length
+      ? `<div class="hint" style="font-size:11px;letter-spacing:.04em;opacity:.7;margin:6px 0 4px">${title}</div>
+         <div class="chips" style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px">${list.map(chipOf).join("")}</div>`
+      : "";
+    chips.innerHTML = `${section("CARTESIA", ctList)}${section("MINIMAX", mmList)}`;
+  }
+  // Nhãn engine theo voice đang chọn (không phải engine mặc định của hệ thống).
+  const head = $("voice-engine");
+  if (head) {
+    const pickedVoice = voices.find((v) => v.id === pick);
+    const eng = pickedVoice?.engine === "minimax" ? "MiniMax" : pickedVoice?.engine === "cartesia" ? "Cartesia" : engineLabel();
+    head.textContent = `Giọng HuyK · ${eng}`;
   }
   const v = st.voice;
   $("voice-player").innerHTML = v ? `<audio controls preload="metadata" src="${esc(media(v.audio))}" style="width:100%;height:34px"></audio>
@@ -1055,10 +1076,11 @@ export async function initScriptPanel(signal) {
     const prod = productOf();
     if (line === "A4" && warehouseKeys(prod).length && !st.a4?.craftOrigin) { toast("Chọn HuyK chế tác hoặc Thợ xưởng trước"); return; }
     if (line === "A1" && needsProduct(selectedTemplate()) && !prod) { toast("Template này cần gắn mã sản phẩm có footage"); return; }
+    const voiceId = $("omni-voice")?.value || "";
     actions.build({ script: $("script-input").value, sku: $("product-select").value,
       template_id: picked,
       line, plan: line === "A4" ? a4Payload() : null, planner: "rules", content_id: st.content?.id || null, voice_track: useVoice ? st.voice.audio : null, lang: st.lang,
-      settings: store.draftSettings || null,
+      settings: { ...(store.draftSettings || {}), ...(voiceId ? { voice_id: voiceId } : {}) },
       // fast 360p draft while editing; HD from the Xuất menu. A1 is built on pictures found for its lines.
       // A1 bản tin: AI pictures follow its own rules (data/a1-ban-tin.json → hinh → anh_minh_hoa → anh_ai)
       preview: true, web_search: line === "A1", ai_images: st.content?.format === "ban_tin" ? null : false });

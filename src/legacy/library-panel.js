@@ -71,7 +71,9 @@ export function initLibrary(signal) {
 }
 
 function summary(job) {
-  const t = job.totals, c = job.costs || {};
+  const t = job.totals;
+  if (!t) return "";
+  const c = job.costs || {};
   const per = (t.gen_cost_usd || 0) + (c.vo?.est_cost_usd || 0) + (c.script_llm || 0);
   return [["Thời lượng", `${t.duration.toFixed(1)}s · ${job.parts.length} phần`], ["Shot footage thật / AI", `${t.real_shots} / ${t.gen_shots}`],
     ["Template · planner", `${job.template_id} · ${job.planner}`], ["AI generate (đề xuất)", money(t.gen_cost_usd)],

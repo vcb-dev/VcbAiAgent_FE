@@ -40,7 +40,7 @@ export const api = {
   },
   librarySummary: () => call("/api/library/summary"),
   librarySkus: () => call("/api/library/skus"),
-  createJob: (body) => call("/api/jobs", { method: "POST", body: JSON.stringify(body) }),
+  createJob: (body) => call("/api/jobs", { method: "POST", body: JSON.stringify(body), timeoutMs: 180000 }),
   getJob: (id) => call(job(id)),
   jobStatus: (id) => call(`${job(id)}/status`),
   ship: (id, plan) => call(`${job(id)}/ship`, { method: "POST", body: JSON.stringify(plan) }),
