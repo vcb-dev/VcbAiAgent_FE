@@ -1052,7 +1052,9 @@ export function paintScriptAudio(force = false) {
 
 export async function initScriptPanel(signal) {
   Object.assign(st, { items: [], content: null, voice: null, scriptAtVoice: "", lang: "vi", trSeq: 0, a4: null });
-  combo($("product-select"));
+  combo($("product-select"), { favoritesKey: "sku", favoritesUrl: "/api/v1/me/favorite-skus" });
+  // Load yêu thích của user hiện tại (store in-memory, dropdown tự re-render khi có).
+  import("./combo.js").then(({ FavoritesStore }) => FavoritesStore.load("sku", "/api/v1/me/favorite-skus")).catch(() => {});
   combo($("content-select"));
   combo($("template-select"));
   $("content-select").addEventListener("change", (e) => pickContent(e.target.value));

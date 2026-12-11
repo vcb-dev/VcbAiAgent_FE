@@ -40,6 +40,11 @@
 .combo-sku { font: 600 11px var(--mono); color: var(--accent); flex: none; }
 .combo-name { flex: 1; min-width: 0; font-size: 13px; }
 .combo-meta { color: var(--muted); font-size: 11px; flex: none; }
+.combo-fav { flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: 20px; height: 20px; border-radius: 4px; font-size: 13px; color: var(--muted);
+  opacity: .5; cursor: pointer; transition: .12s; }
+.combo-fav:hover { opacity: 1; background: var(--chip-bg); color: #e8a319; }
+.combo-fav.on { color: #e8a319; opacity: 1; }
 .combo-empty { padding: 16px 8px; text-align: center; color: var(--muted); font-size: 12px; }
 .a4-slot-head .slot-src .combo { flex: 1 1 auto; width: auto; min-width: 0; }
 .aiw-fold { margin-top: 2px; }
