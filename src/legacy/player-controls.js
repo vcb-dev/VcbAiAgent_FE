@@ -6,9 +6,11 @@ import { updatePlayhead } from "./timeline-view.js";
 const $ = (id) => document.getElementById(id);
 const tc = (s) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${(s % 60).toFixed(1).padStart(4, "0")}`;
 let loadedUrl = "";
+let loadedJob = "";
 
 export function initPlayer(signal) {
   loadedUrl = "";
+  loadedJob = "";
   clearInterval(barTimer);
   signal?.addEventListener("abort", () => clearInterval(barTimer), { once: true });
   const v = $("player");
@@ -19,7 +21,7 @@ export function initPlayer(signal) {
     // Source preview uses the clip's own seconds. The timeline line stays on the shot that was clicked.
     if (!v.dataset.slipSrc) updatePlayhead(t);
   };
-  ["timeupdate", "play", "pause", "loadedmetadata"].forEach((ev) => v.addEventListener(ev, sync));
+  ["timeupdate", "play", "pause", "loadedmetadata", "emptied"].forEach((ev) => v.addEventListener(ev, sync));
   $("play-btn").addEventListener("click", () => togglePlay());
   $("fullscreen-btn").addEventListener("click", () => v.requestFullscreen?.());
   document.addEventListener("keydown", (e) => {
@@ -90,12 +92,27 @@ export function renderPlayer(s) {
   if (overlay.dataset.html !== html) { overlay.innerHTML = html; overlay.dataset.html = html; }
   tickBar(r);
   const cut = r?.status === "done" ? `${r.url}#${r.revision}` : "";
+  const otherJob = (s.job?.id || "") !== loadedJob;
+  if (otherJob) {
+    loadedJob = s.job?.id || "";
+    // A new build (or another project) has no finished cut yet: drop the last job's video. It used to stay in the
+    // player, so play ran an old video while this one was still being voiced (11/12/2026).
+    if (!cut && (v.getAttribute("src") || v.dataset.slipSrc)) {
+      v.pause();
+      delete v.dataset.slipSrc;
+      delete v.dataset.slipAt;
+      v.removeAttribute("src");
+      v.removeAttribute("poster");
+      v.load();
+      loadedUrl = "";
+    }
+  }
   if (cut && cut !== loadedUrl) {
     loadedUrl = cut;
     const resume = v.dataset.slipAt;
     delete v.dataset.slipSrc;
     delete v.dataset.slipAt;
-    const t = resume != null && resume !== "" ? Number(resume) : v.currentTime;
+    const t = otherJob ? 0 : resume != null && resume !== "" ? Number(resume) : v.currentTime;
     v.poster = media(r.poster || "");
     v.src = `${media(r.url)}?r=${r.revision}`;
     v.addEventListener("loadedmetadata", () => { v.currentTime = Math.min(t, v.duration || t); }, { once: true });

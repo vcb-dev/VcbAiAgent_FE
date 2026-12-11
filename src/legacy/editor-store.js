@@ -58,21 +58,30 @@ async function hydrateLibrary(sku) {
   } catch { /* panel footage trống, job vẫn mở */ }
 }
 
+// Same rule as the server's /status "pending": voice, web / AI pictures or HeyGen HuyK still to come.
+const jobPending = (job) => !!(job.web_pending || job.voice_pending) || job.lipsync?.status === "pending";
+
 function poll() {
   clearInterval(poller);
   const id = store.job.id;
   let busy = false;
+  let quiet = 0;
   poller = setInterval(async () => {
     if (busy) return;                                                  // never stack requests on a slow tick
     busy = true;
     try {
       const st = await api.jobStatus(id);                               // tiny payload; full job only on change
       if (!store.job || store.job.id !== id) return clearInterval(poller);
+      // pending counts too: voice / pictures can finish without a new status or revision (11/12/2026: polling
+      // stopped there and the Studio stayed on "Đang lồng tiếng…" with the plan before the voice)
       const changed = st.revision !== store.job.render.revision || st.status !== store.job.render.status
-        || (st.lipsync || null) !== (store.job.lipsync?.status || null);
+        || (st.lipsync || null) !== (store.job.lipsync?.status || null) || !!st.pending !== jobPending(store.job);
       if (changed) setJob(await api.getJob(id));
-      // keep following while pictures / HeyGen HuyK are still coming: each of them triggers one more render
-      if (st.status !== "rendering" && !st.pending) clearInterval(poller);
+      // keep following while pictures / HeyGen HuyK are still coming: each of them triggers one more render.
+      // Stop after 5 quiet ticks, not the first: a finished voice can be saved a moment before its render starts.
+      if (st.status !== "rendering" && !st.pending) {
+        if (++quiet >= 5) clearInterval(poller);
+      } else quiet = 0;
     } catch { /* transient: retry next tick */ } finally { busy = false; }
   }, 1000);
 }
