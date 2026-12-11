@@ -56,7 +56,9 @@ async function call(path, options = {}) {
     if (!res.ok) {
       let detail = res.statusText;
       try { detail = (await res.json()).detail || detail; } catch { /* non-JSON body */ }
-      throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+      const error = new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+      error.status = res.status;
+      throw error;
     }
     return res.json();
   } catch (err) {
@@ -84,7 +86,9 @@ export const api = {
   sourceScan: (only = "", folder = "") => call(`/api/source/scan?only=${encodeURIComponent(only)}&folder=${encodeURIComponent(folder)}`, { method: "POST" }),
   sourceScanCancel: () => call("/api/source/scan/cancel", { method: "POST" }),
   collection: () => call("/api/collection"),
-  collectionUpload: async (file, topic, onProgress) => {
+  // place: { family, plan_topic_id, main_topic_id, folder_id? } — chỗ xếp của file (tuyến → chủ đề → main topic →
+  // thư mục). title: tên hiển thị của file (mặc định tên file).
+  collectionUpload: async (file, place, onProgress, title = "") => {
     const CHUNK = 3 * 1024 * 1024;
     const total = file.size || 1;
     let uid = "";
@@ -92,7 +96,11 @@ export const api = {
       const last = off + CHUNK >= file.size || !file.size ? 1 : 0;
       const slice = file.slice(off, off + CHUNK);
       const xhr = new XMLHttpRequest();
-      xhr.open("POST", `/api/collection/uploads?topic=${encodeURIComponent(topic)}&uid=${encodeURIComponent(uid)}&last=${last}`);
+      const q = new URLSearchParams({
+        family: place.family || "", topic: place.plan_topic_id || "", main: place.main_topic_id || "",
+        folder: place.folder_id || "", title, uid, last: String(last),
+      });
+      xhr.open("POST", `/api/collection/uploads?${q}`);
       xhr.setRequestHeader("X-Filename", encodeURIComponent(file.name));
       xhr.setRequestHeader("Content-Type", "application/octet-stream");
       xhr.upload.onprogress = (ev) => {
@@ -122,17 +130,25 @@ export const api = {
     }
     return null;
   },
-  collectionTopic: (name) => call("/api/collection/topics", { method: "POST", body: JSON.stringify({ name }) }),
+  collectionFolderCreate: (body) => call("/api/collection/folders", { method: "POST", body: JSON.stringify(body) }),
+  collectionFolderRename: (id, name) => call(`/api/collection/folders/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify({ name }) }),
+  collectionFolderDelete: (id) => call(`/api/collection/folders/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  collectionPlace: (id, body) => call(`/api/collection/clips/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) }),
   collectionDelete: (id) => call(`/api/collection/clips/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  collectionLinksAdd: (body) => call("/api/collection/links", { method: "POST", body: JSON.stringify(body) }),
+  collectionLinkRead: (id) => call(`/api/collection/links/${encodeURIComponent(id)}/read`, { method: "POST" }),
+  collectionLinkText: (id) => call(`/api/collection/links/${encodeURIComponent(id)}/text`),
   collectionSubmit: (id) => call(`/api/collection/clips/${encodeURIComponent(id)}/submit`, { method: "POST" }),
   collectionApprove: (id) => call(`/api/collection/clips/${encodeURIComponent(id)}/approve`, { method: "POST" }),
   collectionReject: (id, reason) => call(`/api/collection/clips/${encodeURIComponent(id)}/reject`, { method: "POST", body: JSON.stringify({ reason }) }),
   contentCollect: () => call("/api/content-collect"),
   contentCollectPick: () => call("/api/content-collect?pick=1"),
-  contentCollectTopic: (name) => call("/api/content-collect/topics", { method: "POST", body: JSON.stringify({ name }) }),
-  contentCollectTopicRename: (id, name) => call(`/api/content-collect/topics/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify({ name }) }),
-  contentCollectTopicDelete: (id) => call(`/api/content-collect/topics/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  // Kho sưu tầm xếp theo Tuyến → Chủ đề → Main topic (chung với AI viết)
+  contentCollectPlan: () => call("/api/content-collect/plan"),
+  contentCollectPlanTopic: (family, name) => call("/api/content-collect/plan/topics", { method: "POST", body: JSON.stringify({ family, name }) }),
+  contentCollectPlanMain: (topicId, name) => call(`/api/content-collect/plan/topics/${encodeURIComponent(topicId)}/main-topics`, { method: "POST", body: JSON.stringify({ name }) }),
   contentCollectCreate: (body) => call("/api/content-collect/items", { method: "POST", body: JSON.stringify(body) }),
+  contentCollectUpdate: (id, body) => call(`/api/content-collect/items/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) }),
   contentCollectClip: (id, clip) => call(`/api/content-collect/items/${encodeURIComponent(id)}/clip`, { method: "POST", body: JSON.stringify({ clip }) }),
   contentCollectDelete: (id) => call(`/api/content-collect/items/${encodeURIComponent(id)}`, { method: "DELETE" }),
   contentCollectSubmit: (id) => call(`/api/content-collect/items/${encodeURIComponent(id)}/submit`, { method: "POST" }),
@@ -155,6 +171,8 @@ export const api = {
   banTinRun: (body) => call("/api/a1-ban-tin/run", { method: "POST", body: JSON.stringify(body) }),
   banTinStatus: (id) => call(`/api/a1-ban-tin/runs/${encodeURIComponent(id)}`),
   banTinRevise: (cid, note) => call(`/api/a1-ban-tin/revise/${encodeURIComponent(cid)}`, { method: "POST", body: JSON.stringify({ note }) }),
+  contentGenerateStart: (body) => call("/api/content/generate/start", { method: "POST", body: JSON.stringify(body) }),
+  contentGenerateStatus: (id) => call(`/api/content/generate/tasks/${encodeURIComponent(id)}`),
   contentVoice: (id, lang, voice = "") => call(`/api/content/${encodeURIComponent(id)}/voice`, { method: "POST", body: JSON.stringify({ lang, voice }) }),
   voiceStatus: () => call("/api/voice/status"),
   exports: () => call("/api/exports"),
@@ -246,6 +264,16 @@ export const api = {
     const q = family ? `?family=${encodeURIComponent(family)}` : "";
     return call(`/api/content/topics/${encodeURIComponent(name)}${q}`, { method: "DELETE" });
   },
+  // Kế hoạch content: định hướng chủ đề, main topic, phân loại chủ đề cũ (id chủ đề, không theo tên)
+  contentPlan: () => call("/api/content/plan"),
+  contentTeams: () => call("/api/content/teams"),
+  contentOfficialSources: () => call("/api/content/official-sources"),
+  contentOfficialSourcesSave: (items) => call("/api/content/official-sources", { method: "PUT", body: JSON.stringify({ items }) }),
+  contentPlanTopic: (id, body) => call(`/api/content/plan/topics/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) }),
+  contentPlanSplit: (id) => call(`/api/content/plan/topics/${encodeURIComponent(id)}/split`, { method: "POST", body: "{}" }),
+  contentPlanMainAdd: (topicId, body) => call(`/api/content/plan/topics/${encodeURIComponent(topicId)}/main-topics`, { method: "POST", body: JSON.stringify(body) }),
+  contentPlanMainUpdate: (id, body) => call(`/api/content/plan/main-topics/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) }),
+  contentPlanMainMerge: (id, into) => call(`/api/content/plan/main-topics/${encodeURIComponent(id)}/merge`, { method: "POST", body: JSON.stringify({ into }) }),
   templates: () => call("/api/templates"),
   templateSave: (id, body) => call(`/api/templates/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) }),
   templateDelete: (id) => call(`/api/templates/${encodeURIComponent(id)}`, { method: "DELETE" }),

@@ -131,6 +131,7 @@ input[type=range] { accent-color: var(--accent); width: 100%; }
 .cap-demo.box { color: #fff; background: rgba(0,0,0,.82); }
 .cap-demo.outline { color: #fff; background: transparent; text-shadow: 0 0 2px #000, 0 1px 3px #000, 0 0 10px #000; }
 .cap-demo.gold { color: #ffe566; background: rgba(0,0,0,.86); }
+.cap-demo.kenh { color: #fff; background: transparent; font-weight: 500; text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000; }
 .cap-demo.cap-sm { font-size: 13px; }
 .cap-demo.cap-md { font-size: 16px; }
 .cap-demo.cap-lg { font-size: 20px; }
@@ -194,6 +195,7 @@ body.dragging-clip .tl-row.main .tl-block { outline: 1px dashed rgba(255,255,255
 /* Studio · Kịch bản: AI writes a script from a topic */
 .aiw { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 10px; background: color-mix(in srgb, var(--accent, #b8893b) 7%, transparent); border: 1px dashed color-mix(in srgb, var(--accent, #b8893b) 45%, transparent); }
 .aiw textarea { resize: vertical; min-height: 44px; }
+.aiw [hidden] { display: none; }
 .aiw-row { display: flex; gap: 6px; align-items: center; }
 .aiw-row select { width: auto; flex: none; }
 .aiw-chk { display: flex; gap: 4px; align-items: center; font-size: 12px; white-space: nowrap; cursor: pointer; }

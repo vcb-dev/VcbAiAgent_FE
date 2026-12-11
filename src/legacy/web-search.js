@@ -129,7 +129,8 @@ async function use() {
     S.start = st || "";
     S.busy = x.kind === "video" ? "Đang tải và cắt đoạn video" : "Đang tải hình"; paint();
     try {
-      const r = await callJson("/api/web-media/fetch", { cand: x, line: part.vo_text || "", start: st ? Number(st.replace(",", ".")) : null });
+      const r = await callJson("/api/web-media/fetch", { cand: x, line: part.vo_text || "", start: st ? Number(st.replace(",", ".")) : null,
+        job_id: S.job?.id || "", part_id: part.part_id });                 // lưu luôn vào Kho ảnh / video của bài
       clipId = r.clip.id;
       if (!store.boot.library.some((c) => c.id === clipId)) store.boot.library.unshift(r.clip);
     } catch (err) {

@@ -23,12 +23,48 @@ let stFilter = "";              // Content win tab: filter by type
 let voicePick = "";
 const voicePicks = {};             // language -> chosen HuyK voice id (Cartesia / MiniMax)
 let genCount = 5;
+const gsel = { lang: "vi", fam: "A4", topic: "", main: "", story: "", sku: "", brief: "" };   // ô AI viết: giữ khi vẽ lại
 let reviewQueue = [];              // ids from the last "Viết n bài"
 let reviewOpen = false;            // reading modal so new drafts are reviewed before hunting the grid
 let btOpen = false;                // A1 · Bản tin bar shown
 let btInfo = null;                 // GET /api/a1-ban-tin (recent news, models, seconds)
 let btRun = null;                  // the run being followed
 let btTimer = null;
+let plan = null;                   // tab Chủ đề: GET /api/content/plan (chủ đề kèm định hướng, main topic, số bài theo tuyến)
+let planError = "";
+let tpSel = null;                  // id chủ đề đang mở
+let tpFilter = "live";             // live | unclassified | A1…A5 | archived
+let mtEdit = null;                 // id main topic đang sửa, "new" hoặc null
+let teamInfo = null;
+let officialSrc = null;            // nguồn chính thống AI ưu tiên khi tìm web (GET /api/content/official-sources)
+let officialDraft = null;          // bản đang sửa trên màn (giữ khi vẽ lại)
+let officialOpen = false;               // GET /api/content/teams: { teams, own, admin, team }
+const GEN_TEAM_KEY = "vcb-content-gen-team";   // admin: team đang viết đã chọn lần trước
+const OWN_REF = "own:";                        // giá trị ô Tham khảo cho bài của chính mình trong Kho sưu tầm
+let tpDraft = null;                // { id, name, fam, audience, … } đang gõ dở: giữ khi vẽ lại (thao tác main topic)
+const GEN_TASK_KEY = "vcb-content-generation-task";
+const PROGRESS_LABEL = { waiting: "chờ", writing: "đang viết", done: "xong", error: "lỗi", interrupted: "bị ngắt" };
+let generationTask = (() => {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(GEN_TASK_KEY) || "null");
+    return saved?.id ? saved : null;
+  } catch { return null; }
+})();
+const genLabel = (task) => (task.stage && task.stage !== "Viết kịch bản" && !task.completed
+  ? `Đang nghiên cứu: ${task.stage.toLowerCase()}…`
+  : `Đang viết ${task.completed || 0}/${task.count} bài…${task.failed ? ` · ${task.failed} lỗi` : ""}`);
+const FACT_STATE = { supported: ["ok", "có nguồn"], conflicting: ["bad", "nguồn mâu thuẫn"], needs_confirm: ["warn", "cần xác nhận"] };
+const rulesWarn = (fam) => {
+  const miss = data?.rules_missing?.[fam] || [];
+  return miss.length ? `Tuyến ${fam} đang thiếu tài liệu: ${miss.join(", ")}. AI vẫn viết được nhưng thiếu quy tắc riêng của tuyến này.` : "";
+};
+function setGenerationTask(task) {
+  generationTask = task;
+  try {
+    if (task) sessionStorage.setItem(GEN_TASK_KEY, JSON.stringify(task));
+    else sessionStorage.removeItem(GEN_TASK_KEY);
+  } catch { /* storage unavailable */ }
+}
 
 const IC = {
   mic: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/></svg>',
@@ -38,6 +74,12 @@ const IC = {
   search: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>',
   play: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9.5v5l4-2.5z"/></svg>',
 };
+/** Quyền trên một bài: server gửi c.can {edit, approve} theo người đang xem (content_access.py). */
+const can = (c, k) => (c?.can ? !!c.can[k] : !contentOnly);
+/** Sửa được thứ dùng chung (định hướng chủ đề, main topic, nguồn chính thống, loại chuyện): admin / manager. */
+const manage = () => (typeof data?.manage === "boolean" ? data.manage : !contentOnly);
+const ownerTag = (c) => (c?.owner ? `<span class="muted small" title="Người viết${c.owner_team ? ` · team ${esc(c.owner_team)}` : ""}">${esc(c.owner)}</span>` : "");
+const WAIT_TIP = "Bài nháp chờ leader của team hoặc admin duyệt. Duyệt xong mới tạo voice và video.";
 const famTag = (fam) => fam ? `<span class="fam ${esc(fam)}">${esc(fam)}</span>` : `<span class="chip muted small">Mọi tuyến</span>`;
 
 function topicSelectHtml(fam, selected) {
@@ -48,6 +90,32 @@ function topicSelectHtml(fam, selected) {
     return `<option ${n === selected ? "selected" : ""}>${esc(n)}</option>`;
   }).join("");
 }
+
+/** Main topic đang dùng của chủ đề (GET /api/content trả kèm từng chủ đề). */
+function mainsFor(fam, topic) {
+  const list = (data?.topics || []).filter((x) => typeof x === "object" && x.name === topic);
+  const hit = list.find((x) => x.family === fam) || list.find((x) => !x.family);
+  return hit?.main_topics || [];
+}
+
+function mainSelectHtml(fam, topic, selected) {
+  const mains = mainsFor(fam, topic);
+  return `<option value="" title="${mains.length ? "AI chọn main topic phù hợp, có thể mở hướng mới" : "Chủ đề chưa có main topic: AI tự đề xuất hướng mới"}">${mains.length ? "AI tự chọn" : "Chưa có · AI tự đề xuất"}</option>`
+    + mains.map((m) => `<option value="${esc(m.id)}" ${m.id === selected ? "selected" : ""} title="${esc(m.central_question || "")}">${esc(m.name)}</option>`).join("");
+}
+
+/** Tên main topic của bài (bài AI viết lưu tên; bài khác tra theo id). */
+function mainLabel(c) {
+  if (c?.main_topic) return c.main_topic;
+  if (c?.idea && typeof c.idea === "object" && c.idea.main_topic) return c.idea.main_topic;
+  if (!c?.main_topic_id) return "";
+  for (const x of data?.topics || []) {
+    const m = (x.main_topics || []).find((y) => y.id === c.main_topic_id);
+    if (m) return m.name;
+  }
+  return "";
+}
+const topicPath = (c) => `${esc(c.topic)}${mainLabel(c) ? ` › ${esc(mainLabel(c))}` : ""}`;
 
 function defaultTopicForFam(fam) {
   const opts = topicsForFamily(data.topics, fam);
@@ -82,6 +150,77 @@ function pendBox(c) {
     <ul>${p.map((x) => `<li><span class="mono">Dòng ${x.line}</span> · ${esc(x.tag)}</li>`).join("")}</ul></div>`;
 }
 
+/** Nguồn nội bộ AI đã được đưa khi viết bài này (Kho team đúng team, bài của chính người viết). */
+/** Bài dựa vào đâu: góc viết, câu hỏi trung tâm, dữ kiện có nguồn (URL, trạng thái), video đối thủ đã học cơ chế. */
+function ideaBox(c) {
+  const idea = c.idea && typeof c.idea === "object" ? c.idea : null;   // bài viết từ "AI viết" cũ lưu idea là chuỗi
+  const ev = Array.isArray(c.evidence) ? c.evidence : [];
+  const vids = Array.isArray(c.inspired_by) ? c.inspired_by : [];
+  if (!idea && !ev.length && !vids.length) return "";
+  const host = (x) => x.domain || (() => { try { return new URL(x.url).hostname; } catch { return ""; } })();
+  return `<details class="ct-idea" ${c.status === "draft" ? "open" : ""}><summary class="small"><b>Góc viết và căn cứ</b>${ev.length ? ` <span class="muted">· ${ev.length} dữ kiện</span>` : ""}</summary>
+    ${idea ? `<div class="small" style="display:flex;flex-direction:column;gap:4px;margin-top:6px">
+      <div><span class="muted">Câu hỏi trung tâm:</span> ${esc(idea.central_question)}</div>
+      <div><span class="muted">Góc:</span> ${esc(idea.angle)}</div>
+      ${idea.thesis ? `<div><span class="muted">Luận điểm:</span> ${esc(idea.thesis)}</div>` : ""}
+      ${idea.main_topic ? `<div><span class="muted">Main topic:</span> ${esc(idea.main_topic)}${idea.new_main_topic ? ' <span class="chip ai">AI thêm mới</span>' : ""}</div>` : ""}
+      ${idea.novelty ? `<div class="muted">Khác bài cũ: ${esc(idea.novelty)}</div>` : ""}</div>` : ""}
+    ${ev.length ? `<ul class="ct-ev">${ev.map((x) => {
+      const [cls, label] = FACT_STATE[x.state] || ["", x.state];
+      return `<li><span class="chip ${cls}">${esc(label)}</span>${x.official ? '<span class="chip ok">chính thống</span>' : ""} ${esc(x.claim)}
+        ${x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener" class="small">${esc(host(x) || "nguồn")}</a>` : ""}
+        ${x.captured_at ? `<span class="small muted">· lấy ${esc(String(x.captured_at).slice(0, 10))}</span>` : ""}</li>`;
+    }).join("")}</ul>` : ""}
+    ${idea?.needs_confirmation?.length ? `<div class="warnbox small" style="margin-top:6px">Cần xác nhận trước khi đăng: ${idea.needs_confirmation.map(esc).join("; ")}</div>` : ""}
+    ${vids.length ? `<div class="small muted" style="margin-top:6px">Học cơ chế (không lấy câu chuyện) từ: ${vids.map((v) =>
+      v.url ? `<a href="${esc(v.url)}" target="_blank" rel="noopener">${esc((v.hook || "video đối thủ").slice(0, 60))}</a>` : esc((v.hook || "").slice(0, 60))).join(" · ")}</div>` : ""}
+  </details>`;
+}
+
+const DUP_VERDICT = { ok: ["ok", "Không trùng"], rewritten: ["ok", "Đã viết lại"], warn: ["warn", "Còn gần bài cũ"] };
+const DUP_REASON = { copy: "chép lời", sequence: "trình tự giống", content: "nhiều cụm trùng", title: "tiêu đề gần", thesis: "trùng luận điểm" };
+/** Kết quả so trùng sau khi viết (dup_check) và bản viết nào đã tạo ra bài (model, prompt, quy tắc, nguyên tắc viết). */
+function checkBox(c) {
+  const d = c.dup_check && typeof c.dup_check === "object" ? c.dup_check : null;
+  const m = c.gen_meta && typeof c.gen_meta === "object" ? c.gen_meta : null;
+  if (!d && !m) return "";
+  const [cls, label] = DUP_VERDICT[d?.verdict] || ["", ""];
+  const name = (x) => (data.items.some((i) => i.id === x.ref) && x.ref !== c.id
+    ? `<button type="button" class="linkbtn" data-open="${esc(x.ref)}">“${esc(x.title || x.ref)}”</button>` : `“${esc(x.title || x.ref)}”`);
+  const matches = d?.matches || [];
+  return `<details class="ct-idea" ${d?.verdict === "warn" ? "open" : ""}><summary class="small"><b>Kiểm tra trùng</b>${label ? ` <span class="chip ${cls}">${label}</span>` : ""}</summary>
+    ${d?.rewrites ? `<div class="small muted" style="margin-top:6px">Bản đầu bị loại${d.switched ? ", đã đổi sang góc dự phòng" : ", đã viết lại một lần"}: ${(d.first || []).map(esc).join("; ")}</div>` : ""}
+    ${d?.rewrite_error ? `<div class="warnbox small" style="margin-top:6px">Viết lại không được (${esc(d.rewrite_error)}), đang giữ bản đầu.</div>` : ""}
+    ${matches.length ? `<ul class="ct-ev">${matches.map((x) => `<li>${(x.reasons || []).map((r) => `<span class="chip ${r === "title" ? "warn" : "bad"}">${esc(DUP_REASON[r] || r)}</span>`).join("")}
+        ${esc(x.kind_label || x.kind)} ${name(x)}${x.excerpt ? `<div class="small muted">“${esc(x.excerpt)}”</div>` : ""}</li>`).join("")}</ul>`
+      : d ? `<div class="small muted" style="margin-top:6px">Đã so với ${d.checked || 0} bài và nguồn: không có bài nào quá gần.</div>` : ""}
+    ${m ? `<div class="small muted" style="margin-top:6px">${esc(m.model || "")} · prompt ${esc(m.prompt_version || "?")} · quy tắc #${esc(m.rules || "?")}${m.guide ? ` · nguyên tắc viết rút từ ${(m.guide_refs || []).length} bài` : ""}</div>` : ""}
+  </details>`;
+}
+
+function sourcesBox(c) {
+  const refs = (c.source_refs || []).filter((r) => r && r.id);
+  // Viết lại từ một video hay trong Kho ảnh / video (AI video_remix): câu nào chiếu đúng đoạn video gốc khi dựng
+  const rx = c.format === "remix" ? (c.remix || {}) : null;
+  const head = rx ? `<div class="small" style="margin:6px 0">Viết lại từ video trong Kho${c.origin?.title ? `: <b>${esc(c.origin.title)}</b>` : ""}`
+    + `${c.origin?.views ? ` · ${Number(c.origin.views).toLocaleString("vi-VN")} view` : ""}${rx.angle_name ? ` · ${esc(rx.angle_name)}` : ""}`
+    + ` · ${rx.lines_matched || 0}/${rx.lines || 0} câu chiếu đúng đoạn video gốc khi dựng · <span class="muted">footage có BẢN QUYỀN của kênh gốc</span></div>` : "";
+  if (!refs.length && !c.team_id) return head;
+  const KIND = { team_item: "Kho team", own_item: "Bài của tôi", link: "Link trong kho", video: "Video trong kho" };
+  const name = (r) => ((r.type === "link" || r.type === "video") && /^https?:\/\//i.test(r.url || "")
+    ? `<a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">${esc(r.title || r.url)}</a>` : esc(r.title || r.id));
+  return `${head}<details><summary class="small muted">Nguồn nội bộ AI đã dùng${refs.length ? ` (${refs.length})` : ""}${c.team_id ? ` · team ${esc(c.team_id)}` : ""}</summary>
+    <ul class="small" style="margin:6px 0 0;padding-left:18px">${refs.map((r) => `<li>${esc(KIND[r.type] || r.type)} · ${name(r)} <span class="muted mono">${esc(r.id)}</span></li>`).join("")}</ul>
+    <p class="small muted" style="margin:6px 0 0">Dữ kiện lấy từ Kho team và link trong kho vẫn cần xác minh trước khi duyệt.</p></details>`;
+}
+
+function flagsBox(c) {
+  const fl = c?.flags || [];
+  if (!fl.length) return "";
+  return `<div class="a2-flags"><span class="small"><b>Ngôn từ cần cảnh báo</b> · theo brand HuyK, cần có căn cứ đi kèm</span>
+    <span>${fl.map((x) => `<span class="chip warn" title="${esc(x.label)} · dòng ${x.line + 1}">${esc(x.phrase)}</span>`).join(" ")}</span></div>`;
+}
+
 function filtered() {
   const q = f.q.trim().toLowerCase();
   return data.items.filter((c) => c.status !== "archived" && (!f.family || c.family === f.family) && (!f.lang || itemLang(c) === f.lang)
@@ -93,7 +232,7 @@ function filtered() {
 function header() {
   const t = (k, label) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${tab === k}">${label}</button>`;
   const mine = `${t("collect", "Kho sưu tầm")}${t("team", "Kho team")}`;
-  if (contentOnly || !data) {
+  if (!data) {
     return `<header class="ph-bar"><h1>Kho content</h1><div class="seg" role="tablist" aria-label="Mục">${mine}</div><div class="sp"></div></header>`;
   }
   const n = data.items.filter((c) => c.status !== "archived").length;
@@ -107,28 +246,56 @@ function header() {
   </header>`;
 }
 
+function ownRefsGroup() {
+  const mine = kho.ownItems();
+  return mine.length ? `<optgroup label="Bài của tôi · Kho sưu tầm" data-own-refs>
+    ${mine.map((c) => `<option value="${OWN_REF}${esc(c.id)}">${esc(c.title)}</option>`).join("")}</optgroup>` : "";
+}
+
+/** Team đang viết: AI chỉ dùng bài Kho team đã được leader duyệt của đúng team này. */
+function teamField() {
+  const ti = teamInfo;
+  if (!ti) return "";
+  if (ti.admin) {
+    if (!ti.teams?.length) return '<span class="chip" title="Chưa có team nào nên AI không dùng Kho team">Kho team: chưa có team</span>';
+    let saved = "";
+    try { saved = localStorage.getItem(GEN_TEAM_KEY) || ""; } catch { /* ignore */ }
+    return `<label>Team đang viết<select id="g-team" style="min-width:150px" title="AI dùng bài Kho team đã được leader duyệt của team này">
+      <option value="">Không dùng Kho team</option>${ti.teams.map((x) => `<option ${x === saved ? "selected" : ""}>${esc(x)}</option>`).join("")}</select></label>`;
+  }
+  return ti.team
+    ? `<span class="chip ok" title="AI dùng bài Kho team đã được leader duyệt của team này làm gợi ý góc và dữ kiện cần xác minh">Kho team · ${esc(ti.team)}</span>`
+    : '<span class="chip" title="Tài khoản chưa gắn team nên AI không dùng Kho team">Chưa gắn team</span>';
+}
+
 function genbar() {
-  const fam = (k) => `<option value="${k}" ${k === "A4" ? "selected" : ""}>${k}</option>`;
+  if (!data.families[gsel.fam]) gsel.fam = "A4";
+  if (!topicsForFamily(data.topics, gsel.fam).some((x) => topicName(x) === gsel.topic)) gsel.topic = defaultTopicForFam(gsel.fam);
+  if (!mainsFor(gsel.fam, gsel.topic).some((m) => m.id === gsel.main)) gsel.main = "";
+  const fam = (k) => `<option value="${k}" ${k === gsel.fam ? "selected" : ""}>${k}</option>`;
   const countries = countriesOf();
   const winType = data.storyWin || "content_win";
   const wins = data.stories.filter((s) => s.type === winType);
   const material = data.stories.filter((s) => s.type !== winType);
   const group = (label, entries) => entries.length ? `<optgroup label="${esc(t(label))}">
-    ${entries.map((s) => `<option value="${esc(s.id)}">${esc(s.title)}</option>`).join("")}</optgroup>` : "";
+    ${entries.map((s) => `<option value="${esc(s.id)}" ${s.id === gsel.story ? "selected" : ""}>${esc(s.title)}</option>`).join("")}</optgroup>` : "";
   return `<section class="box genbar" aria-label="AI viết hàng loạt">
-    <label>Nước<select id="g-lang" style="min-width:120px">${Object.entries(countries).map(([k, v]) => `<option value="${esc(k)}" ${k === "vi" ? "selected" : ""}>${esc(k.toUpperCase())} · ${esc(v)}</option>`).join("")}</select></label>
+    <label>Nước<select id="g-lang" style="min-width:120px">${Object.entries(countries).map(([k, v]) => `<option value="${esc(k)}" ${k === gsel.lang ? "selected" : ""}>${esc(k.toUpperCase())} · ${esc(v)}</option>`).join("")}</select></label>
     <label>Tuyến<select id="g-fam" style="min-width:76px">${Object.keys(data.families).map(fam).join("")}</select></label>
-    <label>Chủ đề<select id="g-topic" style="min-width:200px">${topicSelectHtml("A4", defaultTopicForFam("A4"))}</select></label>
+    <label>Chủ đề<select id="g-topic" style="min-width:200px">${topicSelectHtml(gsel.fam, gsel.topic)}</select></label>
+    <label>Main topic<select id="g-main" style="width:clamp(160px,14vw,200px)" title="Chọn một main topic: mọi bài trong lượt viết trong main topic đó, AI không mở hướng mới">${mainSelectHtml(gsel.fam, gsel.topic, gsel.main)}</select></label>
     <label>Tham khảo (tuỳ chọn)<select id="g-story" style="width:clamp(190px,22vw,230px)">
       <option value="">Không dùng tham khảo</option>
-      ${material.length ? `<option value="${AUTO_MATERIAL}">Tự chọn chất liệu</option>` : ""}
-      ${group("Content win", wins)}${group("Chất liệu thật", material)}
+      ${material.length ? `<option value="${AUTO_MATERIAL}" ${gsel.story === AUTO_MATERIAL ? "selected" : ""}>Tự chọn chất liệu</option>` : ""}
+      ${group("Content win", wins)}${group("Chất liệu thật", material)}${ownRefsGroup()}
     </select></label>
-    <label>Sản phẩm<select id="g-sku" style="min-width:130px"><option value="">Không gắn</option>${(data.products || []).map((p) => `<option value="${esc(p.sku)}">${esc(p.sku)}</option>`).join("")}</select></label>
+    ${teamField()}
+    <label>Sản phẩm<select id="g-sku" style="min-width:130px"><option value="">Không gắn</option>${(data.products || []).map((p) => `<option value="${esc(p.sku)}" ${p.sku === gsel.sku ? "selected" : ""}>${esc(p.sku)}</option>`).join("")}</select></label>
     <div><span class="f">Số bài</span><div class="stepper" role="group" aria-label="Số bài"><button type="button" data-cnt="-1" aria-label="Bớt">−</button><span id="g-count">${genCount}</span><button type="button" data-cnt="1" aria-label="Thêm">+</button></div></div>
-    <label style="flex:1;min-width:180px">Ý tưởng thêm<input id="g-brief" type="text" placeholder="tuỳ chọn"></label>
+    <label style="flex:1;min-width:140px">Ý tưởng thêm<input id="g-brief" type="text" placeholder="tuỳ chọn" value="${esc(gsel.brief)}"></label>
     ${data.ai_available ? "" : '<span class="chip bad">Chưa có khoá AI</span>'}
-    <button id="g-run" class="btn pri lg" type="button" ${data.ai_available ? "" : "disabled"}>${IC.pen}Viết ${genCount} bài</button>
+    <span id="g-rules" class="chip warn" ${rulesWarn(gsel.fam) ? "" : "hidden"} title="${esc(rulesWarn(gsel.fam))}">Thiếu quy tắc tuyến</span>
+    <button id="g-run" class="btn pri lg" type="button" ${data.ai_available && !generationTask ? "" : "disabled"}>${generationTask ? genLabel(generationTask) : `${IC.pen}Viết ${genCount} bài`}</button>
   </section>`;
 }
 
@@ -171,10 +338,10 @@ function btBox(c) {
     ${finds.length ? `<ul style="margin-top:6px">${finds.map((p) => `<li><b>${esc(BT_LEVEL[p.muc_do] || p.muc_do)}</b> · <span class="mono">${esc(p.vi_tri)}</span> · ${esc(p.van_de)}${p.de_xuat_sua ? ` <span class="muted">→ ${esc(p.de_xuat_sua)}</span>` : ""}</li>`).join("")}</ul>` : ""}
     ${src ? `<div class="muted" style="margin-top:6px">Nguồn</div><ul>${src}</ul>` : ""}
     ${(b.lich_su || []).length ? `<div class="muted" style="margin-top:6px">Đã sửa ${b.lich_su.length} lần · gần nhất ${esc(b.lich_su.at(-1).at || "")}: ${esc(String(b.lich_su.at(-1).diem_cu ?? "?"))} → ${esc(String(b.lich_su.at(-1).diem_moi ?? "?"))}/10</div>` : ""}
-    <div style="display:flex;flex-direction:column;gap:6px;margin-top:8px">
+    ${can(c, "edit") ? `<div style="display:flex;flex-direction:column;gap:6px;margin-top:8px">
       <textarea id="bt-note-${esc(c.id)}" class="in" rows="2" maxlength="1500" placeholder="Ghi chú cho AI (tuỳ chọn), vd: bỏ câu nhắc Reuters, nói rõ giá bạc lúc mấy giờ"></textarea>
       <button class="btn" type="button" data-bt-revise="${esc(c.id)}" ${btRun?.status === "running" ? "disabled" : ""} title="AI sửa theo các góp ý ở trên và ghi chú của bạn; chỉ giữ bản mới nếu tốt hơn">${IC.pen}AI sửa lại</button>
-    </div>
+    </div>` : ""}
   </details>`;
 }
 
@@ -183,8 +350,8 @@ function card(c) {
   const v = c.voices?.[c.language || "vi"];
   const lang = itemLang(c);
   return `<button type="button" class="ct-card${openId === c.id ? " sel" : ""}" data-open="${esc(c.id)}">
-    <span style="display:flex;align-items:center;gap:8px;width:100%">${famTag(c.family)}<span class="chip mono" title="${esc(countriesOf()[lang] || lang)}">${esc(lang.toUpperCase())}</span><span class="muted small" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(c.topic)}</span>
-      <span style="flex:1"></span>${pend(c).length ? `<span class="chip bad" title="${PEND_TIP}">Cần xác minh · ${pend(c).length}</span>` : ""}<span class="dot ${c.status === "draft" ? "warn" : "ok"}" title="${c.status === "draft" ? "Nháp" : "Đã duyệt"}"></span></span>
+    <span style="display:flex;align-items:center;gap:8px;width:100%">${famTag(c.family)}<span class="chip mono" title="${esc(countriesOf()[lang] || lang)}">${esc(lang.toUpperCase())}</span><span class="muted small" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(c.topic)}${mainLabel(c) ? ` › ${esc(mainLabel(c))}` : ""}">${topicPath(c)}</span>
+      <span style="flex:1"></span>${pend(c).length ? `<span class="chip bad" title="${PEND_TIP}">Cần xác minh · ${pend(c).length}</span>` : ""}${c.dup_check?.verdict === "warn" ? '<span class="chip warn" title="Bài còn gần nội dung có sẵn: xem mục Kiểm tra trùng">gần bài cũ</span>' : ""}<span class="dot ${c.status === "draft" ? "warn" : "ok"}" title="${c.status === "draft" ? "Nháp" : "Đã duyệt"}"></span></span>
     <span class="ttl">${esc(c.title)}</span>
     <span class="ex">${esc(c.script)}</span>
     <span class="ft"><span>${IC.mic}${v ? `${Math.round(v.duration || 0)}s` : voices.length ? voices.map((l) => l.toUpperCase()).join(" ") : "—"}</span>
@@ -264,22 +431,23 @@ function reviewModal() {
       </header>
       <div class="ct-rev-b">
         <div class="ct-rev-meta">${famTag(c.family)}<span class="chip mono">${esc(lang.toUpperCase())}</span>
-          <span class="muted small">${esc(c.topic)}</span>
+          <span class="muted small">${topicPath(c)}</span>${ownerTag(c)}
           ${draft ? '<span class="chip warn">Nháp</span>' : '<span class="chip ok">Đã duyệt</span>'}</div>
         <h2 id="ct-rev-title">${esc(c.title)}</h2>
         ${pendBox(c)}
         ${btBox(c)}
         ${draft ? readScript(c) : `<div class="read-script">${(c.script || "").split(/\n+/).filter(Boolean).map((l) => `<p>${hl(l, c)}</p>`).join("")}</div>`}
+        ${flagsBox(c)}
         ${c.caption ? `<details><summary class="small muted">Caption</summary><div class="small" style="white-space:pre-line;margin-top:6px">${esc(c.caption)}</div></details>` : ""}
       </div>
       <footer class="ct-rev-f">
         <button class="btn" type="button" data-rev-step="-1" ${i === 0 ? "disabled" : ""}>Trước</button>
         <button class="btn" type="button" data-rev-step="1" ${i >= ids.length - 1 ? "disabled" : ""}>Tiếp</button>
         <span class="sp"></span>
-        ${draft ? `<button class="btn" type="button" data-delete="${esc(c.id)}">Bỏ</button>
-          <button class="btn" type="button" data-edit="${esc(c.id)}">Sửa</button>
-          <button class="btn pri" type="button" data-approve="${esc(c.id)}">Duyệt</button>`
-          : `<button class="btn pri" type="button" data-rev-close>Đóng</button>`}
+        ${draft && can(c, "edit") ? `<button class="btn" type="button" data-delete="${esc(c.id)}">Bỏ</button>
+          <button class="btn" type="button" data-edit="${esc(c.id)}">Sửa</button>` : ""}
+        ${draft && can(c, "approve") ? `<button class="btn pri" type="button" data-approve="${esc(c.id)}">Duyệt</button>`
+          : `${draft ? `<span class="chip warn" title="${WAIT_TIP}">Chờ leader duyệt</span>` : ""}<button class="btn pri" type="button" data-rev-close>Đóng</button>`}
       </footer>
     </div>
   </div>`;
@@ -287,23 +455,25 @@ function reviewModal() {
 
 function reviewDetail(c) {
   const lang = itemLang(c);
+  const ok = can(c, "approve");
   return `<div class="dt-head"><span style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">${famTag(c.family)}<span class="chip mono">${esc(lang.toUpperCase())}</span>
-      <span class="muted small">${esc(c.topic)}</span><span class="chip warn">Nháp · đọc rồi duyệt</span></span>
+      <span class="muted small">${topicPath(c)}</span>${ownerTag(c)}<span class="chip warn">${ok ? "Nháp · đọc rồi duyệt" : "Nháp · chờ duyệt"}</span></span>
     <h2>${esc(c.title)}</h2></div>
     <div class="dt-body">
-      <p class="muted small" style="margin:0">Đọc hết bài. Ấn Duyệt mới chia công đoạn, voice và tạo video.</p>
+      <p class="muted small" style="margin:0">${ok ? "Đọc hết bài. Ấn Duyệt mới chia công đoạn, voice và tạo video." : WAIT_TIP}</p>
       ${pendBox(c)}
       ${btBox(c)}
       ${readScript(c)}
+      ${flagsBox(c)}
       ${c.caption ? `<details><summary class="small muted">Caption</summary><div class="small" style="white-space:pre-line;margin-top:6px">${esc(c.caption)}</div></details>` : ""}
     </div>
-    <div class="dt-foot">
+    ${can(c, "edit") || ok ? `<div class="dt-foot">
       <div style="display:flex;gap:8px">
-        <button class="btn" type="button" data-delete="${esc(c.id)}" style="flex:1">Bỏ</button>
-        <button class="btn" type="button" data-edit="${esc(c.id)}">Sửa</button>
-        <button class="btn pri" type="button" data-approve="${esc(c.id)}" style="flex:2">Duyệt</button>
+        ${can(c, "edit") ? `<button class="btn" type="button" data-delete="${esc(c.id)}" style="flex:1">Bỏ</button>
+        <button class="btn" type="button" data-edit="${esc(c.id)}">Sửa</button>` : ""}
+        ${ok ? `<button class="btn pri" type="button" data-approve="${esc(c.id)}" style="flex:2">Duyệt</button>` : ""}
       </div>
-    </div>`;
+    </div>` : ""}`;
 }
 
 function detail(c) {
@@ -341,13 +511,17 @@ function detail(c) {
       <label class="btn sm" style="margin:0">Tải lên<input type="file" accept="audio/*" data-upload="${code}" class="sr"></label></div>`;
   }).join("");
   const otherLangs = langs.filter(([code]) => code !== (c.language || "vi") && !(c.voices || {})[code]);
-  return `<div class="dt-head"><span style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">${famTag(c.family)}<span class="muted small">${esc(c.topic)}</span>
+  return `<div class="dt-head"><span style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">${famTag(c.family)}<span class="muted small">${topicPath(c)}</span>${ownerTag(c)}
       ${c.kind ? `<span class="chip">dùng chung · ${esc(c.kind)}</span>` : ""}${c.status === "draft" ? '<span class="chip warn">Nháp</span>' : '<span class="chip ok">Đã duyệt</span>'}</span>
     <h2>${esc(c.title)}</h2></div>
     <div class="dt-body">
       ${pendBox(c)}
       ${btBox(c)}
       <div>${lines}</div>
+      ${flagsBox(c)}
+      ${ideaBox(c)}
+      ${checkBox(c)}
+      ${sourcesBox(c)}
       ${c.hooks?.length ? `<details><summary class="small muted">Phương án hook (${c.hooks.length})</summary><ol class="small" style="margin:6px 0 0;padding-left:18px">${c.hooks.map((h) => `<li>${esc(h)}</li>`).join("")}</ol></details>` : ""}
       ${c.caption ? `<details><summary class="small muted">Caption</summary><div class="small" style="white-space:pre-line;margin-top:6px">${esc(c.caption)}</div></details>` : ""}
     </div>
@@ -361,9 +535,9 @@ function detail(c) {
         <select id="d-sku" class="in" style="flex:1;min-width:0" aria-label="Sản phẩm">${(data.products || []).map((p) => `<option value="${esc(p.sku)}" ${p.sku === c.sku ? "selected" : ""}>${esc(p.sku)} · ${esc(p.name)}</option>`).join("")}<option value="" ${!c.sku && c.family === "A1" ? "selected" : ""}>Không gắn sản phẩm</option></select>
         <button class="btn" type="button" data-job="${esc(c.id)}" ${blocked ? `disabled title="${PEND_TIP}"` : ""}>Tạo video</button></div>
       <div style="display:flex;gap:8px">
-        ${c.status === "draft" ? `<button class="btn" type="button" data-approve="${esc(c.id)}" style="flex:1">Duyệt</button>` : ""}
-        <button class="btn icon" type="button" data-edit="${esc(c.id)}" aria-label="Sửa">${IC.pen}</button>
-        <button class="btn icon danger" type="button" data-delete="${esc(c.id)}" aria-label="Xoá">${IC.trash}</button>
+        ${c.status === "draft" && can(c, "approve") ? `<button class="btn" type="button" data-approve="${esc(c.id)}" style="flex:1">Duyệt</button>` : ""}
+        ${can(c, "edit") ? `<button class="btn icon" type="button" data-edit="${esc(c.id)}" aria-label="Sửa">${IC.pen}</button>
+        <button class="btn icon danger" type="button" data-delete="${esc(c.id)}" aria-label="Xoá">${IC.trash}</button>` : ""}
         <a class="btn pri" href="/?content=${encodeURIComponent(c.id)}" style="flex:2">${IC.play}Mở trong Studio</a></div>
     </div>`;
 }
@@ -397,16 +571,17 @@ function storiesView() {
         <button type="button" class="pill" data-st-filter="" aria-pressed="${!stFilter}">Tất cả<span class="n">${data.stories.length}</span></button>
         ${Object.entries(data.storyTypes).filter(([k]) => counts[k] || wins.includes(k)).map(([k, v]) => `<button type="button" class="pill" data-st-filter="${esc(k)}" aria-pressed="${stFilter === k}">${esc(v.split(" · ")[0])}<span class="n">${counts[k] || 0}</span></button>`).join("")}</div>
       ${list.length ? `<div class="ct-grid">${list.map((s) => `<button type="button" class="ct-card${storyEdit === s.id ? " sel" : ""}" data-st-edit="${esc(s.id)}">
-        <span style="display:flex;gap:6px;align-items:center"><span class="chip ${wins.includes(s.type) ? "ok" : ""}">${esc((data.storyTypes[s.type] || s.type).split(" · ")[0])}</span>${s.views ? `<span class="small muted">${esc(s.views)}</span>` : ""}</span><span class="ttl">${esc(s.title)}</span>
+        <span style="display:flex;gap:6px;align-items:center"><span class="chip ${wins.includes(s.type) ? "ok" : ""}">${esc((data.storyTypes[s.type] || s.type).split(" · ")[0])}</span>${s.views ? `<span class="small muted">${esc(s.views)}</span>` : ""}<span style="flex:1"></span>${ownerTag(s)}</span><span class="ttl">${esc(s.title)}</span>
         <span class="ex" style="-webkit-line-clamp:4">${esc(s.facts)}</span></button>`).join("")}</div>`
         : `<div class="empty">${stFilter === WIN ? "Chưa có content win. Bấm \"+ Thêm content win\" và dán kịch bản / lời của video đã chạy tốt."
           : wins.includes(stFilter) ? "Chưa có bản tin win. Bấm \"+ Thêm content win\" và dán lời của bản tin đã chạy tốt (kênh mình hoặc kênh khác) — AI viết bản tin học cách mở, nhịp, góc kể, không chép số liệu." : "Chưa có mục nào."}</div>`}</section>
-    <aside class="side-r" aria-label="Sửa content win / chất liệu">${ed ? `<div class="dt-head"><span class="eyebrow">${storyEdit === "new" ? "Thêm mới" : "Sửa"}</span></div>
+    <aside class="side-r" aria-label="Sửa content win / chất liệu">${ed && storyEdit !== "new" && !can(ed, "edit") ? storyRead(ed, wins)
+      : ed ? `<div class="dt-head"><span class="eyebrow">${storyEdit === "new" ? "Thêm mới" : "Sửa"}</span></div>
       <div class="dt-body">
         <div><label class="f" for="st-type">Loại</label>
           <div style="display:flex;gap:6px"><select id="st-type" class="in" style="flex:1">${Object.entries(data.storyTypes).map(([k, v]) => `<option value="${esc(k)}" ${k === ed.type ? "selected" : ""}>${esc(v)}</option>`).join("")}</select>
             <button class="btn" type="button" id="tp-show" title="Thêm loại mới">+ Loại</button>
-            ${custom(ed.type) ? `<button class="btn icon danger" type="button" data-tp-del="${esc(ed.type)}" title="Xoá loại tự thêm" aria-label="Xoá loại">${IC.trash}</button>` : ""}</div>
+            ${custom(ed.type) && manage() ? `<button class="btn icon danger" type="button" data-tp-del="${esc(ed.type)}" title="Xoá loại tự thêm" aria-label="Xoá loại">${IC.trash}</button>` : ""}</div>
           <div id="tp-new" hidden style="display:flex;gap:6px;margin-top:6px"><input id="tp-label" class="in" placeholder="Tên loại mới, vd: Chuyện cầu hôn" style="flex:1"><button class="btn ink" type="button" id="tp-add">Thêm</button></div></div>
         <div><label class="f" for="st-title">Tên ngắn</label><input id="st-title" class="in" value="${esc(ed.title)}" placeholder="${isWin ? "vd: Nhẫn người bà muốn trả lại · 1,2M view" : "vd: Anh khách đặt nhẫn kỷ niệm giấu vợ"}"></div>
         <div class="win-only" ${isWin ? "" : "hidden"} style="display:grid;grid-template-columns:1fr 140px;gap:8px">
@@ -419,18 +594,199 @@ function storiesView() {
       : '<div class="empty" style="margin:auto">Chọn một mục để sửa, hoặc thêm content win / chuyện thật mới.</div>'}</aside></div>`;
 }
 
+// ---------- Tab Chủ đề: định hướng riêng, main topic, phân loại chủ đề cũ ----------
+const TP_STATUS = { active: "Đang dùng", unclassified: "Chưa phân loại tuyến", archived: "Lưu trữ", split: "Đã tách theo tuyến" };
+const TP_HINT = {
+  audience: "vd: Cặp đôi sắp cưới, lần đầu tự chọn trang sức",
+  goal: "vd: Hiểu vì sao nhẫn cưới nên làm vàng 18K",
+  value: "vd: Biết cách chọn nhẫn bền, đeo cả đời không méo",
+  voice: "vd: Thợ cả kể chuyện, chậm rãi, có số liệu thật",
+  avoid: "vd: So giá với tiệm khác, hứa hẹn tuyệt đối",
+};
+const tpLive = (t) => t.status === "active" || t.status === "unclassified";
+const tpUsed = (t) => Object.values(t.usage || {}).reduce((a, b) => a + b, 0);
+const tpUsageText = (t) => Object.entries(t.usage || {}).map(([k, n]) => `${k}: ${n}`).join(" · ");
+const tpFams = (t) => Object.keys(t.usage || {}).filter((k) => /^A[1-5]$/.test(k)).sort();
+
+function tpRow(t) {
+  const used = tpUsed(t);
+  const mains = (t.main_topics || []).filter((m) => m.status === "active").length;
+  const noDir = tpLive(t) && !Object.keys(plan.direction_fields || {}).some((k) => (t[k] || "").trim());
+  const tag = t.status === "unclassified" ? '<span class="chip warn">Chưa phân loại</span>' : famTag(t.family);
+  return `<button type="button" class="tp-row${tpSel === t.id ? " sel" : ""}" data-tp-open="${esc(t.id)}">
+    <span class="tp-name">${tag}<span>${esc(t.name)}</span></span>
+    <span class="tp-meta"><span>${used ? `${used} kịch bản${t.status === "unclassified" || Object.keys(t.usage).length > 1 ? ` (${esc(tpUsageText(t))})` : ""}` : "Chưa có kịch bản"}</span>
+      <span>${mains} main topic</span>
+      ${noDir ? '<span class="chip">Chưa có định hướng</span>' : ""}
+      ${t.origin === "legacy_item" ? '<span class="chip">Chỉ còn trong bài cũ</span>' : ""}
+      ${t.status === "split" ? '<span class="chip">Đã tách</span>' : ""}</span></button>`;
+}
+
+function tpMainForm(m) {
+  return `<div class="tp-mt-row">
+    <div><label class="f" for="mt-name">Tên main topic</label><input id="mt-name" class="in" maxlength="200" value="${esc(m?.name || "")}" placeholder="vd: Vì sao nhẫn cưới nên làm vàng 18K"></div>
+    <div><label class="f" for="mt-q">Câu hỏi trung tâm</label><input id="mt-q" class="in" maxlength="1000" value="${esc(m?.central_question || "")}" placeholder="vd: Tuổi vàng nào giữ form nhẫn tốt nhất sau 10 năm đeo?"></div>
+    <div><label class="f" for="mt-desc">Mô tả · góc khai thác, chất liệu cần có</label><textarea id="mt-desc" class="in" rows="2" maxlength="3000">${esc(m?.description || "")}</textarea></div>
+    <div class="tp-mt-act"><button class="btn sm" type="button" data-mt-cancel>Huỷ</button><button class="btn sm pri" type="button" data-mt-save="${esc(m?.id || "")}">Lưu main topic</button></div></div>`;
+}
+
+function tpMainRow(m, mains, editable) {
+  const others = mains.filter((o) => o.id !== m.id && o.status === "active");
+  return `<div class="tp-mt-row${m.status === "archived" ? " off" : ""}">
+    <div class="tp-mt-t"><b>${esc(m.name)}</b>${m.origin === "ai" ? '<span class="chip ai">AI đề xuất</span>' : ""}${m.status === "archived" ? '<span class="chip">Lưu trữ</span>' : ""}</div>
+    ${m.central_question ? `<div class="small">${esc(m.central_question)}</div>` : ""}
+    ${m.description ? `<div class="small muted">${esc(m.description)}</div>` : ""}
+    ${m.reason ? `<div class="small muted">Lý do đề xuất: ${esc(m.reason)}</div>` : ""}
+    ${(m.source_refs || []).length ? `<div class="small muted">Nguồn: ${m.source_refs.slice(0, 5).map((r) => {
+      const label = typeof r === "string" ? r : (r?.title || r?.url || r?.id || "");
+      const url = typeof r === "string" ? (/^https?:/.test(r) ? r : "") : (r?.url || "");
+      return url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(label.slice(0, 80))}</a>` : esc(String(label).slice(0, 80));
+    }).join(" · ")}${m.source_refs.length > 5 ? ` · +${m.source_refs.length - 5}` : ""}</div>` : ""}
+    ${editable ? `<div class="tp-mt-act">
+      <button class="btn sm" type="button" data-mt-edit="${esc(m.id)}">Sửa</button>
+      <button class="btn sm" type="button" data-mt-status="${m.status === "archived" ? "active" : "archived"}" data-mt="${esc(m.id)}">${m.status === "archived" ? "Dùng lại" : "Lưu trữ"}</button>
+      ${m.status === "active" && others.length ? `<select class="in" data-mt-into="${esc(m.id)}" aria-label="Gộp ${esc(m.name)} vào main topic khác"><option value="">Gộp vào…</option>${others.map((o) => `<option value="${esc(o.id)}">${esc(o.name)}</option>`).join("")}</select>` : ""}
+    </div>` : ""}</div>`;
+}
+
+/** Lịch sử góc: kịch bản đã viết trong chủ đề (mới nhất trước), để biết hướng nào đã khai thác. */
+function tpHistory(t) {
+  const mains = Object.fromEntries((t.main_topics || []).map((m) => [m.id, m.name]));
+  const rows = (data.items || []).filter((c) => c.status !== "archived" && (c.topic_id ? c.topic_id === t.id : c.topic === t.name && (!t.family || c.family === t.family)))
+    .sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
+  if (!rows.length) return "";
+  const ST = { approved: "Đã duyệt", draft: "Nháp" };
+  return `<div class="tp-mt"><span class="f" style="margin:0">Kịch bản đã viết · ${rows.length}</span>
+    ${rows.slice(0, 8).map((c) => `<button type="button" class="tp-hist" data-tp-item="${esc(c.id)}">
+      <span>${famTag(c.family)} ${esc(c.title)}</span>
+      <span class="small muted">${esc(ST[c.status] || c.status || "")}${c.main_topic_id && mains[c.main_topic_id] ? ` · ${esc(mains[c.main_topic_id])}` : ""}${c.created_at ? ` · ${esc(String(c.created_at).slice(0, 10))}` : ""}</span></button>`).join("")}
+    ${rows.length > 8 ? `<span class="small muted">+${rows.length - 8} kịch bản khác (lọc theo chủ đề ở tab Kịch bản)</span>` : ""}</div>`;
+}
+
+function tpDetail(t) {
+  if (!t) return `<div class="empty" style="margin:auto">Chọn một chủ đề để ${manage() ? "sửa" : "xem"} định hướng và main topic.</div>`;
+  const edit = manage();
+  const ro = t.status === "split" || !edit ? "disabled" : "";
+  const d = tpDraft?.id === t.id ? tpDraft : {};
+  const fams = tpFams(t);
+  const famOpts = (t.family ? "" : '<option value="">Chưa gắn</option>')
+    + Object.keys(plan.families || data.families).map((k) => `<option value="${k}" ${k === (d.fam ?? t.family) ? "selected" : ""}>${k}</option>`).join("");
+  const mains = t.main_topics || [];
+  const live = tpLive(t);
+  const classify = t.status !== "unclassified" || !edit ? "" : `<div class="warnbox small">Chủ đề cũ chưa gắn tuyến nên đang dùng được ở mọi tuyến.
+      ${fams.length > 1 ? `Đã có kịch bản ở ${fams.join(", ")}: bấm “Tách theo tuyến” để có một chủ đề riêng cho mỗi tuyến, kịch bản tự chuyển theo tuyến của nó.`
+        : fams.length === 1 ? `Kịch bản hiện có đều ở ${fams[0]}: chọn tuyến ${fams[0]} rồi bấm Lưu.` : "Chưa có kịch bản: chọn một tuyến rồi bấm Lưu."}</div>
+    ${fams.length > 1 ? `<button class="btn" type="button" data-tp-split="${esc(t.id)}">Tách theo tuyến (${fams.join(", ")})</button>` : ""}`;
+  return `<div class="dt-head"><span class="eyebrow small muted">${TP_STATUS[t.status] || esc(t.status)}${t.origin === "legacy_item" ? " · chỉ còn trong bài cũ" : ""}</span>
+      <h2>${esc(t.name)}</h2>
+      <span class="small muted">${tpUsed(t) ? `${tpUsed(t)} kịch bản · ${esc(tpUsageText(t))}` : "Chưa có kịch bản"}</span></div>
+    <div class="dt-body">
+      ${classify}
+      ${t.status === "split" ? '<p class="small muted" style="margin:0">Chủ đề này đã tách thành chủ đề riêng cho từng tuyến; kịch bản cũ đã chuyển sang chủ đề mới.</p>' : ""}
+      <div style="display:grid;grid-template-columns:1fr 120px;gap:8px">
+        <div><label class="f" for="tp-name">Tên chủ đề</label><input id="tp-name" class="in" maxlength="80" value="${esc(d.name ?? t.name)}" ${ro}></div>
+        <div><label class="f" for="tp-fam">Tuyến</label><select id="tp-fam" class="in" ${ro}>${famOpts}</select></div></div>
+      <p class="small muted" style="margin:0">Định hướng riêng: AI bắt buộc theo khi viết kịch bản thuộc chủ đề này.${edit ? " Đổi tên thì kịch bản đã gắn đổi theo." : " Chỉ admin / manager sửa định hướng."}</p>
+      ${Object.entries(plan.direction_fields || {}).map(([k, label]) => `<div><label class="f" for="tp-${k}">${esc(label)}</label>
+        <textarea id="tp-${k}" class="in" rows="2" maxlength="2000" placeholder="${esc(TP_HINT[k] || "")}" ${ro}>${esc(d[k] ?? t[k] ?? "")}</textarea></div>`).join("")}
+      ${tpHistory(t)}
+      <div class="tp-mt">
+        <div class="tp-mt-head"><span class="f" style="margin:0">Main topic · ${mains.filter((m) => m.status === "active").length}</span>
+          ${live && mtEdit !== "new" ? '<button class="btn sm" type="button" data-mt-new>+ Thêm main topic</button>' : ""}</div>
+        <p class="small muted" style="margin:0">Vốn ý tưởng của chủ đề: mỗi main topic là một hướng khai thác quanh một câu hỏi trung tâm. AI chọn từ đây khi viết và không viết lại bài đã có.</p>
+        ${mtEdit === "new" ? tpMainForm(null) : ""}
+        ${mains.map((m) => (mtEdit === m.id && edit ? tpMainForm(m) : tpMainRow(m, mains, live && edit))).join("")
+          || (mtEdit !== "new" ? '<div class="small muted">Chưa có main topic.</div>' : "")}
+      </div>
+    </div>
+    ${ro ? "" : `<div class="dt-foot"><div style="display:flex;gap:8px">
+      <button class="btn" type="button" data-tp-status="${t.status === "archived" ? "active" : "archived"}" style="flex:1">${t.status === "archived" ? "Dùng lại" : "Lưu trữ"}</button>
+      <button class="btn pri" type="button" data-tp-save style="flex:2">Lưu</button></div></div>`}`;
+}
+
 function topicsView() {
-  const count = (t) => data.items.filter((c) => c.status !== "archived" && c.topic === topicName(t)
-    && (!t.family || c.family === t.family)).length;
-  const famOpts = Object.keys(data.families).map((k) => `<option value="${k}" ${k === "A4" ? "selected" : ""}>${k}</option>`).join("");
-  return `<div class="page"><section class="box" style="max-width:720px">
-    ${data.topics.map((t) => `<div class="krow" style="padding:12px 16px"><span style="display:flex;align-items:center;gap:8px;flex:1">${famTag(t.family)}<span style="font-weight:500">${esc(topicName(t))}</span></span><span class="muted small">${count(t)} kịch bản</span>
-      <button class="btn sm danger" type="button" data-tdel="${esc(topicName(t))}" data-tfam="${esc(t.family || "")}">Xoá</button></div>`).join("")}
-    <div style="display:flex;gap:8px;flex-wrap:wrap;padding:14px 16px;align-items:center">
-      <select id="c-newtopic-fam" class="in" style="width:auto;min-height:36px" aria-label="Tuyến">${famOpts}</select>
-      <input id="c-newtopic" class="in" style="flex:1;min-width:160px" placeholder="Tên chủ đề mới">
-      <button class="btn pri" id="c-addtopic" type="button">Thêm</button></div>
-  </section></div>`;
+  if (!plan) {
+    return `<div class="page">${planError ? `<div class="box pad"><h2>Không tải được chủ đề</h2><p class="muted">${esc(planError)}</p><button type="button" class="btn pri" data-tp-retry>Thử lại</button></div>`
+      : '<p class="muted pad">Đang tải chủ đề…</p>'}</div>`;
+  }
+  const all = plan.topics || [];
+  const rep = plan.report || {};
+  const fams = Object.keys(plan.families || data.families);
+  const match = (k) => (t) => (k === "live" ? tpLive(t) : k === "unclassified" ? t.status === "unclassified"
+    : k === "archived" ? !tpLive(t) : t.family === k && t.status === "active");
+  const list = all.filter(match(tpFilter));
+  const pill = (k, label) => `<button type="button" class="pill" data-tp-filter="${k}" aria-pressed="${tpFilter === k}">${label}<span class="n">${all.filter(match(k)).length}</span></button>`;
+  const groups = tpFilter === "live"
+    ? [["", "Chưa phân loại tuyến"], ...fams.map((k) => [k, `Tuyến ${k}`])].map(([k, label]) => {
+      const rows = list.filter((t) => (t.family || "") === k);
+      return rows.length ? `<div class="tp-group">${label}</div>${rows.map(tpRow).join("")}` : "";
+    }).join("")
+    : list.map(tpRow).join("");
+  const notes = [];
+  if (rep.unclassified?.length && manage()) notes.push(`${rep.unclassified.length} chủ đề cũ chưa gắn tuyến (đang dùng chung mọi tuyến). Mở từng chủ đề để gán một tuyến, hoặc tách theo tuyến nếu đã có kịch bản ở nhiều tuyến.`);
+  if (rep.orphan_count) notes.push(`${rep.orphan_count} kịch bản chưa gắn chủ đề nào.`);
+  const addFam = fams.includes(tpFilter) ? tpFilter : "A4";
+  return `<div class="split">
+    <section class="list">
+      ${notes.length ? `<div class="warnbox small">${notes.map(esc).join("<br>")}</div>` : ""}
+      <div style="display:flex;gap:6px;flex-wrap:wrap">${pill("live", "Đang dùng")}${rep.unclassified?.length ? pill("unclassified", "Chưa phân loại") : ""}${fams.map((k) => pill(k, k)).join("")}${pill("archived", "Lưu trữ")}</div>
+      <div class="tp-list">${groups || '<div class="empty">Không có chủ đề nào ở mục này.</div>'}</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <select id="c-newtopic-fam" class="in" style="width:auto;min-height:36px" aria-label="Tuyến của chủ đề mới">${fams.map((k) => `<option value="${k}" ${k === addFam ? "selected" : ""}>${k}</option>`).join("")}</select>
+        <input id="c-newtopic" class="in" style="flex:1;min-width:160px" maxlength="80" placeholder="Tên chủ đề mới">
+        <button class="btn pri" id="c-addtopic" type="button">Thêm chủ đề</button></div>
+      ${officialBox(fams)}
+    </section>
+    <aside class="side-r" aria-label="Chi tiết chủ đề">${tpDetail(all.find((t) => t.id === tpSel))}</aside></div>`;
+}
+
+/** Nguồn chính thống: AI ưu tiên và đánh dấu “chính thống” dữ kiện lấy từ các trang này khi tìm web. Team tự sửa, không cố định trong code. */
+function officialBox(fams) {
+  const rows = officialDraft || officialSrc;
+  if (!rows) return "";
+  if (!manage()) return officialRead(rows);
+  const dirty = !!officialDraft;
+  return `<details class="tp-off" ${officialOpen ? "open" : ""}>
+    <summary class="small"><b>Nguồn chính thống khi tìm web</b> <span class="muted">· ${rows.length} trang${dirty ? " · chưa lưu" : ""}</span></summary>
+    <p class="small muted" style="margin:6px 0">Khi AI tìm góc mới trước mỗi lượt viết, dữ kiện lấy từ các trang này được ưu tiên và gắn nhãn chính thống. Không chọn tuyến nào = dùng cho mọi tuyến.</p>
+    ${rows.map((r, i) => `<div class="tp-off-row" data-off-row="${i}">
+      <input class="in" data-off="domain" value="${esc(r.domain || "")}" placeholder="vd: sjc.com.vn" aria-label="Tên miền">
+      <input class="in" data-off="name" value="${esc(r.name || "")}" placeholder="Tên nguồn" aria-label="Tên nguồn">
+      <span class="tp-off-fams">${fams.map((k) => `<label><input type="checkbox" data-off-fam="${k}" ${(r.families || []).includes(k) ? "checked" : ""}>${k}</label>`).join("")}</span>
+      <input class="in" data-off="note" value="${esc(r.note || "")}" placeholder="Dùng cho dữ kiện nào" aria-label="Ghi chú">
+      <button type="button" class="btn" data-off-del="${i}" title="Bỏ nguồn này" aria-label="Bỏ nguồn ${esc(r.domain || "")}">✕</button></div>`).join("")
+      || '<div class="small muted">Chưa có nguồn nào. AI vẫn tìm web nhưng không dữ kiện nào được gắn nhãn chính thống.</div>'}
+    <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><button type="button" class="btn" data-off-add>Thêm nguồn</button>
+      <span style="flex:1"></span>
+      <button type="button" class="btn" data-off-cancel ${dirty ? "" : "disabled"}>Bỏ thay đổi</button>
+      <button type="button" class="btn pri" data-off-save ${dirty ? "" : "disabled"}>Lưu nguồn</button></div>
+  </details>`;
+}
+
+/** Nguồn chính thống cho người không sửa được: chỉ đọc. */
+function officialRead(rows) {
+  return `<details class="tp-off" ${officialOpen ? "open" : ""}>
+    <summary class="small"><b>Nguồn chính thống khi tìm web</b> <span class="muted">· ${rows.length} trang</span></summary>
+    <p class="small muted" style="margin:6px 0">Khi AI tìm góc mới trước mỗi lượt viết, dữ kiện lấy từ các trang này được ưu tiên và gắn nhãn chính thống. Admin / manager sửa danh sách này.</p>
+    ${rows.map((r) => `<div class="small" style="padding:4px 0"><b>${esc(r.domain || "")}</b>${r.name ? ` · ${esc(r.name)}` : ""}
+      <span class="muted">· ${(r.families || []).length ? esc(r.families.join(", ")) : "mọi tuyến"}${r.note ? ` · ${esc(r.note)}` : ""}</span></div>`).join("")
+      || '<div class="small muted">Chưa có nguồn nào.</div>'}
+  </details>`;
+}
+
+/** Content win / chất liệu của người khác (hoặc mục có sẵn): chỉ xem, vẫn chọn làm tham khảo khi AI viết. */
+function storyRead(s, wins) {
+  const link = /^https?:\/\//i.test(s.link || "") ? `<a href="${esc(s.link)}" target="_blank" rel="noopener noreferrer">${esc(s.link)}</a>` : esc(s.link || "");
+  const paras = String(s.facts || "").split(/\n+/).map((l) => l.trim()).filter(Boolean);
+  return `<div class="dt-head"><span style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="chip ${wins.includes(s.type) ? "ok" : ""}">${esc(data.storyTypes[s.type] || s.type)}</span>${ownerTag(s)}</span>
+      <h2>${esc(s.title)}</h2></div>
+    <div class="dt-body">
+      ${link || s.views ? `<div class="small">${link}${link && s.views ? " · " : ""}${s.views ? `<span class="muted">${esc(s.views)}</span>` : ""}</div>` : ""}
+      ${s.why ? `<div class="small"><span class="muted">Vì sao win:</span> ${esc(s.why)}</div>` : ""}
+      <div class="read-script">${paras.map((l) => `<p>${esc(l)}</p>`).join("")}</div>
+      <p class="small muted" style="margin:0">${s.builtin ? "Mục có sẵn của hệ thống" : "Mục do người khác thêm"}: chỉ người thêm hoặc admin / manager sửa, xoá được. Bạn vẫn chọn được mục này ở ô Tham khảo khi AI viết.</p>
+    </div>
+    <div class="dt-foot"><button class="btn" type="button" data-st-cancel>Đóng</button></div>`;
 }
 
 const fileB64 = (file) => new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = bad; r.readAsDataURL(file); });
@@ -449,7 +805,6 @@ function writeContentCache(payload) {
 export async function render(view, ctx) {
   const roles = ctx.user?.roles || [];
   contentOnly = roles.includes("editor") && !roles.includes("admin") && !roles.includes("manager");
-  if (contentOnly && tab !== "collect" && tab !== "team") tab = "collect";
   if (kho.consumeDraft()) tab = "collect";
   const el = document.createElement("div");
   el.style.cssText = "display:flex;flex-direction:column;min-height:100vh";
@@ -457,7 +812,9 @@ export async function render(view, ctx) {
   DR.wire(el, (_, r) => { f.dr = r; paint(); });
   const paint = () => {
     if (tab === "collect" || tab === "team") {
+      kho.capture(el);
       el.innerHTML = header() + kho.view(tab);
+      kho.mounted(el);
       return;
     }
     if (!data) return;
@@ -474,8 +831,9 @@ export async function render(view, ctx) {
     writeContentCache({ c, st });
   };
   const load = async () => {
-    const [cRes, stRes] = await Promise.allSettled([api.content(), api.stories()]);
+    const [cRes, stRes, tmRes] = await Promise.allSettled([api.content(), api.stories(), api.contentTeams()]);
     if (cRes.status !== "fulfilled") throw cRes.reason;
+    teamInfo = tmRes.status === "fulfilled" ? tmRes.value : teamInfo;
     const c = cRes.value;
     const st = stRes.status === "fulfilled" ? stRes.value : { items: data?.stories || [], types: data?.storyTypes || {}, win: data?.storyWin || "content_win" };
     applyLoaded(c, st);
@@ -495,7 +853,7 @@ export async function render(view, ctx) {
     applyLoaded(cached.c, cached.st);
     paint();
     load().then(() => {
-      if (!el.isConnected || editing || storyEdit || reviewOpen) return;
+      if (!el.isConnected || editing || storyEdit || reviewOpen || (tab === "topics" && mtEdit)) return;
       if (document.activeElement?.id === "c-q") return;
       paint();
     }).catch(() => {});
@@ -528,6 +886,75 @@ export async function render(view, ctx) {
     }, 3000);
   };
   if (btRun?.status === "running") btFollow();     // back on this screen while a run is still going
+  const loadOfficial = async () => {
+    try { officialSrc = (await api.contentOfficialSources()).items || []; } catch { officialSrc = officialSrc || []; }
+  };
+  const loadPlan = async () => {
+    const official = loadOfficial();
+    try { plan = await api.contentPlan(); planError = ""; }
+    catch (err) { planError = err.message || "Lỗi kết nối"; if (plan) toast(planError, true); }
+    await official;
+  };
+  const paintTopics = () => { if (el.isConnected && tab === "topics") paint(); };
+  const refreshTopics = async () => { await Promise.all([load(), loadPlan()]); paint(); ctx.refreshBadges(); };
+  let disposed = false;
+  let pollingGeneration = false;
+  const pollGeneration = async () => {
+    if (pollingGeneration || !generationTask?.id) return;
+    pollingGeneration = true;
+    let readFailures = 0;
+    while (!disposed && generationTask?.id) {
+      const id = generationTask.id;
+      try {
+        const state = await api.contentGenerateStatus(id);
+        if (disposed || generationTask?.id !== id) break;
+        readFailures = 0;
+        generationTask.completed = state.completed || 0;
+        generationTask.failed = (state.progress || []).filter((x) => x.state === "error").length;
+        generationTask.stage = state.stage || "";
+        setGenerationTask(generationTask);
+        const button = el.querySelector("#g-run");
+        if (button) {
+          button.textContent = genLabel(generationTask);
+          button.title = (state.progress || []).map((x) => `Bài ${x.i + 1}: ${PROGRESS_LABEL[x.state] || x.state}${x.title ? ` · ${x.title}` : ""}${x.error ? ` · ${x.error}` : ""}`).join("\n");
+        }
+        if (state.status === "done" || state.status === "error" || state.status === "interrupted") {
+          setGenerationTask(null);
+          if (state.status === "done" || (state.status === "interrupted" && state.items?.length)) {
+            reviewQueue = (state.items || []).map((item) => item.id);
+            openId = reviewQueue[0] || null;
+            reviewOpen = reviewQueue.length > 0;
+            editing = false;
+            f.family = "";
+          }
+          try { await reload(); } catch (err) { reviewOpen = false; toast(`Đã kết thúc lượt viết nhưng chưa tải lại được Kho content: ${err.message}`, true); break; }
+          if (state.status === "error") toast(state.error || "AI không viết được content", true);
+          else if (state.status === "interrupted") toast(`${state.error} Đã xong ${(state.items || []).length}/${state.total} bài.`, true);
+          else {
+            const added = state.research?.new_main_topics || [];
+            toast(`Đã viết ${(state.items || []).length} bài nháp${added.length ? ` · AI thêm main topic: ${added.join(", ")}` : ""}${state.errors?.length ? ` · ${state.errors.length} lưu ý (${state.errors[0]})` : ""}`, !!state.errors?.length);
+            if (state.notice) setTimeout(() => toast(state.notice, true), 2500);
+          }
+          break;
+        }
+      } catch (err) {
+        if (disposed) break;
+        if (err.status === 401) break; // đăng nhập lại rồi tiếp tục từ task id đã lưu
+        if (err.status === 404) {
+          setGenerationTask(null);
+          try { await reload(); } catch { /* kho sẽ nạp lại khi mở trang */ }
+          toast("Không còn tiến độ của lượt viết này. Các bài đã viết vẫn nằm trong Kho content.", true);
+          break;
+        }
+        readFailures += 1;
+        if (readFailures === 3) toast("Mất kết nối tiến độ; AI có thể vẫn đang viết. Hệ thống sẽ tiếp tục kiểm tra.", true);
+      }
+      await new Promise((resolve) => setTimeout(resolve, readFailures ? 5000 : 2500));
+    }
+    pollingGeneration = false;
+  };
+  if (generationTask?.id) void pollGeneration();
+  if (tab === "topics") loadPlan().then(paintTopics);
   const paintDetail = () => { const d = el.querySelector("#detail"); if (d) d.innerHTML = detail(openId ? data.items.find((c) => c.id === openId) : null); };
   const confirmDelete = (btn) => {
     if (btn.dataset.armed) return true;
@@ -537,19 +964,54 @@ export async function render(view, ctx) {
     return false;
   };
 
+  const offDraft = () => {
+    if (!officialDraft) {
+      officialDraft = (officialSrc || []).map((r) => ({ ...r, families: [...(r.families || [])] }));
+      el.querySelectorAll("[data-off-save], [data-off-cancel]").forEach((b) => { b.disabled = false; });
+    }
+    return officialDraft;
+  };
+  el.addEventListener("toggle", (e) => { if (e.target.classList?.contains("tp-off")) officialOpen = e.target.open; }, true);
   el.addEventListener("input", (e) => {
+    const offRow = e.target.dataset?.off && e.target.closest("[data-off-row]");
+    if (offRow) { const row = offDraft()[Number(offRow.dataset.offRow)]; if (row) row[e.target.dataset.off] = e.target.value; return; }
+    const tid = e.target.id || "";
+    if (tab === "topics" && tpSel && tid.startsWith("tp-")) {
+      if (tpDraft?.id !== tpSel) tpDraft = { id: tpSel };
+      tpDraft[tid.slice(3)] = e.target.value;
+      return;
+    }
+    if (e.target.id === "g-brief") { gsel.brief = e.target.value; return; }
     if (e.target.id === "c-q") {
       f.q = e.target.value; const pos = e.target.selectionStart; paint();
       const q = el.querySelector("#c-q"); q.focus(); q.setSelectionRange(pos, pos);
     }
   });
   el.addEventListener("change", async (e) => {
+    if (e.target.dataset?.offFam) {
+      const row = offDraft()[Number(e.target.closest("[data-off-row]")?.dataset.offRow)];
+      if (row) row.families = e.target.checked ? [...new Set([...(row.families || []), e.target.dataset.offFam])] : (row.families || []).filter((k) => k !== e.target.dataset.offFam);
+      return;
+    }
     if (e.target.id === "st-type") {                 // content win shows link / views / why fields
       const win = winTypes().includes(e.target.value);
       el.querySelectorAll(".win-only").forEach((x) => { x.hidden = !win; });
       el.querySelector("#st-facts-l").textContent = win ? "Kịch bản / lời của video" : "Chuyện thật · ai, chuyện gì, nút thắt, câu nói đáng nhớ, kết quả";
     }
-    if (kho.onChange(e.target)) { paint(); return; }
+    if (e.target.dataset?.mtInto) {
+      const into = e.target.value;
+      if (!into) return;
+      const mains = plan?.topics.find((x) => x.id === tpSel)?.main_topics || [];
+      const src = mains.find((m) => m.id === e.target.dataset.mtInto);
+      const dst = mains.find((m) => m.id === into);
+      if (!src || !dst || !confirm(`Gộp “${src.name}” vào “${dst.name}”? Ý tưởng và kịch bản của main topic này chuyển sang “${dst.name}”.`)) { e.target.value = ""; return; }
+      try { await api.contentPlanMainMerge(src.id, into); await loadPlan(); paint(); toast(`Đã gộp vào “${dst.name}”`); }
+      catch (err) { toast(err.message, true); paint(); }
+      return;
+    }
+    const khoChange = kho.onChange(e.target, el);
+    if (khoChange === true) { paint(); return; }
+    if (khoChange) return;
     if (e.target.id === "c-lang") { f.lang = e.target.value; paint(); }
     if (e.target.id === "c-topic") { f.topic = e.target.value; paint(); }
     if (e.target.id === "e-fam") {
@@ -559,8 +1021,23 @@ export async function render(view, ctx) {
     if (e.target.id === "g-fam") {
       const sel = el.querySelector("#g-topic");
       if (sel) { const cur = sel.value; refillTopicSelect(sel, e.target.value, cur); }
+      gsel.fam = e.target.value; gsel.topic = sel?.value || ""; gsel.main = "";
+      const mainSel = el.querySelector("#g-main");
+      if (mainSel) mainSel.innerHTML = mainSelectHtml(gsel.fam, gsel.topic, "");
+      const warn = el.querySelector("#g-rules");
+      if (warn) { const msg = rulesWarn(e.target.value); warn.hidden = !msg; warn.title = msg; }
     }
+    if (e.target.id === "g-topic") {
+      gsel.topic = e.target.value; gsel.main = "";
+      const mainSel = el.querySelector("#g-main");
+      if (mainSel) mainSel.innerHTML = mainSelectHtml(gsel.fam, gsel.topic, "");
+    }
+    if (e.target.id === "g-main") gsel.main = e.target.value;
+    if (e.target.id === "g-lang") gsel.lang = e.target.value;
+    if (e.target.id === "g-story") gsel.story = e.target.value;
+    if (e.target.id === "g-sku") gsel.sku = e.target.value;
     if (e.target.id === "c-src") { f.source = e.target.value; paint(); }
+    if (e.target.id === "g-team") { try { localStorage.setItem(GEN_TEAM_KEY, e.target.value); } catch { /* ignore */ } }
     if (e.target.id === "d-omni") voicePick = e.target.value;
     if (e.target.dataset?.vsel) voicePicks[e.target.dataset.vsel] = e.target.value;
     const up = e.target.dataset?.upload;
@@ -573,32 +1050,18 @@ export async function render(view, ctx) {
   el.addEventListener("submit", async (e) => {
     e.preventDefault();
     let hit = "";
+    const btn = e.target.closest?.(".cc-kho") ? (e.submitter || e.target.querySelector("button[type=submit]")) : null;
+    if (btn) btn.disabled = true;                       // bấm Lưu / Tạo hai lần không tạo hai bài
     try { hit = await kho.onSubmit(e.target); }
     catch (err) {
       toast(err.message, true);
-      if (e.target?.id === "cc-topic-form" || e.target?.id === "cc-form") {
-        try { await kho.load(); paint(); } catch { /* giữ thông báo lỗi */ }
-      }
       return;
+    } finally {
+      if (btn?.isConnected) btn.disabled = false;
     }
     if (!hit) return;
     try {
-      if (hit === "paint") {
-        paint();
-        if (e.target?.id === "cc-topic-form") el.querySelector("#cc-topic-name")?.focus();
-        const job = kho.takeTopicJob();
-        job?.done?.then((saved) => {
-          if (!saved?.id || saved.id === job.id || !el.isConnected) return;
-          const btn = el.querySelector(`[data-cc-topic="${CSS.escape(job.id)}"]`);
-          if (btn) btn.dataset.ccTopic = saved.id;
-        }).catch((err) => {
-          toast(err.message, true);
-          if (!el.isConnected) return;
-          paint();
-          el.querySelector("#cc-topic-name")?.focus();
-        });
-        return;
-      }
+      if (hit === "paint") { paint(); return; }
       if (hit === "reload") { await kho.load(); paint(); }
     } catch (err) { toast(err.message, true); }
   });
@@ -608,6 +1071,7 @@ export async function render(view, ctx) {
     try {
       if (t.dataset.tab) {
         tab = t.dataset.tab; storyEdit = null;
+        if (tab === "topics") { paint(); loadPlan().then(paintTopics); return; }
         if (tab === "collect" || tab === "team") {
           paint();
           kho.load().then(paint).catch((err) => toast(err.message, true));
@@ -617,18 +1081,8 @@ export async function render(view, ctx) {
         return;
       }
       const khoHit = await kho.act(t, el);
-      if (khoHit === "paint" || khoHit === "stop") {
-        if (khoHit === "paint") {
-          paint();
-          if (t.dataset.ccTopicEdit) el.querySelector(`[data-cc-rename="${CSS.escape(t.dataset.ccTopicEdit)}"] input`)?.focus();
-          kho.takeTopicJob()?.done?.catch((err) => {
-            toast(err.message, true);
-            if (!el.isConnected) return;
-            paint();
-          });
-        }
-        return;
-      }
+      if (khoHit === "paint") { paint(); return; }
+      if (khoHit === "stop") return;
       if (khoHit === "reload") { await kho.load(); paint(); return; }
       if (t.dataset.fam !== undefined && t.classList.contains("pill")) { f.family = t.dataset.fam; paint(); return; }
       if (t.hasAttribute("data-pend")) { f.pending = !f.pending; paint(); return; }
@@ -697,6 +1151,8 @@ export async function render(view, ctx) {
           setTimeout(() => { if (t.isConnected) delete t.dataset.armed; }, 4000);
           return;
         }
+        const it = data.items.find((x) => x.id === aid);
+        if (it?.flags?.length && !confirm(`Bài còn ${it.flags.length} cụm ngôn từ cần cảnh báo. Vẫn duyệt?`)) return;
         await api.contentUpdate(aid, { status: "approved" });
         const nextDraft = reviewQueue.filter((id) => id !== aid).find((id) => {
           const it = data.items.find((x) => x.id === id);
@@ -719,21 +1175,102 @@ export async function render(view, ctx) {
         const sku = el.querySelector("#d-sku").value;
         t.disabled = true; t.textContent = "Đang dựng…";
         const job = await api.createJob({ content_id: t.dataset.job, sku, lang: el.querySelector("#d-lang")?.value || "vi", template_id: "auto", planner: (data.claude_available ?? ctx.boot?.claude_available) ? "claude" : "rules", render: true, preview: true });
-        toast("Đã tạo video · đang dựng"); location.hash = `#/review/${job.id}`; return;
-      }
-      if (t.id === "c-addtopic") {
-        const n = el.querySelector("#c-newtopic").value;
-        const fam = el.querySelector("#c-newtopic-fam").value;
-        await api.topicAdd(n, fam);
-        await reload();
-        toast("Đã thêm chủ đề");
+        toast("Đã tạo video · đang dựng");
+        // người dùng thường không vào màn Duyệt video: mở video đang dựng trong Studio
+        if (contentOnly) location.href = `/studio?job=${encodeURIComponent(job.id)}`;
+        else location.hash = `#/review/${job.id}`;
         return;
       }
-      if (t.dataset.tdel) {
-        if (!confirmDelete(t)) return;
-        await api.topicDelete(t.dataset.tdel, t.dataset.tfam || undefined);
-        await reload();
-        toast("Đã xoá chủ đề");
+      if (t.dataset.tpFilter) { tpFilter = t.dataset.tpFilter; paint(); return; }
+      if (t.hasAttribute("data-off-add")) {
+        offDraft().push({ domain: "", name: "", families: [], note: "" });
+        officialOpen = true; paint();
+        [...el.querySelectorAll('.tp-off [data-off="domain"]')].pop()?.focus();
+        return;
+      }
+      if (t.dataset.offDel) { offDraft().splice(Number(t.dataset.offDel), 1); paint(); return; }
+      if (t.hasAttribute("data-off-cancel")) { officialDraft = null; paint(); return; }
+      if (t.hasAttribute("data-off-save")) {
+        const rows = (officialDraft || []).filter((r) => String(r.domain || "").trim());
+        t.disabled = true;
+        try { officialSrc = (await api.contentOfficialSourcesSave(rows)).items || []; }
+        catch (err) { t.disabled = false; throw err; }
+        officialDraft = null; paint(); toast(`Đã lưu ${officialSrc.length} nguồn chính thống`);
+        return;
+      }
+      if (t.dataset.tpItem) {
+        const it = data.items.find((c) => c.id === t.dataset.tpItem);
+        tab = "scripts"; openId = t.dataset.tpItem; editing = false; reviewOpen = false;
+        const live = it && data.topics.some((x) => topicName(x) === it.topic);
+        f.family = ""; f.topic = live ? it.topic : ""; f.q = ""; f.source = ""; f.lang = "";
+        paint(); return;
+      }
+      if (t.dataset.tpOpen) {
+        const dirty = tpDraft && tpDraft.id !== t.dataset.tpOpen && Object.keys(tpDraft).length > 1;
+        if (dirty && !confirm("Chủ đề đang sửa chưa lưu. Bỏ các thay đổi đó?")) return;
+        if (tpDraft?.id !== t.dataset.tpOpen) tpDraft = null;
+        tpSel = t.dataset.tpOpen; mtEdit = null; paint(); return;
+      }
+      if (t.hasAttribute("data-tp-retry")) { planError = ""; paint(); await loadPlan(); paint(); return; }
+      if (t.hasAttribute("data-tp-save")) {
+        const v = (id) => el.querySelector(id)?.value ?? "";
+        const body = { name: v("#tp-name").trim() };
+        if (v("#tp-fam")) body.family = v("#tp-fam");
+        for (const k of Object.keys(plan?.direction_fields || {})) body[k] = v(`#tp-${k}`).trim();
+        t.disabled = true;
+        await api.contentPlanTopic(tpSel, body);
+        tpDraft = null;
+        await refreshTopics();
+        toast("Đã lưu chủ đề");
+        return;
+      }
+      if (t.dataset.tpStatus) {
+        const body = { status: t.dataset.tpStatus };
+        const fam = el.querySelector("#tp-fam")?.value;
+        if (body.status === "active" && fam) body.family = fam;
+        await api.contentPlanTopic(tpSel, body);
+        await refreshTopics();
+        toast(body.status === "archived" ? "Đã lưu trữ chủ đề · kịch bản cũ vẫn giữ nguyên" : "Đã dùng lại chủ đề");
+        return;
+      }
+      if (t.dataset.tpSplit) {
+        const cur = plan?.topics.find((x) => x.id === t.dataset.tpSplit);
+        if (!cur || !confirm(`Tách “${cur.name}” thành chủ đề riêng cho ${tpFams(cur).join(", ")}? Kịch bản tự chuyển sang chủ đề của tuyến mình; định hướng hiện có được chép sang.`)) return;
+        const res = await api.contentPlanSplit(cur.id);
+        tpSel = res.topics?.[0]?.id || null; tpFilter = "live"; tpDraft = null; mtEdit = null;
+        await refreshTopics();
+        toast(`Đã tách thành ${res.topics?.length || 0} chủ đề theo tuyến`);
+        return;
+      }
+      if (t.hasAttribute("data-mt-new")) { mtEdit = "new"; paint(); el.querySelector("#mt-name")?.focus(); return; }
+      if (t.dataset.mtEdit) { mtEdit = t.dataset.mtEdit; paint(); el.querySelector("#mt-name")?.focus(); return; }
+      if (t.hasAttribute("data-mt-cancel")) { mtEdit = null; paint(); return; }
+      if (t.dataset.mtSave !== undefined) {
+        const v = (id) => (el.querySelector(id)?.value || "").trim();
+        const body = { name: v("#mt-name"), central_question: v("#mt-q"), description: v("#mt-desc") };
+        if (body.name.length < 2) { toast("Tên main topic tối thiểu 2 ký tự", true); el.querySelector("#mt-name")?.focus(); return; }
+        t.disabled = true;
+        if (t.dataset.mtSave) await api.contentPlanMainUpdate(t.dataset.mtSave, body);
+        else await api.contentPlanMainAdd(tpSel, body);
+        mtEdit = null;
+        await loadPlan(); paint();
+        toast("Đã lưu main topic");
+        return;
+      }
+      if (t.dataset.mtStatus) {
+        await api.contentPlanMainUpdate(t.dataset.mt, { status: t.dataset.mtStatus });
+        await loadPlan(); paint();
+        toast(t.dataset.mtStatus === "archived" ? "Đã lưu trữ main topic" : "Đã dùng lại main topic");
+        return;
+      }
+      if (t.id === "c-addtopic") {
+        const n = el.querySelector("#c-newtopic").value.trim();
+        const fam = el.querySelector("#c-newtopic-fam").value;
+        const r = await api.topicAdd(n, fam);
+        const made = (r.topics || []).find((x) => x.name === n && x.family === fam);
+        if (made) { tpSel = made.id; tpDraft = null; mtEdit = null; }
+        await refreshTopics();
+        toast("Đã thêm chủ đề");
         return;
       }
       if (t.hasAttribute("data-st-new")) { storyEdit = "new"; paint(); return; }
@@ -761,20 +1298,24 @@ export async function render(view, ctx) {
       }
       if (t.dataset.stDel) { if (!confirmDelete(t)) return; await api.storyDelete(t.dataset.stDel); storyEdit = null; await reload(); toast("Đã xoá"); return; }
       if (t.id === "g-run") {
+        if (generationTask?.id) return;
         const reference = el.querySelector("#g-story").value;
         const autoMaterial = reference === AUTO_MATERIAL;
+        const ownRef = reference.startsWith(OWN_REF) ? reference.slice(OWN_REF.length) : "";
         const body = { family: el.querySelector("#g-fam").value, topic: el.querySelector("#g-topic").value, sku: el.querySelector("#g-sku").value,
           brief: el.querySelector("#g-brief").value, count: genCount,
-          story_id: autoMaterial ? "" : reference, auto_material: autoMaterial,
+          story_id: autoMaterial || ownRef ? "" : reference, auto_material: autoMaterial, collect_id: ownRef,
+          team: el.querySelector("#g-team")?.value || "",
+          research: true,                               // luôn nghiên cứu + tìm góc mới trước khi viết
+          main_topic_id: el.querySelector("#g-main")?.value || "",
           language: el.querySelector("#g-lang")?.value || "vi" };
-        t.disabled = true; t.textContent = `Đang viết ${body.count} bài…`;
-        const t0 = Date.now();
-        const out = await api.contentGenerate(body);
-        reviewQueue = (out.items || []).map((x) => x.id);
-        openId = reviewQueue[0] || null;
-        reviewOpen = reviewQueue.length > 0;
-        editing = false; f.family = ""; await reload();
-        toast(`Đã viết ${out.items.length} bài nháp · duyệt trên cửa sổ vừa mở${out.errors?.length ? ` · ${out.errors.length} bài lỗi` : ""}`, !!out.errors?.length); return;
+        t.disabled = true; t.textContent = "Đang khởi tạo lượt viết…";
+        const requestId = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`;
+        const started = await api.contentGenerateStart({ ...body, request_id: requestId });
+        setGenerationTask({ id: started.id, count: body.count, completed: started.completed || 0 });
+        paint();
+        void pollGeneration();
+        return;
       }
     } catch (err) {
       toast(err.message, true);
@@ -787,11 +1328,16 @@ export async function render(view, ctx) {
     if (e.key === "Escape" && editing) { editing = false; paintDetail(); }
   };
   document.addEventListener("keydown", onKey);
-  kho.load().then(() => { if (tab === "collect" || tab === "team") paint(); }).catch(() => {});
+  kho.load().then(() => {
+    if (tab === "collect" || tab === "team") { paint(); return; }
+    const sel = el.querySelector("#g-story");             // thanh viết đang mở: chỉ thêm nhóm "Bài của tôi", không vẽ lại
+    if (sel && !sel.querySelector("[data-own-refs]")) sel.insertAdjacentHTML("beforeend", ownRefsGroup());
+  }).catch(() => {});
   ctx.setShow?.(() => {
     if (kho.consumeDraft()) { tab = "collect"; kho.load().then(paint).catch(() => paint()); return; }
     if (tab === "collect" || tab === "team") { kho.load().then(paint).catch(() => {}); return; }
+    if (tab === "topics") { refreshTopics().catch(() => {}); return; }
     if (!editing) reload();
   });
-  ctx.setCleanup(() => { document.removeEventListener("keydown", onKey); clearInterval(btTimer); });
+  ctx.setCleanup(() => { disposed = true; clearInterval(btTimer); document.removeEventListener("keydown", onKey); });
 }
