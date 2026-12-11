@@ -1,6 +1,6 @@
 // Workflow: khớp Job · tự động — một lịch = một tiếng + một tuyến A1…A5.
 // Sơ đồ: lịch → ngôn ngữ & giọng → nhạc → content → footage A4 → dựng → duyệt nháp → AI chấm → đăng → học.
-import { api, esc, swr, toast } from "./admin-api.js";
+import { api, esc, swr, toast, topicName, topicsForFamily } from "./admin-api.js";
 
 const G = { trig: "g-trig", content: "g-content", build: "g-build", check: "g-check", out: "g-out", learn: "g-learn", warn: "g-warn" };
 const DAYS = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
@@ -576,7 +576,10 @@ function inspector(w, D) {
     + f("Tuyến content", oneChip(Object.keys(D.families).map((k) => [k, D.families[k]]), fam, "data-fam"),
       "Một workflow = một tuyến (A1…A5). Chọn A4 mới khóa footage theo công đoạn chế tác.")
     + f("Nguồn", `<select class="in" data-k="content.mode">${Object.entries(MODE).map(([k, l]) => `<option value="${k}" ${w.content.mode === k ? "selected" : ""}>${l}</option>`).join("")}</select>`)
-    + f("Chủ đề", `<span class="wf-list">${D.topics.map((t) => `<label class="small"><input type="checkbox" class="chk" data-topic="${esc(t)}" ${w.content.topics.includes(t) ? "checked" : ""}> ${esc(t)}</label>`).join("")}</span>`, "Không chọn = mọi chủ đề")
+    + f("Chủ đề", `<span class="wf-list">${topicsForFamily(D.topics, fam).map((t) => {
+      const n = topicName(t);
+      return `<label class="small"><input type="checkbox" class="chk" data-topic="${esc(n)}" ${w.content.topics.includes(n) ? "checked" : ""}> ${esc(n)}</label>`;
+    }).join("")}</span>`, "Không chọn = mọi chủ đề thuộc tuyến đã chọn")
     + f("Mã sản phẩm", `<span class="small">${(w.content.skus || []).length ? (w.content.skus || []).join(", ") : "Không chọn = xoay vòng mọi mã đủ footage. Thêm mã ở Kho hàng › đưa vào workflow."}</span>`);
   if (id === "footage") body = f("Khóa tuyến A4", `<label class="small"><input type="checkbox" class="chk" data-b="a4_line" ${w.a4_line !== false ? "checked" : ""}> Footage theo tuyến A4 (công đoạn chế tác)</label>`,
     "Khóa thứ tự: Sản phẩm → HuyK → các công đoạn chế tác → thành phẩm. Thời lượng theo lời đọc; clip ngắn thì bốc clip khác trám. Outro + logo chỉ bản tiếng Việt.")

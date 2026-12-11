@@ -1,5 +1,5 @@
 // CapCut-style multi-track timeline: track headers with toggles, parts, picture shots, subtitles, VO, music, SFX, logo.
-import { actions, run, setUi, store, toast } from "./editor-store.js";
+import { actions, applyJob, run, setUi, store, toast } from "./editor-store.js";
 import { openWebSearch } from "./web-search.js";
 import { api } from "./api-client.js";
 import { esc, fmtTime, media, GEN_LABEL } from "./format-helpers.js";
@@ -60,7 +60,7 @@ export function renderTimeline(container, s) {
   const ticks = Array.from({ length: Math.ceil(TT / step) + 1 }, (_, i) => `<span style="left:${i * step * pxPerSec}px">${i * step}s</span>`).join("");
   const labels = slotLabels(job.parts);
   const parts = job.parts.map((p, i) => block(`part ${p.status}`, p.start, p.duration,
-    `<span class="pt-l"><b>${esc(labels[i])}</b></span>${voOf(job, p) && p.duration * pxPerSec > 125 ? `<span class="pt-vo" title="Thời lượng giọng đọc của đoạn">🎙${voOf(job, p).duration.toFixed(1)}s</span>` : ""}<i class="pt-caret" aria-hidden="true">▾</i>`,
+    `<span class="pt-l"><b>${esc(labels[i])}</b>${a2Badge(p)}</span>${voOf(job, p) && p.duration * pxPerSec > 125 ? `<span class="pt-vo" title="Thời lượng giọng đọc của đoạn">🎙${voOf(job, p).duration.toFixed(1)}s</span>` : ""}<i class="pt-caret" aria-hidden="true">▾</i>`,
     `data-part="${p.part_id}" data-shot="0" data-src="1" title="${esc(labels[i])} · bấm để đổi cảnh"`)).join("");
   const shots = job.timeline.shots.map((sh) => shotBlock(job, sh, s.sel)).join("")
     + (outro ? block("shot outro", T, outro.duration, `<span class="tag">OUTRO · ${esc(outro.label)}</span>`, `title="Outro tự ghép · ${outro.duration.toFixed(1)}s"`,
@@ -282,6 +282,56 @@ function placeMenu() {
 
 const ILLUS_FAMS = ["A1", "A2", "A3"];
 
+// ---- Tuyến A2: trạng thái footage từng cảnh + cào thêm video trên VCBI (người dùng bấm, tốn phí TikHub) ----
+const A2_ST = { ok: "Cảnh đạt", weak: "Hình chưa khớp lắm", missing: "Chưa có hình khớp", ai: "Đang dùng ảnh AI" };
+const A2_TIER = { kho: "Kho ảnh / video", vcbi: "VCBI", web: "nguồn web", ai: "ảnh AI" };
+function a2Badge(p) {
+  const f = p.a2?.footage;
+  if (!f || f.status === "ok" || p.choices) return "";      // người dựng đã tự chọn hình: không còn là cảnh thiếu
+  if (p.a2_talk) {                                         // không còn hình nào: HuyK nói câu này thay vì thẻ trống
+    return `<span class="tl-a2 talk" title="Chưa có hình đúng câu này nên HuyK nói trên camera · bấm để chọn hình / cào thêm từ VCBI">HuyK nói</span>`;
+  }
+  return `<span class="tl-a2 ${esc(f.status)}" title="${esc(A2_ST[f.status] || "")} · bấm để chọn hình / cào thêm từ VCBI">${f.status === "ai" ? "AI" : "thiếu hình"}</span>`;
+}
+const crawlTimers = {};
+function followCrawl(jobId, partId) {
+  const key = `${jobId}:${partId}`;
+  clearInterval(crawlTimers[key]);
+  crawlTimers[key] = setInterval(async () => {
+    let s;
+    try { s = await api.a2CrawlState(jobId, partId); } catch { return; }
+    const msg = document.getElementById("a2-crawl-msg");
+    if (msg && openPid === partId && s?.msg) msg.textContent = s.msg;
+    if (!s || s.state === "running") return;
+    clearInterval(crawlTimers[key]);
+    if (!s.state) return;                                   // AI khởi động lại: không còn lượt cào này
+    toast(s.msg || "Đã cào xong", s.state === "error" || !s.clip_id);
+    if (s.state === "done" && s.clip_id && store.job?.id === jobId) {
+      try { applyJob(await api.getJob(jobId)); } catch { /* lần mở sau sẽ thấy hình mới */ }
+    }
+  }, 3000);
+}
+
+// Cả video: tìm lại hình cho mọi cảnh thiếu / yếu (hình chung về đối tượng của bài, dùng lại hình đạt của cảnh xa)
+let refillTimer = null;
+const weakCount = (job) => (job.parts || []).filter((p) => ["missing", "weak"].includes(p.a2?.footage?.status) && !p.choices).length;
+function followRefill(jobId) {
+  clearInterval(refillTimer);
+  refillTimer = setInterval(async () => {
+    let s;
+    try { s = await api.a2RefillState(jobId); } catch { return; }
+    const msg = document.getElementById("a2-refill-msg");
+    if (msg && s?.msg) msg.textContent = s.msg;
+    if (!s || s.state === "running") return;
+    clearInterval(refillTimer);
+    if (!s.state) return;                                   // AI khởi động lại: không còn lượt này
+    toast(s.msg || "Đã tìm lại xong", s.state === "error" || !s.placed);
+    if (s.placed && store.job?.id === jobId) {
+      try { applyJob(await api.getJob(jobId)); } catch { /* lần mở sau sẽ thấy hình mới */ }
+    }
+  }, 3000);
+}
+
 async function openSourceMenu(job, partId) {
   if (openPid === partId) { closeSourceMenu(); return; }   // second click on the same block closes it
   closeSourceMenu();
@@ -346,12 +396,29 @@ async function openIllusMenu(job, partId) {
   catch (err) { menu.querySelector(".ill-body").innerHTML = `<div class="tl-src-h bad">${esc(err.message)}</div>`; return; }
   if (!document.getElementById("tl-src") || openPid !== partId) return;
   const cur = new Set(d.current || []);
+  // ảnh Kho ảnh / video chưa đặt (clip_id trống) vẫn là file trong /media: không phải link ngoài
   const tile = (x, i, grp) => `<button type="button" class="ill-t${x.clip_id && cur.has(x.clip_id) ? " on" : ""}" data-g="${grp}" data-i="${i}" title="${esc(x.title || x.via || "")}">
-      <img src="${esc(x.clip_id ? media(x.thumb) : x.thumb)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'">
+      <img src="${esc(x.clip_id || x.source === "kho" ? media(x.thumb) : x.thumb)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'">
       <span class="ill-tags">${x.kind === "video" ? "<em>Video</em>" : ""}${x.copyright ? '<em class="cr">©</em>' : ""}</span>
-      ${grp === "web" ? `<span class="ill-cap">${esc((x.via || "").split(" · ").slice(-1)[0])}${x.score != null ? ` · <b>${x.score}%</b>` : ""}</span>` : `<span class="ill-cap">${esc(x.title || "")}</span>`}</button>`;
+      ${grp === "web" || grp === "store" ? `<span class="ill-cap">${esc((x.via || "").split(" · ").slice(-1)[0])}${x.score != null ? ` · <b>${x.score}%</b>` : ""}</span>` : `<span class="ill-cap">${esc(x.title || "")}</span>`}</button>`;
   const see = d.kw?.see || "";
-  menu.querySelector(".ill-body").innerHTML = `<div class="ill-scroll">
+  const a2 = d.a2;
+  d.store = a2?.store || [];
+  const f = a2?.footage || {};
+  const running = a2?.crawl?.state === "running";
+  const a2Html = a2 ? `<div class="ill-sec"><div class="ill-a2">
+      <span>${esc(A2_ST[f.status] || "Footage theo nội dung")}${f.best ? ` · khớp <b>${f.best}%</b>` : ""}${f.tier ? ` · ${esc(A2_TIER[f.tier] || f.tier)}` : ""}</span>
+      <input id="a2-kw" class="ill-in" aria-label="Từ khoá cào thêm trên VCBI" value="${esc((a2.kw?.vi || [])[0] || "")}" placeholder="Từ khoá cào (tiếng Việt)">
+      <button type="button" class="export-btn" data-a2crawl ${a2.vcbi && !running ? "" : "disabled"}
+        title="Cào video mới trên VCBI (Douyin, TikTok, Xiaohongshu) rồi tự đặt hình khớp nhất — tốn phí TikHub">${running ? "Đang cào…" : "⟳ Cào thêm từ VCBI"}</button>
+      <span class="ill-a2-msg" id="a2-crawl-msg">${esc(a2.crawl?.msg || (a2.vcbi ? "Cào mới tốn phí TikHub — chỉ bấm khi cảnh thiếu hình khớp" : "Chưa cấu hình VCBI (AI Models › Cài đặt AI)"))}</span></div>
+      ${weakCount(job) ? `<div class="ill-a2"><button type="button" class="export-btn" data-a2refill
+        title="Tìm lại cho mọi cảnh thiếu / yếu: thêm hình chung về đối tượng của bài, dùng lại hình đạt của cảnh xa, rồi render lại">⟳ Tìm lại hình ${weakCount(job)} cảnh thiếu</button>
+        <span class="ill-a2-msg" id="a2-refill-msg">Không tốn phí tải VCBI ngoài trần mỗi video · khoảng 1–2 phút</span></div>` : ""}
+      <span class="ill-st"><b>Kho ảnh / video</b><small>cùng chủ đề / main topic, tên thư mục / file khớp câu</small></span>
+      <div class="ill-grid">${d.store.map((x, i) => tile(x, i, "store")).join("") || '<small class="ill-empty">Kho chưa có hình khớp cảnh này</small>'}</div></div>` : "";
+  if (running) followCrawl(job.id, partId);
+  menu.querySelector(".ill-body").innerHTML = `<div class="ill-scroll">${a2Html}
       <div class="ill-sec"><span class="ill-st"><b>Kho Minh hoạ AI${d.topic ? " · " + esc(d.topic) : ""}</b><small>${d.topic ? "khớp chủ đề" : "chưa có chủ đề khớp · ảnh mới nhất"}</small></span>
         <div class="ill-grid">${d.kho.map((x, i) => tile(x, i, "kho")).join("") || '<small class="ill-empty">Kho Minh hoạ AI chưa có ảnh</small>'}</div></div>
       <div class="ill-sec"><span class="ill-st"><b>Hình trên mạng AI đã tìm</b><small>xếp theo độ khớp</small></span>
@@ -365,6 +432,29 @@ async function openIllusMenu(job, partId) {
     const r = e.target.closest("[data-role]");
     if (r) { closeSourceMenu(); if (r.dataset.role !== part.role) actions.source(partId, r.dataset.role, null); return; }
     if (e.target.closest("[data-more]")) { closeSourceMenu(); openWebSearch(job, part, shot); return; }
+    const rf = e.target.closest("[data-a2refill]");
+    if (rf) {
+      rf.disabled = true; rf.textContent = "Đang tìm lại…";
+      try {
+        const s = await api.a2Refill(job.id);
+        const msg = menu.querySelector("#a2-refill-msg");
+        if (msg && s?.msg) msg.textContent = s.msg;
+        if (s?.state === "running") followRefill(job.id); else toast(s?.msg || "Không có cảnh cần tìm lại", false);
+      } catch (err) { rf.disabled = false; rf.textContent = "⟳ Tìm lại hình cảnh thiếu"; toast(err.message); }
+      return;
+    }
+    const cr = e.target.closest("[data-a2crawl]");
+    if (cr) {
+      const kw = menu.querySelector("#a2-kw")?.value.trim() || "";
+      const msg = menu.querySelector("#a2-crawl-msg");
+      cr.disabled = true; cr.textContent = "Đang cào…";
+      try {
+        await api.a2Crawl({ job_id: job.id, part_id: partId, keyword: kw });
+        if (msg) msg.textContent = "Đang cào video mới trên VCBI… thường 1–3 phút, có thể đóng bảng này";
+        followCrawl(job.id, partId);
+      } catch (err) { cr.disabled = false; cr.textContent = "⟳ Cào thêm từ VCBI"; toast(err.message); }
+      return;
+    }
     const g = e.target.closest("[data-gen]");
     if (g) {
       const prompt = menu.querySelector("#ill-prompt").value.trim();
@@ -381,7 +471,7 @@ async function openIllusMenu(job, partId) {
     if (x.clip_id) return fill(x.clip_id);
     t.classList.add("busy");
     try {
-      const res = await callJson("/api/web-media/fetch", { cand: x, line: part.vo_text || "" });
+      const res = await callJson("/api/web-media/fetch", { cand: x, line: part.vo_text || "", job_id: job.id, part_id: partId });
       fill(res.clip.id);
     } catch (err) { t.classList.remove("busy"); toast(err.message); }
   });

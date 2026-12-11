@@ -109,7 +109,8 @@ export async function run(label, action) {
 }
 
 export const actions = {
-  build: (body) => run("Đang lập kế hoạch và chọn footage", async () => {
+  build: (body) => run(body.line === "A2" ? "Đang lồng tiếng, tìm footage từng cảnh (Kho → web + VCBI) · 1–3 phút"
+    : "Đang lập kế hoạch và chọn footage", async () => {
     const job = await api.createJob(body);
     hydrateLibrary(job.sku).then(() => { if (store.job?.id === job.id) emit(); });
     return job;

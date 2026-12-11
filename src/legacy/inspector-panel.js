@@ -6,7 +6,7 @@ import { ensureHuykVoices, mountVoiceStudio } from "./script-panel.js";
 import { openWebSearch } from "./web-search.js";
 
 const TABS = [["scene", "Cảnh"], ["voice", "Giọng"], ["speed", "Cắt & khung"]];
-const SCOPE_BADGE = { product: "ĐÚNG SPU", shared: "CHUNG VCB", collected: "SƯU TẦM", web: "TỪ MẠNG" };
+const SCOPE_BADGE = { product: "ĐÚNG SPU", shared: "CHUNG VCB", collected: "SƯU TẦM", web: "TỪ MẠNG", remix: "VIDEO GỐC" };
 const PAGE = 6;
 const shownExtra = new Map();
 const $ = (id) => document.getElementById(id);

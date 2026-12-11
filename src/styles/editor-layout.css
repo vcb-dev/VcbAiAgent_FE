@@ -249,3 +249,14 @@ textarea { resize: vertical; line-height: 1.55; }
 .ill-in { flex: 1; min-width: 0; height: 36px; border: 1px solid var(--line-2); border-radius: 8px; padding: 0 10px; background: var(--bg, transparent); color: var(--ink); font: inherit; font-size: 12.5px; }
 .ill-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; } .ill-foot small { color: var(--muted); font-size: 11px; }
 .ill-link { border: 0; background: none; color: var(--accent); font: inherit; font-size: 12px; cursor: pointer; padding: 4px 0; text-decoration: underline; }
+
+/* Tuyến A2 · Chuyên gia: nguồn footage theo nội dung (Studio) + trạng thái footage từng cảnh (timeline) */
+.a2-opts { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.a2-opts .a2-src-list { display: flex; flex-direction: column; gap: 4px; }
+.a2-opts .a2-src { display: flex; align-items: center; gap: 6px; font-size: 12.5px; }
+.ill-a2 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 8px; background: var(--chip-bg); font-size: 12px; margin-bottom: 6px; }
+.ill-a2 .ill-a2-msg { flex-basis: 100%; color: var(--muted); }
+.ill-a2 input { flex: 1; min-width: 140px; }
+.tl-a2 { font: 600 10px var(--sans); border-radius: 5px; padding: 1px 5px; margin-left: 4px; }
+.tl-a2.weak, .tl-a2.missing { color: var(--collected); border: 1px solid var(--collected); }
+.tl-a2.ai, .tl-a2.talk { color: var(--muted); border: 1px solid var(--muted); }

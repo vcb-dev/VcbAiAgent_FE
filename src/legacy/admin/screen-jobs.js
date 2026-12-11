@@ -1,6 +1,6 @@
 // Job · tự động: dải lịch tự động (bật/tắt, giờ, số video, chạy ngay) + bảng kanban theo trạng thái.
 // Sửa lịch mở ngăn bên phải; "Chọn nhiều" bật tích chọn để duyệt/render/xoá hàng loạt.
-import { api, esc, media, swr, toast } from "./admin-api.js";
+import { api, esc, media, swr, toast, topicName, topicsForFamily } from "./admin-api.js";
 import { money } from "../i18n.js";
 
 const DAYS = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];          // Python weekday 0 = thứ 2
@@ -239,7 +239,7 @@ function planForm(auto, s) {
     <div><span class="f">Nhóm content</span><div class="tabs">${radios("fam", Object.keys(auto.families), fam, (f) => auto.families[f])}</div>
       <p class="muted small" style="margin:4px 0 0">Một lịch = một tuyến (A1…A5). Chọn A4 mới khóa footage theo công đoạn chế tác. Muốn chạy tuyến khác thì tạo lịch riêng.</p></div>
     ${renderA4Route(auto, fam === "A4")}
-    <div><span class="f">Chủ đề (bỏ trống = tất cả)</span><div class="tabs">${checks("topic", auto.topics, s.topics)}</div></div>
+    <div><span class="f">Chủ đề (bỏ trống = tất cả)</span><div class="tabs">${checks("topic", topicsForFamily(auto.topics, fam), s.topics, topicName, topicName)}</div></div>
     <div><label class="f" for="p-mode">Nguồn content</label><select id="p-mode" class="in">${Object.entries(MODES).map(([k, v]) =>
       `<option value="${k}" ${s.content_mode === k ? "selected" : ""}>${v}</option>`).join("")}</select>
       <p class="muted small" id="mode-hint" style="margin:6px 0 0">${esc(MODE_HINT[s.content_mode] || MODE_HINT.mix)}</p>

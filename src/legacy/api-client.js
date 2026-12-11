@@ -15,7 +15,9 @@ async function call(path, options = {}) {
     if (!res.ok) {
       let detail = res.statusText;
       try { detail = (await res.json()).detail || detail; } catch { /* non-JSON error body */ }
-      throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+      const error = new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+      error.status = res.status;
+      throw error;
     }
     return res.json();
   } catch (err) {
@@ -27,6 +29,65 @@ async function call(path, options = {}) {
 }
 
 const job = (id) => `/api/jobs/${encodeURIComponent(id)}`;
+const JOB_TASK_KEY = "vcb-create-job-task";
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Tạo video: AI nhận việc và trả mã tác vụ ngay (A2 tìm footage 1–3 phút), trình duyệt hỏi tiến độ tới khi xong.
+ * Cùng một nội dung bấm Dựng lại (sau khi mất mạng / tải lại trang) thì theo dõi tiếp lượt cũ, không tạo video thứ hai. */
+async function createJob(body) {
+  const serialized = JSON.stringify(body);
+  let pending = null;
+  try { pending = JSON.parse(sessionStorage.getItem(JOB_TASK_KEY) || "null"); } catch { /* storage unavailable */ }
+  if (!pending || pending.body !== serialized) {
+    pending = { body: serialized, requestId: globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`, taskId: "" };
+  }
+  const remember = () => { try { sessionStorage.setItem(JOB_TASK_KEY, JSON.stringify(pending)); } catch { /* storage unavailable */ } };
+  const forget = () => { try { sessionStorage.removeItem(JOB_TASK_KEY); } catch { /* storage unavailable */ } };
+  remember();
+  if (!pending.taskId) {
+    let started;
+    try {
+      started = await call("/api/jobs/start", { method: "POST", body: JSON.stringify({ ...body, request_id: pending.requestId }) });
+    } catch (err) {
+      if (err.status && err.status < 500) forget();          // yêu cầu sai / đang quá tải: lần bấm sau là lượt mới
+      throw new Error(err.status && err.status < 500 ? err.message
+        : `Chưa nhận được mã tạo video: ${err.message}. Bấm Dựng lại để tiếp tục lượt này.`);
+    }
+    pending.taskId = started.id;
+    remember();
+  }
+  let readFailures = 0;
+  while (true) {
+    let state;
+    try {
+      state = await call(`/api/jobs/tasks/${encodeURIComponent(pending.taskId)}`);
+    } catch (err) {
+      if (err.status === 404) {
+        forget();
+        throw new Error("AI đã khởi động lại nên mất tiến độ tạo video. Kiểm tra Danh sách dự án trước khi dựng lại.");
+      }
+      if (err.status === 401) throw err;
+      readFailures += 1;
+      if (readFailures >= 12) {
+        throw new Error("Mất kết nối tiến độ tạo video. AI có thể vẫn đang chạy; bấm Dựng lại để tiếp tục theo dõi lượt này.");
+      }
+      await delay(5000);                 // mất kết nối tạm thời: AI vẫn chạy, hỏi lại sau
+      continue;
+    }
+    readFailures = 0;
+    if (state.status === "done") {
+      forget();
+      if (state.job?.id) return state.job;
+      if (state.job_id) return call(job(state.job_id));     // AI khởi động lại sau khi xong: chỉ còn mã dự án
+      throw new Error("AI đã tạo xong nhưng không trả về mã dự án. Kiểm tra Danh sách dự án.");
+    }
+    if (state.status !== "running") {     // error | interrupted
+      forget();
+      throw new Error(state.error || "AI không tạo được video");
+    }
+    await delay(2500);
+  }
+}
 
 export const api = {
   bootstrap: (lite = false) => call(lite ? "/api/bootstrap?lite=1" : "/api/bootstrap"),
@@ -40,7 +101,7 @@ export const api = {
   },
   librarySummary: () => call("/api/library/summary"),
   librarySkus: () => call("/api/library/skus"),
-  createJob: (body) => call("/api/jobs", { method: "POST", body: JSON.stringify(body), timeoutMs: 180000 }),
+  createJob,
   getJob: (id) => call(job(id)),
   jobStatus: (id) => call(`${job(id)}/status`),
   ship: (id, plan) => call(`${job(id)}/ship`, { method: "POST", body: JSON.stringify(plan) }),
@@ -64,6 +125,8 @@ export const api = {
   outros: () => call("/api/outros"),
   setOutro: (id, clipId) => call(`${job(id)}/outro`, { method: "PUT", body: JSON.stringify({ clip_id: clipId }) }),
   content: () => call("/api/content"),
+  contentTopicAdd: (name, family) => call("/api/content/topics", { method: "POST", body: JSON.stringify({ name, family }) }),
+  contentTeams: () => call("/api/content/teams"),
   contentTranslation: (id, lang) => call(`/api/content/${encodeURIComponent(id)}/translation?lang=${encodeURIComponent(lang)}`),
   voiceStatus: () => call("/api/voice/status"),
   resize: (id, body) => call(`${job(id)}/resize-shot`, { method: "POST", body: JSON.stringify(body) }),
@@ -88,5 +151,16 @@ export const api = {
     }
   },
   studioVoice: (body) => call("/api/studio/voice", { method: "POST", body: JSON.stringify(body) }),
+  // Viết lại một video hay trong Kho ảnh / video theo giọng HuyK, dựng bằng chính footage của nó
+  remixSources: () => call("/api/remix/sources"),
+  remixSource: (id) => call(`/api/remix/sources/${encodeURIComponent(id)}`),
+  remixPrepare: (id, force = false) => call(`/api/remix/sources/${encodeURIComponent(id)}/prepare`, { method: "POST", body: JSON.stringify({ force }) }),
+  remixWrite: (body) => call("/api/remix/write", { method: "POST", body: JSON.stringify(body), timeoutMs: 240000 }),
+  // Tuyến A2: nguồn footage (Kho → web + VCBI), cào thêm video trên VCBI cho một cảnh (người dùng bấm, tốn phí)
+  a2Status: () => call("/api/a2/status"),
+  a2Crawl: (body) => call("/api/a2/crawl", { method: "POST", body: JSON.stringify(body) }),
+  a2Refill: (jobId) => call(`/api/a2/refill/${encodeURIComponent(jobId)}`, { method: "POST" }),
+  a2RefillState: (jobId) => call(`/api/a2/refill/${encodeURIComponent(jobId)}`),
+  a2CrawlState: (jobId, partId) => call(`/api/a2/crawl/${encodeURIComponent(jobId)}/${encodeURIComponent(partId)}`),
   learnChat: (body) => call("/api/learn/chat", { method: "POST", body: JSON.stringify(body) }),
 };
