@@ -35,6 +35,40 @@ function defaultSeq(family) {
   return ["product_hero", "huyk_talk", "craft", "craft", "craft", "huyk_talk", "craft", "product_final", "outro"].map((role) => ({ role }));
 }
 
+function promptNewTemplate(info) {
+  return new Promise((resolve) => {
+    const back = document.createElement("div");
+    back.className = "modal-back";
+    back.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:999;display:flex;align-items:center;justify-content:center";
+    const fams = Object.entries(info.families || { A4: "A4 · chế tác sản phẩm" });
+    back.innerHTML = `<div style="background:var(--bg);border:1px solid var(--border);border-radius:12px;padding:20px;width:360px;box-shadow:0 20px 60px rgba(0,0,0,.3)">
+      <h3 style="margin:0 0 4px;font-size:16px">+ Tạo template mới</h3>
+      <p class="small muted" style="margin:0 0 14px">Đặt tên và chọn kiểu dựng. Trình tự cảnh sẽ dùng mẫu mặc định — bạn chỉnh tiếp sau khi mở.</p>
+      <label class="small" style="display:block;margin-bottom:4px">Tên template</label>
+      <input id="mt-name" class="in" placeholder="VD: Mass Traffic cải tiến" style="width:100%;margin-bottom:12px" autofocus>
+      <label class="small" style="display:block;margin-bottom:4px">Kiểu dựng</label>
+      <select id="mt-fam" class="in" style="width:100%;margin-bottom:16px">${fams.map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("")}</select>
+      <div style="display:flex;gap:8px;justify-content:flex-end">
+        <button type="button" class="btn" id="mt-cancel">Huỷ</button>
+        <button type="button" class="btn pri" id="mt-ok">Tạo</button>
+      </div>
+    </div>`;
+    document.body.append(back);
+    const close = (v) => { back.remove(); resolve(v); };
+    back.querySelector("#mt-cancel").addEventListener("click", () => close(null));
+    back.addEventListener("click", (e) => { if (e.target === back) close(null); });
+    const submit = () => {
+      const label = back.querySelector("#mt-name").value.trim();
+      const family = back.querySelector("#mt-fam").value;
+      if (!label) { back.querySelector("#mt-name").focus(); return; }
+      close({ label, family });
+    };
+    back.querySelector("#mt-ok").addEventListener("click", submit);
+    back.querySelector("#mt-name").addEventListener("keydown", (e) => { if (e.key === "Enter") submit(); if (e.key === "Escape") close(null); });
+    setTimeout(() => back.querySelector("#mt-name").focus(), 0);
+  });
+}
+
 function startEdit(info, id) {
   const t = id === "" ? { id: "", label: "", family: "A4", lines: ["A4"], description: "", alt_roles: {}, sequence: defaultSeq("A4") }
     : info.templates.find((x) => x.id === id);
@@ -64,10 +98,7 @@ function tplView(info) {
       ${bar(x.sequence)}
       <span class="tc-tags">${linesOf(x).map((l) => `<span class="tline">${esc(l)}</span>`).join("")}</span></button>`).join("");
   const d = draft;
-  const isNew = d && d.id === "";
-  const side = d ? `<div class="dt-head tpl-hd">
-      ${isNew ? '<div class="small" style="color:var(--accent);font-weight:600;margin-bottom:6px">+ Template mới · điền tên rồi bấm Lưu</div>' : ""}
-      <input class="tname" id="t-label" value="${esc(d.label)}" placeholder="${isNew ? "Đặt tên template…" : "Tên template"}" aria-label="Tên template"></div>
+  const side = d ? `<div class="dt-head tpl-hd"><input class="tname" id="t-label" value="${esc(d.label)}" placeholder="Tên template" aria-label="Tên template"></div>
     <div class="dt-body tpl-body">
       <div class="tmeta"><select id="t-fam" class="in" aria-label="Kiểu dựng">${Object.entries(info.families).map(([k, v]) => `<option value="${k}" ${d.family === k ? "selected" : ""}>${esc(v)}</option>`).join("")}</select>
         <span class="tlines">${(info.lines || ["A1", "A2", "A3", "A4", "A5"]).map((l) => `<button type="button" class="tline${d.lines.includes(l) ? " on" : ""}" data-tline="${l}">${l}</button>`).join("")}</span></div>
@@ -203,12 +234,16 @@ export async function render(view, ctx) {
     try {
       if (b.dataset.tab) { tab = b.dataset.tab; paint(); }
       else if (b.hasAttribute("data-tnew")) {
+        // Popup modal: hỏi tên + family → tạo template rồi mở sidebar edit tiếp.
+        const name = await promptNewTemplate(info);
+        if (!name) return;
         startEdit(info, "");
+        draft.label = name.label;
+        draft.family = name.family;
+        draft.lines = FAM_LINES[name.family] || [name.family];
+        draft.sequence = defaultSeq(name.family);
         paint();
-        // Autofocus ô tên để user biết luôn phải điền; cuộn panel về đầu nếu đang ở giữa.
-        const ti = el.querySelector("#t-label");
-        if (ti) { ti.focus(); ti.scrollIntoView({ block: "start" }); }
-        toast("Template mới · điền tên rồi bấm Lưu");
+        el.querySelector("#t-label")?.focus();
       }
       else if (b.dataset.tsel !== undefined) { startEdit(info, b.dataset.tsel); paint(); }
       else if (b.hasAttribute("data-tcancel")) { draft = null; paint(); }
