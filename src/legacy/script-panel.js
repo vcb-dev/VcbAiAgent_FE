@@ -189,7 +189,19 @@ function paintVoice() {
       ? `<div class="hint" style="font-size:11px;letter-spacing:.04em;opacity:.7;margin:6px 0 4px">${title}</div>
          <div class="chips" style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px">${list.map(chipOf).join("")}</div>`
       : "";
-    chips.innerHTML = `${section("CARTESIA", ctList)}${section("MINIMAX", mmList)}`;
+    // No Cartesia voice: say why instead of hiding the section (11/12/2026: the server reads keys from its env only,
+    // a key typed in Khoá kết nối lives in a file on the server and is gone after the next deploy).
+    const ct = st.hv?.cartesia;
+    const ctWhy = !ctList.length && ct && !ct.ready ? ({
+      no_key: "Server chưa có khoá CARTESIA_API_KEY. Đặt khoá trong Railway Variables của server AI: khoá nhập ở Khoá kết nối mất sau mỗi lần deploy.",
+      key_error: `Cartesia từ chối khoá hoặc không gọi được${ct.error ? `: ${ct.error}` : ""}.`,
+      no_voice: "Tài khoản Cartesia chưa có giọng HuyK: nhân bản giọng trên Cartesia hoặc điền CARTESIA_VOICE_ID.",
+    })[ct.reason] || "Cartesia chưa sẵn sàng." : "";
+    const ctPart = ctWhy
+      ? `<div class="hint" style="font-size:11px;letter-spacing:.04em;opacity:.7;margin:6px 0 4px">CARTESIA</div>
+         <div class="hint" style="color:var(--warn);margin-bottom:6px">${esc(ctWhy)}</div>`
+      : section("CARTESIA", ctList);
+    chips.innerHTML = `${ctPart}${section("MINIMAX", mmList)}`;
   }
   // Nhãn engine theo voice đang chọn (không phải engine mặc định của hệ thống).
   const head = $("voice-engine");
