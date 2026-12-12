@@ -315,6 +315,23 @@ function btStatusLine() {
   return `<div>${head}</div><div class="mono" style="margin-top:4px">${log}</div>`;
 }
 
+// The morning schedule (AI a1_news_schedule, data/a1-news.json → lich): next time and how the last morning went
+function btSchedule() {
+  const s = btInfo?.schedule;
+  if (!s) return "";
+  if (!s.bat) return '<div class="small muted" style="flex-basis:100%">Tự viết mỗi sáng: đang tắt (data/a1-news.json → lich).</div>';
+  const when = (t) => (t ? `${t.slice(8, 10)}/${t.slice(5, 7)} ${t.slice(11, 16)}` : "");
+  const names = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
+  const days = (s.ngay || []).length < 7 ? ` (${(s.ngay || []).map((d) => names[d]).join(", ")})` : "";
+  const l = s.lan_cuoi;
+  const last = !l?.ngay ? "chưa chạy lần nào"
+    : l.xong ? `lần gần nhất ${when(l.luc)}: ${esc(l.tieu_de || "xong")} · ${l.tu_duyet ? "tự duyệt" : "nháp chờ duyệt"}`
+    : l.loi ? `lần gần nhất ${when(l.luc)} lỗi (lần thử ${l.lan || 1}): ${esc(l.loi)}`
+    : `đang chạy hoặc chờ thử lại (từ ${when(l.luc)})`;
+  const where = s.chay_o_day ? "" : " · chỉ server chính tự chạy, máy này thì không";
+  return `<div class="small muted" style="flex-basis:100%">Tự viết mỗi sáng ${esc(s.gio)}${days} · lần tới ${when(s.lan_toi)} · ${last}${where}</div>`;
+}
+
 function btBar() {
   if (!btOpen && btRun?.status !== "running") return "";
   const busy = btRun?.status === "running";
@@ -325,6 +342,7 @@ function btBar() {
     <label>Tin<select id="bt-crawl"><option value="1">Cào tin mới</option><option value="0">Dùng tin đã cào · ${news.length} bài</option></select></label>
     <button id="bt-run" class="btn pri lg" type="button" ${busy ? "disabled" : ""}>${IC.pen}${busy ? "Đang viết bản tin…" : "Viết bản tin"}</button>
     <div class="small muted" id="bt-status" style="flex-basis:100%">${btStatusLine() || `Viết: ${esc(btInfo?.writer_model || "…")} · chấm: ${esc(btInfo?.reviewer_model || "…")}. Mất 1–4 phút. Kịch bản đạt đủ điều kiện thì tự duyệt, không thì vào nháp chờ duyệt.`}</div>
+    ${btSchedule()}
   </section>`;
 }
 
