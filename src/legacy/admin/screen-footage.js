@@ -117,6 +117,10 @@ const isLink = (c) => c?.upload_kind === "link";
 const LINK_IC = '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1"/><path d="M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1"/></svg>';
 const PLAY_IC = '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9.5v5l4.5-2.5z" fill="currentColor"/></svg>';
 const LINK_KIND = { page: "BÀI VIẾT", video: "VIDEO" };
+// Âm thanh trong kho (nhạc nền, tiếng hiệu ứng; 12/12/2026): nghe được, không làm cảnh, không vào kho content
+const isAudio = (c) => c?.upload_kind === "audio";
+const AUDIO_IC = '<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>';
+const audioShot = () => `<span style="display:flex;width:100%;height:100%;align-items:center;justify-content:center;background:#1b1b1f;color:#c9a227">${AUDIO_IC}</span>`;
 const mmss = (s) => { const n = Math.round(Number(s) || 0); return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")}`; };
 const linkReading = (c) => isLink(c) && (c.read_state === "queued" || c.read_state === "reading");
 // Video hay (tải lên hoặc link video đã tải được footage) → Studio viết lại theo giọng HuyK, dựng bằng chính footage đó
@@ -491,8 +495,8 @@ function mainHead(lib, gs) {
       ${inFolder ? `<button class="btn sm" type="button" data-folder-rename>Đổi tên</button><button class="btn sm" type="button" data-folder-del>Xoá thư mục</button>` : ""}
       <button class="btn" type="button" data-folder-new>+ Thư mục</button>
       <button class="btn" type="button" data-link-new title="Link trang web, bài báo, video YouTube / TikTok / Facebook: máy đọc làm tư liệu cho AI">+ Link</button>
-      <button class="btn pri" id="col-add" type="button">Thêm ảnh / video</button>
-      <input id="col-file" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,video/mp4,video/quicktime,video/webm,video/x-matroska,.jpg,.jpeg,.png,.webp,.heic,.heif,.mp4,.mov,.mkv,.webm" multiple hidden></span>`;
+      <button class="btn pri" id="col-add" type="button" title="Ảnh, video, hoặc âm thanh (nhạc nền, tiếng hiệu ứng: mp3, wav, m4a)">Thêm ảnh / video / âm thanh</button>
+      <input id="col-file" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,video/mp4,video/quicktime,video/webm,video/x-matroska,audio/mpeg,audio/wav,audio/x-wav,audio/mp4,audio/x-m4a,audio/aac,audio/ogg,audio/flac,.jpg,.jpeg,.png,.webp,.heic,.heif,.mp4,.mov,.mkv,.webm,.mp3,.wav,.m4a,.aac,.ogg,.flac" multiple hidden></span>`;
     const v = collectRef.viewer || {};
     const nf = searching || tree.s.fam === LEGACY ? 0 : isTeam() ? teamFolders().length : subFolders(st.folder).length;
     const count = [`${n - nLink} file`, nLink ? `${nLink} link` : "", nf ? `${nf} thư mục` : ""].filter(Boolean).join(" · ");
@@ -537,7 +541,7 @@ function card(c, lb) {
   const [n, done] = usage[c.id] || [0, 0];
   const tick = canSort() && st.checked.has(c.id);
   const still = isStill(c);
-  const shot = c._preview
+  const shot = isAudio(c) ? (c.thumb && !c._local ? thumbImg(c.thumb, c.name) : audioShot()) : c._preview
     ? (still
       ? `<img src="${esc(c._preview)}" alt="" style="width:100%;height:100%;object-fit:cover">`
       : `<video src="${esc(c._preview)}" muted playsinline preload="metadata"></video>`)
@@ -555,8 +559,8 @@ function card(c, lb) {
       : legacy ? `<button class="btn sm" type="button" data-place-open="${esc(c.id)}">Gắn tuyến</button>`
         : `<button class="btn sm" type="button" data-col-send="${esc(c.id)}">Gửi duyệt</button>`;
     const acts = !isCollect() || c._local ? "" : `<span class="kho-acts">${send}
-      <button class="btn sm" type="button" data-cc-add="${esc(c.id)}">Thêm vào kho content</button>
-      <button class="btn sm" type="button" data-cc-write="${esc(c.id)}">Viết content mới</button>
+      ${isAudio(c) ? "" : `<button class="btn sm" type="button" data-cc-add="${esc(c.id)}">Thêm vào kho content</button>
+      <button class="btn sm" type="button" data-cc-write="${esc(c.id)}">Viết content mới</button>`}
       ${remixBtn(c)}
       ${own || isAdminKho() ? `<button class="btn sm" type="button" data-col-del="${esc(c.id)}">${c._armed ? "Xoá?" : "Xoá"}</button>` : ""}</span>`;
     const reason = c.review_reason ? `<span class="kho-reason">Từ chối: ${esc(c.review_reason)}</span>` : "";
@@ -564,7 +568,7 @@ function card(c, lb) {
     const saving = c._phase === "save";
     const veil = c._local ? `<span class="up-veil"><span class="up-lab" data-pct-lab>${saving ? "Đang lưu" : `${pct}%`}</span><span class="up-track"><span class="up-bar" data-pct style="width:${saving ? 100 : pct}%"></span></span></span>` : "";
     return `<div class="cclip kho-card${st.picked === c.id ? " sel" : ""}${c._local ? " uploading" : ""}" data-clip="${esc(c.id)}">
-      <span class="tmb">${shot}${veil}${c.place === "pending" ? '<span class="lb">CHỜ</span>' : ""}<span class="tc">${c._local || still ? "" : dur(c)}</span></span>
+      <span class="tmb">${shot}${veil}${isAudio(c) ? `<span class="lb">ÂM THANH${c.place === "pending" ? " · CHỜ" : ""}</span>` : c.place === "pending" ? '<span class="lb">CHỜ</span>' : ""}<span class="tc">${c._local || still ? "" : isAudio(c) ? (c.duration ? mmss(c.duration) : "") : dur(c)}</span></span>
       <span class="meta"><span>${esc(title)}</span>${c.found ? `<span class="chip small" title="${esc(`AI lấy từ ${c.found.site || "trang nguồn"} lúc ${c.found.origin === "build" ? "dựng video" : c.found.origin === "seed" ? "gom tư liệu chủ đề" : "viết bài"}`)}">AI tìm</span>` : ""}${mainOf(placeOf(c).main) ? `<span class="chip small">${esc(mainOf(placeOf(c).main).name)}</span>` : ""}${c.owner || c.team ? `<span class="muted small">${esc([c.owner, c.team].filter(Boolean).join(" · "))}</span>` : ""}</span>${reason}${acts}</div>`;
   }
   const label = c._local ? "ĐANG TẢI" : lb;
@@ -857,10 +861,10 @@ function grid(lib) {
     if (!list.length) {
       if (st._loading) return `<div class="empty is-busy">Đang tải kho sưu tầm…</div>`;
       if (st.q.trim()) return `<div class="kho-empty"><b>Không có file khớp</b><p>Đổi từ khoá hoặc xoá ô tìm.</p></div>`;
-      if (st.folder) return `<div class="kho-empty"><b>Thư mục trống</b><p>Bấm Thêm ảnh / video hoặc + Link để đưa vào đây, hoặc + Thư mục để tạo thư mục con.</p></div>`;
-      if (!collectRows().length) return `<div class="kho-empty"><b>Kho sưu tầm còn trống</b><p>Chọn tuyến và chủ đề bên trái rồi bấm Thêm ảnh / video hoặc + Link.</p></div>`;
+      if (st.folder) return `<div class="kho-empty"><b>Thư mục trống</b><p>Bấm Thêm ảnh / video / âm thanh hoặc + Link để đưa vào đây, hoặc + Thư mục để tạo thư mục con.</p></div>`;
+      if (!collectRows().length) return `<div class="kho-empty"><b>Kho sưu tầm còn trống</b><p>Chọn tuyến và chủ đề bên trái rồi bấm Thêm ảnh / video / âm thanh hoặc + Link.</p></div>`;
       if (!tree.s.topic && tree.s.fam !== LEGACY) return `<div class="kho-empty"><b>Chọn một chủ đề</b><p>Tuyến này chưa có chủ đề: bấm + Chủ đề bên trái để thêm.</p></div>`;
-      return `<div class="kho-empty"><b>Mục này chưa có ảnh / video / link</b><p>Bấm Thêm ảnh / video hoặc + Link để đưa vào đây.</p></div>`;
+      return `<div class="kho-empty"><b>Mục này chưa có ảnh / video / link</b><p>Bấm Thêm ảnh / video / âm thanh hoặc + Link để đưa vào đây.</p></div>`;
     }
     return `${box}<div class="cgrid kho-grid">${list.slice(0, st.shown).map((c) => card(c, LB(c))).join("")}</div><div id="fpager">${moreRow(st.shown, list.length)}</div>`;
   }
@@ -909,7 +913,10 @@ function preview(lib) {
   return `<div class="scrim" data-close></div><aside class="drawer" aria-label="Xem clip" style="width:min(460px,100vw)">
     <div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><strong class="mono small" style="word-break:break-all">${esc(c.name)}</strong>
       <button class="btn icon" type="button" data-close aria-label="Đóng">✕</button></div>
-    ${isStill(c)
+    ${isAudio(c)
+      ? `${c.thumb ? `<img src="${esc(media(c.thumb))}" alt="" style="width:100%;object-fit:contain;background:#1b1b1f;border-radius:10px">` : ""}
+        <audio src="${esc(c._preview || media(c.proxy))}" controls preload="metadata" style="width:100%"></audio>`
+      : isStill(c)
       ? `<img src="${esc(c._preview || media(c.thumb || c.proxy))}" alt="" style="width:100%;max-height:62vh;object-fit:contain;background:#000;border-radius:10px">`
       : `<video src="${esc(c._preview || media(c.proxy))}${c._preview ? "" : `#t=${c.best_moment_s || 0}`}" controls ${c.library === "outro" || c._preview ? "" : "muted"} playsinline preload="auto" style="width:100%;max-height:62vh;background:#000;border-radius:10px"></video>`}
     ${c.library === "collected" && remixable(c) ? `<span class="cc-acts">${remixBtn(c)}</span>` : ""}
@@ -1002,7 +1009,8 @@ function collectedInfo(c) {
       <span class="muted">Người tải</span><span>${esc(c.owner || "—")}</span>
       <span class="muted">Team</span><span>${esc(c.team || "—")}</span>
       <span class="muted">Ngày tải</span><span>${esc(c.uploaded_at || "—")}</span>
-      ${isStill(c) ? "" : `<span class="muted">Dùng được</span><span class="mono">${(c.usable || []).join("–")}s</span>`}
+      ${isAudio(c) ? `<span class="muted">Thời lượng</span><span class="mono">${c.duration ? mmss(c.duration) : "—"}</span>`
+        : isStill(c) ? "" : `<span class="muted">Dùng được</span><span class="mono">${(c.usable || []).join("–")}s</span>`}
       ${c.review_reason ? `<span class="muted">Từ chối</span><span>${esc(c.review_reason)}</span>` : ""}</div>`;
 }
 
@@ -1064,7 +1072,7 @@ export async function render(view, ctx) {
       if (c.id) blobs.set(c.id, c._preview);
       if (c.name) blobs.set(`${c.plan_topic_id || c.topic_id}|${c.name}`, c._preview);
     }
-    const playable = (c) => c.upload_kind === "image" || String(c.proxy || "").includes("collection/proxy/");
+    const playable = (c) => c.upload_kind === "image" || c.upload_kind === "audio" || String(c.proxy || "").includes("collection/proxy/");
     const merged = incoming.map((c) => {
       const blob = blobs.get(c.id) || blobs.get(`${c.plan_topic_id || c.topic_id}|${c.name}`);
       if (blob && playable(c)) { URL.revokeObjectURL(blob); return c; }
@@ -1961,6 +1969,7 @@ export async function render(view, ctx) {
   const closeNames = () => { el.querySelector("#col-names")?.remove(); upJob = null; };
   const uploadFiles = async (files, titles, place) => {
     const stillName = (name, type) => type.startsWith("image/") || /\.(jpe?g|png|webp|bmp|heic|heif)$/i.test(name);
+    const soundName = (name, type) => type.startsWith("audio/") || /\.(mp3|wav|m4a|aac|ogg|flac)$/i.test(name);
     const locals = files.map((file, i) => ({
       id: `up_${Math.random().toString(36).slice(2, 10)}`,
       ...place,
@@ -1969,7 +1978,7 @@ export async function render(view, ctx) {
       name: file.name,
       title: titles[i],
       description_vi: titles[i],
-      upload_kind: stillName(file.name, file.type || "") ? "image" : "video",
+      upload_kind: stillName(file.name, file.type || "") ? "image" : soundName(file.name, file.type || "") ? "audio" : "video",
       _local: true,
       _preview: URL.createObjectURL(file),
       file,
