@@ -67,7 +67,7 @@ export function stopStudio() {
 
 const EMPTY_BOOT = {
   library: [], products: [], templates: [], samples: [], clip_count: 0, music: [],
-  emotions: {}, settings_defaults: {}, claude_available: false, eleven_available: false, omni: { ready: false },
+  emotions: [], settings_defaults: {}, claude_available: false, eleven_available: false, omni: { ready: false },
 };
 
 function applyBoot(b) {
@@ -153,7 +153,10 @@ export async function startStudio() {
     }
   });
   emit();
-  api.bootstrap(true).then((b) => { if (!sig.aborted) applyBoot(b); }).catch(() => {});
+  // AI vừa khởi động lại / đang deploy: lần đầu có thể hỏng — hỏi lại vài lần thay vì để Studio thiếu template, giọng.
+  const boot = (n) => api.bootstrap(true).then((b) => { if (!sig.aborted) applyBoot(b); })
+    .catch(() => { if (n > 0 && !sig.aborted) setTimeout(() => boot(n - 1), 5000); });
+  boot(6);
   api.music().then((r) => {
     if (!sig.aborted && Array.isArray(r?.tracks) && r.tracks.length) applyBoot({ music: r.tracks });
   }).catch(() => {});
