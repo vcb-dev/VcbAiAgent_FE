@@ -61,7 +61,7 @@ export function renderTimeline(container, s) {
   const labels = slotLabels(job.parts);
   const parts = job.parts.map((p, i) => block(`part ${p.status}`, p.start, p.duration,
     `<span class="pt-l"><b>${esc(labels[i])}</b>${a2Badge(p)}</span>${voOf(job, p) && p.duration * pxPerSec > 125 ? `<span class="pt-vo" title="Thời lượng giọng đọc của đoạn">🎙${voOf(job, p).duration.toFixed(1)}s</span>` : ""}<i class="pt-caret" aria-hidden="true">▾</i>`,
-    `data-part="${p.part_id}" data-shot="0" data-src="1" title="${esc(labels[i])} · bấm để đổi cảnh"`)).join("");
+    `data-part="${p.part_id}" data-shot="0" data-src="1" draggable="true" title="${esc(labels[i])} · bấm để đổi cảnh · kéo để đổi thứ tự khối"`)).join("");
   const shots = job.timeline.shots.map((sh) => shotBlock(job, sh, s.sel)).join("")
     + (outro ? block("shot outro", T, outro.duration, `<span class="tag">OUTRO · ${esc(outro.label)}</span>`, `title="Outro tự ghép · ${outro.duration.toFixed(1)}s"`,
       `background-image:url('${media(outro.thumb)}')`) : "");
@@ -90,6 +90,47 @@ export function renderTimeline(container, s) {
     setUi(patch, "seek");
     if (el.dataset.src) openSourceMenu(job, el.dataset.part);
   }));
+  // Kéo đổi THỨ TỰ các khối kịch bản (hàng "Phần kịch bản"). Chỉ sắp lại cho RIÊNG video này (job.parts),
+  // không đụng template tổng. Shot hình + giọng đọc + phụ đề của khối tự đi theo khi dựng lại.
+  let dragPid = null;
+  container.querySelectorAll(".tl-row.parts .tl-block[data-part]").forEach((el) => {
+    el.addEventListener("dragstart", (e) => {
+      if (store.busy) { e.preventDefault(); return; }
+      dragPid = el.dataset.part;
+      e.dataTransfer.setData("text/vcb-part", dragPid);
+      e.dataTransfer.effectAllowed = "move";
+      document.body.classList.add("dragging-part");
+    });
+    el.addEventListener("dragend", () => {
+      document.body.classList.remove("dragging-part");
+      dragPid = null;
+      container.querySelectorAll(".tl-row.parts .tl-block.drop-on").forEach((n) => n.classList.remove("drop-on"));
+    });
+    el.addEventListener("dragover", (e) => {
+      if (!dragPid || ![...e.dataTransfer.types].includes("text/vcb-part")) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      if (el.dataset.part !== dragPid) el.classList.add("drop-on");
+    });
+    el.addEventListener("dragleave", () => el.classList.remove("drop-on"));
+    el.addEventListener("drop", (e) => {
+      e.preventDefault();
+      el.classList.remove("drop-on");
+      document.body.classList.remove("dragging-part");
+      if (store.busy) return;
+      const from = e.dataTransfer.getData("text/vcb-part") || dragPid;
+      const to = el.dataset.part;
+      dragPid = null;
+      if (!from || from === to) return;
+      const order = job.parts.map((p) => p.part_id);
+      const fi = order.indexOf(from);
+      if (fi < 0) return;
+      order.splice(fi, 1);                                   // bỏ khối đang kéo ra
+      const ti = order.indexOf(to);                          // rồi chèn vào đúng chỗ khối đích
+      order.splice(ti < 0 ? order.length : ti, 0, from);
+      actions.reorderParts(order);
+    });
+  });
   // CapCut-style editing on the picture track: drop a library clip / a file from the computer onto a shot,
   // drag a shot onto another (same part = swap places, other part = copy the clip there), drag a shot's right edge to trim.
   const ACCEPT = ["text/vcb-clip", "text/vcb-shot", "Files"];

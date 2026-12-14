@@ -163,5 +163,6 @@ export const actions = {
   resize: (partId, shotIndex, duration) => run("Đang chỉnh độ dài shot", () => api.resize(store.job.id, { part_id: partId, shot_index: shotIndex, duration })),
   move: (partId, shotIndex, toPart, toIndex) => run(partId === toPart ? "Đang đổi chỗ shot" : "Đang chép clip sang phần khác",
     () => api.move(store.job.id, { part_id: partId, shot_index: shotIndex, to_part: toPart, to_index: toIndex })),
+  reorderParts: (order) => run("Đang sắp lại thứ tự các khối kịch bản", () => api.reorderParts(store.job.id, order)),
   voiceTrack: (audio) => run("Đang đưa voice vào timeline, cắt ghép footage theo độ dài voice", () => api.voiceTrack(store.job.id, audio)),
 };

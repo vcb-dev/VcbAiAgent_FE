@@ -144,6 +144,7 @@ export const api = {
   voiceStatus: () => call("/api/voice/status"),
   resize: (id, body) => call(`${job(id)}/resize-shot`, { method: "POST", body: JSON.stringify(body) }),
   move: (id, body) => call(`${job(id)}/move-shot`, { method: "POST", body: JSON.stringify(body) }),
+  reorderParts: (id, order) => call(`${job(id)}/reorder-parts`, { method: "POST", body: JSON.stringify({ order }) }),
   presets: () => call("/api/studio-presets"),
   savePreset: (jobId, name) => call("/api/studio-presets", { method: "POST", body: JSON.stringify({ job_id: jobId, name }) }),
   deletePreset: (pid) => call(`/api/studio-presets/${encodeURIComponent(pid)}`, { method: "DELETE" }),
