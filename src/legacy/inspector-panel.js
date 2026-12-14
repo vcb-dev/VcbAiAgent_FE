@@ -19,12 +19,31 @@ function altList(job, part) {
   const base = part.candidates || [];
   const have = new Set(base.map((c) => c.clip_id));
   const step = part.craft_step || "";
+  const role = part.role || "";
+  const roleScore = (c) => (c.roles?.[role] || 0);
   const extra = (store.boot?.library || []).filter((c) => {
     if (!c?.id || have.has(c.id) || c.upload_kind === "image") return false;
-    if (part.role === "huyk_talk") return c.library === "huyk" && (!step || !c.craft_step || c.craft_step === step);
-    if (step && c.craft_step && c.craft_step !== step) return false;
-    if (job.sku && c.product_set && c.product_set !== job.sku && part.role === "craft") return false;
-    return true;
+    if (role === "huyk_talk" || role === "huyk_silent") {
+      return c.library === "huyk" && (!step || !c.craft_step || c.craft_step === step);
+    }
+    if (role === "craft") {
+      if (!c.craft_step) return false;                                       // chỉ clip có công đoạn
+      if (step && c.craft_step !== step) return false;
+      if (job.sku && c.product_set && c.product_set !== job.sku) return false;
+      return true;
+    }
+    if (role === "product_final") {
+      return c.craft_step === "hoan_thien" || roleScore(c) >= 0.5;
+    }
+    if (role === "product_hero" || role === "hook" || role === "hook_visual") {
+      return roleScore(c) >= 0.3 || (!c.craft_step && c.product_set === job.sku);
+    }
+    if (role === "content_illustration") {
+      return roleScore(c) >= 0.3 || c.library === "web" || c.library === "illus" || !c.craft_step;
+    }
+    if (role === "outro") return c.library === "huyk" || roleScore(c) >= 0.3;
+    // fallback: loại clip chế tác khỏi parts khác để không hiển thị nhầm.
+    return !c.craft_step;
   }).slice(0, 36);
   return base.concat(extra.map((c) => ({
     kind: "clip", clip_id: c.id, score: 0, manual: true,

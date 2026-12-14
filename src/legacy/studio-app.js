@@ -143,6 +143,9 @@ export async function startStudio() {
         return;
       }
       renderTopbar(s); renderLibrary(s); renderInspector(s); renderTimeline($("timeline"), s); renderPlayer(s); renderExportMenu(s);
+      // Timeline rerender tạo lại playhead ở 0 — giữ cursor ở shot đang chọn
+      // thay vì nhảy về đầu khi switch tab inspector hoặc bất kỳ re-render nào.
+      markTimelineActive(s);
     } catch (err) {
       console.error(err);
       const overlay = $("render-overlay");
