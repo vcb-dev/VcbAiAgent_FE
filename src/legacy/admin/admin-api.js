@@ -160,6 +160,8 @@ export const api = {
   contentCreate: (body) => call("/api/content", { method: "POST", body: JSON.stringify(body) }),
   contentUpdate: (id, body) => call(`/api/content/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) }),
   contentDelete: (id) => call(`/api/content/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  // video đã dựng từ bài (mới nhất trước): trạng thái dựng, file đã xuất, lần duyệt cuối
+  contentVideos: (id) => call(`/api/content/${encodeURIComponent(id)}/videos`),
   stories: () => call("/api/content/stories"),
   storySave: (id, body) => call(id ? `/api/content/stories/${encodeURIComponent(id)}` : "/api/content/stories", { method: id ? "PUT" : "POST", body: JSON.stringify(body) }),
   storyDelete: (id) => call(`/api/content/stories/${encodeURIComponent(id)}`, { method: "DELETE" }),

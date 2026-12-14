@@ -1,6 +1,6 @@
 // Kho content: kịch bản (A1–A5 × chủ đề, AI viết hàng loạt, voice), chất liệu thật cho AI kể, chủ đề.
 // Layout: list on the left, the selected script's detail on the right (no drawers).
-import { api, esc, media, toast, topicName, topicsForFamily } from "./admin-api.js";
+import { api, appUrl, esc, media, toast, topicName, topicsForFamily } from "./admin-api.js";
 import * as kho from "./content-kho.js";
 import * as DR from "./date-range.js";
 import { t } from "../i18n.js";
@@ -28,6 +28,8 @@ let reviewQueue = [];              // ids from the last "Viết n bài"
 let reviewOpen = false;            // reading modal so new drafts are reviewed before hunting the grid
 let btOpen = false;                // A1 · Bản tin bar shown
 let btInfo = null;                 // GET /api/a1-ban-tin (recent news, models, seconds)
+const videoCache = {};             // content id -> { at, list, error }: GET /api/content/{id}/videos
+const videoLoading = new Set();
 let btRun = null;                  // the run being followed
 let btTimer = null;
 let plan = null;                   // tab Chủ đề: GET /api/content/plan (chủ đề kèm định hướng, main topic, số bài theo tuyến)
@@ -532,6 +534,64 @@ function reviewDetail(c) {
     </div>` : ""}`;
 }
 
+// Video đã dựng từ bài: bài nhớ mã job (mọi đường dựng: web, Claude, lịch tự động, bản tin tự dựng khi duyệt);
+// trạng thái đọc từ job lúc mở bài.
+const VREVIEW = { pass: ["Đã duyệt", "ok"], reject: ["Đã loại", "bad"], capcut: ["CapCut", ""] };
+const dayTime = (s) => (s ? `${s.slice(8, 10)}/${s.slice(5, 7)} ${s.slice(11, 16)}` : "");
+
+function videoState(r) {
+  const prev = r.quality === "preview";
+  if (r.status === "done") return prev ? ["Nháp 360p", ""] : ["HD", "ok"];
+  if (r.status === "rendering") return [prev ? "Đang dựng nháp" : "Đang dựng HD", "warn"];
+  if (r.status === "idle") return ["Đang lồng tiếng", "warn"];
+  if (r.status === "draft") return ["Chưa dựng", ""];
+  if (r.status === "error") return ["Lỗi dựng", "bad"];
+  return [r.status || "—", ""];
+}
+
+function videoRow(v) {
+  const r = v.render || {};
+  const [label, tone] = videoState(r);
+  const rv = VREVIEW[v.review];
+  const ex = v.export || {};
+  const file = /^https?:\/\//i.test(ex.url || "") ? ex.url : ex.name ? appUrl(`/api/exports/file?name=${encodeURIComponent(ex.name)}`) : "";
+  const open = contentOnly ? `/studio?job=${encodeURIComponent(v.job_id)}` : `#/review/${encodeURIComponent(v.job_id)}`;
+  return `<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+    <span class="chip mono">${esc((v.lang || "vi").toUpperCase())}</span><span class="small muted mono">${esc(dayTime(v.at))}</span>
+    <span class="chip ${tone}"${r.error ? ` title="${esc(r.error)}"` : ""}>${esc(label)}</span>${rv ? `<span class="chip ${rv[1]}">${rv[0]}</span>` : ""}
+    <span style="flex:1"></span>
+    ${r.status === "done" && r.url ? `<a class="btn sm" href="${esc(media(r.url))}" target="_blank" rel="noopener">Xem</a>` : ""}
+    ${file ? `<a class="btn sm" href="${esc(file)}" target="_blank" rel="noopener" title="${esc(ex.name || "")}">File HD</a>` : ""}
+    <a class="btn sm" href="${esc(open)}">${contentOnly ? "Mở Studio" : "Mở"}</a></div>`;
+}
+
+function videosBox(c) {
+  if (!c?.videos?.length) return "";
+  const got = videoCache[c.id];
+  const body = !got ? '<div class="small muted">Đang tải…</div>'
+    : got.error ? `<div class="small" style="color:var(--bad)">${esc(got.error)}</div>`
+      : got.list.length ? got.list.map(videoRow).join("") : '<div class="small muted">Các video của bài đã bị xoá.</div>';
+  return `<details open id="ct-videos" data-cid="${esc(c.id)}"><summary class="small muted">Video đã dựng (${got && !got.error ? got.list.length : c.videos.length})</summary>
+    <div style="display:flex;flex-direction:column;gap:6px;margin-top:6px">${body}</div></details>`;
+}
+
+/** Bài đang mở có video: tải trạng thái (giữ 15 s) rồi vẽ lại riêng ô video. */
+async function syncVideos() {
+  const c = openId && data?.items?.find((x) => x.id === openId);
+  if (!c?.videos?.length || videoLoading.has(c.id)) return;
+  if (videoCache[c.id] && Date.now() - videoCache[c.id].at < 15000) return;
+  videoLoading.add(c.id);
+  try {
+    videoCache[c.id] = { at: Date.now(), list: (await api.contentVideos(c.id)).videos || [] };
+  } catch (err) {
+    videoCache[c.id] = { at: Date.now(), list: [], error: err?.message || "Không tải được video" };
+  } finally {
+    videoLoading.delete(c.id);
+  }
+  const box = document.getElementById("ct-videos");
+  if (box && box.dataset.cid === c.id) box.outerHTML = videosBox(c);
+}
+
 function detail(c) {
   if (editing) return editor(c);
   if (!c) return '<div class="empty" style="margin:auto">Chọn một kịch bản để xem lời, voice và tạo video.</div>';
@@ -573,6 +633,7 @@ function detail(c) {
     <div class="dt-body">
       ${pendBox(c)}
       ${btBox(c)}
+      ${videosBox(c)}
       <div>${lines}</div>
       ${flagsBox(c)}
       ${ideaBox(c)}
@@ -877,6 +938,7 @@ export async function render(view, ctx) {
     if (!data) return;
     el.innerHTML = header() + (tab === "scripts" ? scriptsView() : tab === "stories" ? storiesView() : topicsView());
     if (reviewOpen) el.querySelector(".ct-rev-dlg")?.focus();
+    if (tab === "scripts") void syncVideos();
   };
   const applyLoaded = (c, st) => {
     data = c;
@@ -1012,7 +1074,7 @@ export async function render(view, ctx) {
   };
   if (generationTask?.id) void pollGeneration();
   if (tab === "topics") loadPlan().then(paintTopics);
-  const paintDetail = () => { const d = el.querySelector("#detail"); if (d) d.innerHTML = detail(openId ? data.items.find((c) => c.id === openId) : null); };
+  const paintDetail = () => { const d = el.querySelector("#detail"); if (d) d.innerHTML = detail(openId ? data.items.find((c) => c.id === openId) : null); void syncVideos(); };
   const confirmDelete = (btn) => {
     if (btn.dataset.armed) return true;
     btn.dataset.armed = "1"; btn.title = "Bấm lần nữa để xoá"; btn.classList.add("pri");
@@ -1210,7 +1272,7 @@ export async function render(view, ctx) {
         }
         const it = data.items.find((x) => x.id === aid);
         if (it?.flags?.length && !confirm(`Bài còn ${it.flags.length} cụm ngôn từ cần cảnh báo. Vẫn duyệt?`)) return;
-        await api.contentUpdate(aid, { status: "approved" });
+        const done = await api.contentUpdate(aid, { status: "approved" });
         const nextDraft = reviewQueue.filter((id) => id !== aid).find((id) => {
           const it = data.items.find((x) => x.id === id);
           return it && it.status === "draft";
@@ -1218,7 +1280,8 @@ export async function render(view, ctx) {
         openId = nextDraft || aid;
         if (!nextDraft) reviewOpen = false;
         await reload();
-        toast(nextDraft ? "Đã duyệt · sang bài tiếp" : "Đã duyệt kịch bản");
+        // bản tin tuyến Claude: server tự dựng video HD; video hiện ở mục "Video đã dựng" của bài khi job đã tạo
+        toast(done?.auto_video ? "Đã duyệt · đang tự dựng video HD" : nextDraft ? "Đã duyệt · sang bài tiếp" : "Đã duyệt kịch bản");
         return;
       }
       if (t.dataset.voice) {
