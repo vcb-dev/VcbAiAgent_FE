@@ -84,9 +84,22 @@ textarea { resize: vertical; line-height: 1.55; }
 .busy .mini-x { background: rgba(255,80,80,.15); color: #e55; border: 1px solid rgba(255,80,80,.4);
   border-radius: 6px; padding: 2px 8px; font: 600 11px var(--sans); cursor: pointer; }
 .busy .mini-x:hover { background: rgba(255,80,80,.3); }
-.busy-lock .script-panel, .busy-lock .inspector, .busy-lock #timeline,
-.busy-lock .library-panel { pointer-events: none; opacity: .55; user-select: none; }
-.busy-lock #busy-chip { pointer-events: auto; opacity: 1; }
+.busy-lock .pane.library, .busy-lock .pane.inspector, .busy-lock .pane.timeline-pane,
+.busy-lock #lib-tabs, .busy-lock #insp-tabs {
+  pointer-events: none !important;
+  opacity: .5;
+  user-select: none;
+}
+.busy-lock .pane.library *, .busy-lock .pane.inspector *, .busy-lock .pane.timeline-pane * {
+  pointer-events: none !important;
+}
+.busy-lock #busy-chip, .busy-lock #busy-chip * { pointer-events: auto !important; opacity: 1 !important; }
+.busy-lock::after {
+  content: "Đang dựng — bấm Huỷ để chỉnh sửa lại";
+  position: fixed; top: 60px; left: 50%; transform: translateX(-50%);
+  background: rgba(0,0,0,.75); color: #fff; padding: 6px 14px; border-radius: 20px;
+  font: 11px var(--mono); z-index: 100; pointer-events: none;
+}
 .legend { display: flex; gap: 12px; color: var(--muted); font-size: 11px; }
 .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
 .sw.real { background: var(--real); } .sw.huyk { background: var(--huyk); } .sw.outro { background: var(--outro); } .sw.collected { background: var(--collected); } .sw.missing { background: var(--missing); }
