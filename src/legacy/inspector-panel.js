@@ -1,5 +1,5 @@
 // Right pane (CapCut "properties"): tabs Cảnh | Giọng | Tốc độ & khung for the selected part/shot.
-import { actions, currentPart, currentShot, run, setUi, store } from "./editor-store.js";
+import { actions, currentPart, currentShot, run, setUi, store, toast } from "./editor-store.js";
 import { esc, fmtTime, media, GEN_LABEL, STATUS_CHIP, STATUS_LABEL } from "./format-helpers.js";
 import { renderSpeedTab, renderVoiceTab, wireSpeedTab, wireVoiceTab } from "./inspector-voice-speed.js";
 import { ensureHuykVoices, mountVoiceStudio } from "./script-panel.js";
@@ -20,13 +20,18 @@ function clipOf(job, id) {
 }
 
 // Tải source của mình thay đúng đoạn A4 đang chọn: upload (gắn công đoạn + mã SP, lưu R2) rồi đặt vào shot.
-async function uploadSource(part, shot, file) {
+async function uploadSource(part, shot, file, labelEl) {
   if (store.busy) return;
+  if (labelEl?.firstChild) labelEl.firstChild.nodeValue = "Đang tải lên… ";
+  let ok = false;
   await run("Đang tải source lên", async () => {
     const clip = await api.upload(file, () => {}, { craftStep: part.craft_step || "", productSet: store.job?.sku || "" });
     store.boot.library.unshift(clip);
-    return api.select(store.job.id, { part_id: part.part_id, shot_index: shot.index, option: { kind: "clip", clip_id: clip.id, manual: true } });
+    const job = await api.select(store.job.id, { part_id: part.part_id, shot_index: shot.index, option: { kind: "clip", clip_id: clip.id, manual: true } });
+    ok = true;
+    return job;
   });
+  if (ok) toast("Đã thay đoạn bằng source bạn tải lên · đang dựng lại preview", false);
 }
 
 function altList(job, part) {
@@ -131,8 +136,9 @@ function wireScene(el, part, shot) {
   el.querySelector("[data-websearch]")?.addEventListener("click", () => !store.busy && openWebSearch(store.job, part, shot));
   el.querySelector("[data-upsrc]")?.addEventListener("change", (e) => {
     const file = e.target.files && e.target.files[0];
+    const label = e.target.closest("label");
     e.target.value = "";
-    if (file) uploadSource(part, shot, file);
+    if (file) uploadSource(part, shot, file, label);
   });
   el.querySelector("[data-more]")?.addEventListener("click", () => {
     const key = `${part.part_id}:${shot.index}`;
