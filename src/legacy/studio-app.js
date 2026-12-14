@@ -13,6 +13,29 @@ const $ = (id) => document.getElementById(id);
 
 let outros = [];
 
+function confirmCancelBuild() {
+  return new Promise((resolve) => {
+    const back = document.createElement("div");
+    back.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9999;display:flex;align-items:center;justify-content:center;animation:fadeIn .15s";
+    back.innerHTML = `<div role="dialog" aria-modal="true" style="background:var(--bg);border:1px solid var(--border);border-radius:14px;padding:22px 24px;width:400px;box-shadow:0 20px 60px rgba(0,0,0,.4)">
+      <h3 style="margin:0 0 6px;font-size:16px;color:var(--ink)">Huỷ phiên dựng?</h3>
+      <p class="small muted" style="margin:0 0 18px;line-height:1.5">Timeline hiện tại sẽ xoá hoàn toàn. Bạn có thể chọn template/kịch bản khác rồi dựng lại từ đầu.</p>
+      <div style="display:flex;gap:8px;justify-content:flex-end">
+        <button type="button" class="btn" data-no>Tiếp tục dựng</button>
+        <button type="button" class="btn danger" data-yes style="background:#e55;color:#fff;border-color:#e55">Huỷ dựng</button>
+      </div>
+    </div>`;
+    document.body.append(back);
+    const close = (v) => { back.remove(); document.removeEventListener("keydown", onKey); resolve(v); };
+    const onKey = (e) => { if (e.key === "Escape") close(false); else if (e.key === "Enter") close(true); };
+    back.querySelector("[data-yes]").addEventListener("click", () => close(true));
+    back.querySelector("[data-no]").addEventListener("click", () => close(false));
+    back.addEventListener("click", (e) => { if (e.target === back) close(false); });
+    document.addEventListener("keydown", onKey);
+    setTimeout(() => back.querySelector("[data-yes]").focus(), 0);
+  });
+}
+
 function renderTopbar(s) {
   if (s.job) {
     const sample = (s.boot.samples || []).find((x) => x.script === s.job.script);
@@ -37,7 +60,7 @@ function renderTopbar(s) {
     ? `<span>${esc(label)}</span><button type="button" id="cancel-build" class="mini-x" title="Huỷ dựng" aria-label="Huỷ dựng">✕ Huỷ</button>`
     : esc(label);
   const cx = $("cancel-build");
-  if (cx) cx.addEventListener("click", () => { if (confirm("Huỷ phiên dựng này? Timeline sẽ xoá để bạn chọn template khác.")) actions.cancelBuild(); });
+  if (cx) cx.addEventListener("click", async () => { if (await confirmCancelBuild()) actions.cancelBuild(); });
   // Khoá thao tác panel trái + timeline khi đang dựng (trừ nút Huỷ dựng).
   document.getElementById("tab-studio")?.classList.toggle("busy-lock", !!s.busy);
   const sel = $("outro-select");
