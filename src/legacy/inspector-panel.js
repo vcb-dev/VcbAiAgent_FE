@@ -1,5 +1,5 @@
 // Right pane (CapCut "properties"): tabs Cảnh | Giọng | Tốc độ & khung for the selected part/shot.
-import { actions, currentPart, currentShot, run, setUi, store, toast } from "./editor-store.js";
+import { actions, currentPart, currentShot, emit, run, setUi, store, toast } from "./editor-store.js";
 import { esc, fmtTime, media, GEN_LABEL, STATUS_CHIP, STATUS_LABEL } from "./format-helpers.js";
 import { renderSpeedTab, renderVoiceTab, wireSpeedTab, wireVoiceTab } from "./inspector-voice-speed.js";
 import { ensureHuykVoices, mountVoiceStudio } from "./script-panel.js";
@@ -26,7 +26,9 @@ async function uploadSource(part, shot, file, btnEl) {
   if (btnEl) btnEl.textContent = "Đang tải lên…";
   let ok = false;
   await run("Đang tải source lên", async () => {
-    const clip = await api.upload(file, () => {}, { craftStep: part.craft_step || "", productSet: store.job?.sku || "" });
+    const onProg = (p) => { store.busy = `Đang tải source lên ${Math.round(p * 100)}%`; emit(); };
+    const clip = await api.upload(file, onProg, { craftStep: part.craft_step || "", productSet: store.job?.sku || "" });
+    store.busy = "Đang xử lý source…"; emit();
     store.boot.library.unshift(clip);
     const job = await api.select(store.job.id, { part_id: part.part_id, shot_index: shot.index, option: { kind: "clip", clip_id: clip.id, manual: true } });
     ok = true;

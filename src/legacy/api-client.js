@@ -149,21 +149,28 @@ export const api = {
   savePreset: (jobId, name) => call("/api/studio-presets", { method: "POST", body: JSON.stringify({ job_id: jobId, name }) }),
   deletePreset: (pid) => call(`/api/studio-presets/${encodeURIComponent(pid)}`, { method: "DELETE" }),
   deleteUpload: (uid) => call(`/api/uploads/${encodeURIComponent(uid)}`, { method: "DELETE" }),
-  /** Upload one file in 3 MB chunks. onProgress(0..1). Resolves to the clip.
-   *  32 MB chunks bị proxy video.vcbagent.ai trả 413 (Content Too Large); collection upload (admin-api) chạy ổn ở 3 MB.
+  /** Upload one file in adaptive chunks. onProgress(0..1). Resolves to the clip.
+   *  Proxy video.vcbagent.ai chặn body lớn (32 MB → 413 Content Too Large) nhưng 3 MB thì qua, nên bắt đầu ở 16 MB
+   *  rồi GẶP 413 TỰ GIẢM NỬA (gửi lại đúng offset đó, chunk 413 không được server nhận nên trạng thái không đổi) cho
+   *  tới khi qua — tự tìm chunk lớn nhất proxy cho phép để video lớn không tải "mãi không xong".
    *  meta.craftStep + meta.productSet (tải source thay 1 cảnh A4): gắn clip vào đúng công đoạn + mã SP, lưu bền trên R2. */
   upload: async (file, onProgress = () => {}, meta = null) => {
-    const CHUNK = 3 * 1024 * 1024;
     const tag = meta ? `&craft_step=${encodeURIComponent(meta.craftStep || "")}&product_set=${encodeURIComponent(meta.productSet || "")}` : "";
+    const MIN = 1 * 1024 * 1024;
+    let chunk = 16 * 1024 * 1024;
     let uid = "";
-    for (let off = 0; off < file.size || off === 0; off += CHUNK) {
-      const last = off + CHUNK >= file.size ? 1 : 0;
+    let off = 0;
+    while (off < file.size || off === 0) {
+      const end = Math.min(off + chunk, file.size);
+      const last = end >= file.size ? 1 : 0;
       const res = await fetch(`/api/uploads?uid=${uid}&last=${last}${tag}`, { method: "POST", headers: { "X-Filename": encodeURIComponent(file.name), "Content-Type": "application/octet-stream" },
-        body: file.slice(off, off + CHUNK) });
+        body: file.slice(off, end) });
+      if (res.status === 413 && chunk > MIN) { chunk = Math.max(MIN, Math.floor(chunk / 2)); continue; }   // proxy chặn: thu nhỏ, gửi lại đúng offset
       if (!res.ok) { let d = res.statusText; try { d = (await res.json()).detail || d; } catch { /* */ } throw new Error(d); }
       const r = await res.json();
       uid = r.uid;
-      onProgress(Math.min(1, (off + CHUNK) / Math.max(file.size, 1)));
+      off = end;
+      onProgress(Math.min(1, off / Math.max(file.size, 1)));
       if (last) return r.clip;
     }
   },
