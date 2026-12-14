@@ -8,13 +8,29 @@ import { esc, media } from "./format-helpers.js";
 const FAM = { A1: "A1 · Mass traffic", A2: "A2 · Kiến thức", A3: "A3 · Niềm tin", A4: "A4 · Chế tác", A5: "A5 · Hero" };
 const RMX_ANGLES = { ke_lai: "HuyK kể lại câu chuyện", quan_diem: "Quan điểm HuyK", chuyen_nghe: "Chuyển vào nghề kim hoàn" };
 const st = { items: [], topics: [], omni: null, hv: null, langs: {}, content: null, voice: null, scriptAtVoice: "", lang: "vi", trSeq: 0, a4: null, huyk: [],
-  rmx: [], rmxWait: 0, signal: null, a2: { kho: true, vcbi: true, web: true, ai: true }, a2status: null };
+  rmx: [], rmxWait: 0, signal: null, a2: { kho: true, vcbi: true, web: true, ai: true }, a2status: null,
+  a2free: localStorage.getItem("vcb.a2free") === "1", a2heygen: localStorage.getItem("vcb.a2heygen") !== "0" };
 // Tuyến A2: chọn content A2 là dựng được, không chọn template. Mỗi cảnh tự lấy hình khớp câu thoại theo thứ tự nguồn
 // bên dưới (Kho trước; thiếu mới tìm web + VCBI). Ảnh AI bật sẵn nhưng chỉ lấp cảnh không còn hình thật nào (không cho
 // cảnh Chứng minh); cảnh vẫn trống thì HuyK nói câu đó — không để thẻ trống.
 const A2_SRC = { kho: "Kho ảnh / video (theo chủ đề, main topic, tên thư mục / file)", web: "Nguồn web (bảo tàng, báo, Wikimedia…)",
   vcbi: "VCBI · video MXH đã cào", ai: "Ảnh AI lấp cảnh còn thiếu" };
+// Dựng không gọi AI (như A4 ghép theo thư mục): chỉ giọng đọc tốn tiền. Hình theo tên Kho khớp câu thoại, web miễn phí
+// chấm theo tiêu đề; VCBI (phí TikHub) và ảnh AI tắt.
+const A2_PAID = ["vcbi", "ai"];
+// HuyK HeyGen ngồi trước màn hình (12/12/2026): cảnh HuyK nói dùng HuyK HeyGen nhép đúng giọng (gọi như A1), sau lưng là
+// màn hình chiếu hình minh hoạ của video. Tính phí HeyGen theo giây, độc lập với "Dựng không gọi AI".
 const isA2Line = () => st.content?.family === "A2";
+const a2HeygenOn = () => st.a2heygen && st.a2status?.heygen?.enabled !== false;
+function a2HeygenBox() {
+  const hg = st.a2status?.heygen;
+  const off = hg && !hg.enabled;
+  return `<label class="aiw-chk a2-src"><input type="checkbox" data-a2heygen ${a2HeygenOn() ? "checked" : ""} ${off ? "disabled" : ""}>
+      <b>HuyK HeyGen ngồi trước màn hình</b>
+      <span class="muted">· ${off ? "chưa có khoá HEYGEN_API_KEY — cảnh HuyK dùng clip quay sẵn"
+        : `cảnh HuyK nói: HuyK nhép đúng giọng, sau lưng là màn hình chiếu hình minh hoạ của video; tính phí HeyGen, tối đa
+        ${hg?.max_s ?? 50} giây / video, mỗi lần HuyK lên hình ≤ ${hg?.each_s ?? 8} giây. Tắt = dùng clip HuyK quay sẵn`}</span></label>`;
+}
 const LANG_NAMES = { vi: "Tiếng Việt", en: "English", th: "ไทย · Thái", ja: "日本語 · Nhật", id: "Indonesia", zh: "中文 · Đài Loan", es: "Español" };
 // HuyK's online voice (Cartesia, MiniMax as backup): /api/voice/status → `voice`; `minimax` is the old name of it.
 const hvOf = (vs) => vs?.voice || vs?.minimax || null;
@@ -327,10 +343,16 @@ function paintLine() {
   box.innerHTML = `<div class="hint"><b>Tuyến A2 · Chuyên gia</b> — không cần chọn template hay mã sản phẩm: mỗi cảnh tự lấy hình khớp câu thoại.
       Kho ảnh / video trước (cùng chủ đề, main topic của bài, tên thư mục / tên file khớp); cảnh nào Kho chưa có mới tìm web và VCBI.
       Hình / video cào về được lưu vào Kho (thư mục của bài) trước khi timeline hiện ra. Cảnh vẫn không có hình: ảnh AI, rồi HuyK nói câu đó.</div>
+    <label class="aiw-chk a2-src"><input type="checkbox" data-a2free ${st.a2free ? "checked" : ""}> <b>Dựng không gọi AI</b>
+      <span class="muted">· chỉ tốn tiền giọng đọc: hình theo tên Kho khớp câu thoại (Đối tượng_LOẠI_Tên riêng_Năm), thiếu thì
+      web miễn phí chấm theo tiêu đề; không AI xem hình, không VCBI, không ảnh AI</span></label>
+    ${a2HeygenBox()}
     <div class="a2-src-list">${Object.entries(A2_SRC).map(([k, label]) => {
-      const dis = k === "vcbi" && off;
+      const paid = st.a2free && A2_PAID.includes(k);
+      const dis = (k === "vcbi" && off) || paid;
       return `<label class="aiw-chk a2-src"><input type="checkbox" data-a2src="${k}" ${st.a2[k] && !dis ? "checked" : ""} ${dis ? "disabled" : ""}> ${esc(label)}${
-        dis ? ' <span class="muted">· chưa cấu hình</span>' : k === "vcbi" && cap != null ? ` <span class="muted">· tải tối đa ${cap} video / lần dựng (tính phí)</span>` : ""}</label>`;
+        paid ? ' <span class="muted">· tắt khi dựng không gọi AI</span>'
+          : dis ? ' <span class="muted">· chưa cấu hình</span>' : k === "vcbi" && cap != null ? ` <span class="muted">· tải tối đa ${cap} video / lần dựng (tính phí)</span>` : ""}</label>`;
     }).join("")}</div>
     <div class="hint">Tìm và tải footage mất khoảng 1–3 phút. Cảnh thiếu hình khớp có nút “Cào thêm từ VCBI” trên timeline.</div>`;
 }
@@ -1325,6 +1347,17 @@ export async function initScriptPanel(signal) {
   $("a4-route").addEventListener("change", onA4Change);
   $("a4-route").addEventListener("click", onA4Click);
   $("a2-opts").addEventListener("change", (e) => {
+    if (e.target.dataset && "a2heygen" in e.target.dataset) {
+      st.a2heygen = e.target.checked;
+      localStorage.setItem("vcb.a2heygen", st.a2heygen ? "1" : "0");
+      return;
+    }
+    if (e.target.dataset && "a2free" in e.target.dataset) {
+      st.a2free = e.target.checked;
+      localStorage.setItem("vcb.a2free", st.a2free ? "1" : "0");
+      paintLine();
+      return;
+    }
     const k = e.target.dataset?.a2src;
     if (k) st.a2[k] = e.target.checked;
   });
@@ -1342,11 +1375,13 @@ export async function initScriptPanel(signal) {
     const useVoice = st.voice && !voiceStale();
     if (st.voice && !useVoice && !confirm("Kịch bản đã sửa sau khi tạo voice. Dựng không dùng voice này (tự lồng tiếng lại)?")) return;
     if (isA2Line()) {                    // A2: server dùng công thức A2 nội bộ, footage theo nội dung từng cảnh
-      if (!Object.values(st.a2).some(Boolean)) { toast("Chọn ít nhất một nguồn footage"); return; }
+      const srcs = { ...st.a2 };
+      if (st.a2free) A2_PAID.forEach((k) => { srcs[k] = false; });
+      if (!Object.values(srcs).some(Boolean)) { toast("Chọn ít nhất một nguồn footage"); return; }
       actions.build({ script: $("script-input").value, sku: $("product-select").value, template_id: "auto", line: "A2",
-        plan: { sources: { ...st.a2 } }, planner: "rules", content_id: st.content?.id || null,
+        plan: { sources: srcs, free: st.a2free, heygen: a2HeygenOn() }, planner: "rules", content_id: st.content?.id || null,
         voice_track: useVoice ? st.voice.audio : null, lang: st.lang, settings: store.draftSettings || null,
-        preview: true, web_search: true, ai_images: st.a2.ai });
+        preview: true, web_search: true, ai_images: srcs.ai });
       return;
     }
     const picked = $("template-select").value;

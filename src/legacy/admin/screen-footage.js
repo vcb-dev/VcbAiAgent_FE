@@ -1,5 +1,6 @@
 // Kho footage theo mã SP: chọn SKU rồi xếp công đoạn của đúng mã đó (không gộp mọi mã chung một cột).
 import { api, esc, media, thumbImg, toast } from "./admin-api.js";
+import { NAME_HELP, NAME_TYPES, buildName, nameHint, parseName } from "./kho-name.js";
 import { pickData as pickContent } from "./content-kho.js";
 import {
   LEGACY, NO_MAIN, byName, createTree, editorFor, loadPlan, mainOf, placeChange, placeChanged, placeEditor, placeOf,
@@ -57,7 +58,8 @@ const peopleInScope = () => {
   return st.watchTeam ? people.filter((p) => p.team === st.watchTeam) : people;
 };
 // Kho sưu tầm dùng chung (2026-12-11): ai cũng thấy mục, thư mục và Kho team của mọi người; lọc theo team / người.
-// Sửa, xoá, gửi duyệt, thêm vào thư mục vẫn chỉ chủ (và admin) — xem ownClip / canPlaceClip / canRename.
+// Thêm file / link vào thư mục của bất kỳ ai được (mục là của người thêm). Sửa, xoá, gửi duyệt mục và đổi tên / xoá
+// thư mục vẫn chỉ chủ (và admin) — xem ownClip / canPlaceClip / canRename.
 const inAdminScope = (c) => {
   if (st.watchUser) return clipOfPerson(c, st.watchUser);
   if (!st.watchTeam) return true;
@@ -489,11 +491,13 @@ function mainHead(lib, gs) {
     const nLink = rows.filter(isLink).length;
     const searching = !!st.q.trim();
     const inFolder = isCollect() && !!st.folder;
-    const here = inFolder ? folderById(st.folder) : null;      // thư mục của người khác: chỉ xem, không thêm vào
-    const edit = isCollect() && watchingSelf() && tree.canAdd() && (!here || ownClip(here) || isAdminKho());
-    const acts = !edit ? "" : `<span class="kho-head-acts">
-      ${inFolder ? `<button class="btn sm" type="button" data-folder-rename>Đổi tên</button><button class="btn sm" type="button" data-folder-del>Xoá thư mục</button>` : ""}
-      <button class="btn" type="button" data-folder-new>+ Thư mục</button>
+    const here = inFolder ? folderById(st.folder) : null;
+    // thêm ảnh / video / link: mọi thư mục (Kho dùng chung); đổi tên, xoá, tạo thư mục con: chỉ thư mục của mình (admin: mọi thư mục)
+    const add = isCollect() && watchingSelf() && tree.canAdd();
+    const edit = add && (!here || ownClip(here) || isAdminKho());
+    const acts = !add ? "" : `<span class="kho-head-acts">
+      ${inFolder && edit ? `<button class="btn sm" type="button" data-folder-rename>Đổi tên</button><button class="btn sm" type="button" data-folder-del>Xoá thư mục</button>` : ""}
+      ${edit ? `<button class="btn" type="button" data-folder-new>+ Thư mục</button>` : ""}
       <button class="btn" type="button" data-link-new title="Link trang web, bài báo, video YouTube / TikTok / Facebook: máy đọc làm tư liệu cho AI">+ Link</button>
       <button class="btn pri" id="col-add" type="button" title="Ảnh, video, hoặc âm thanh (nhạc nền, tiếng hiệu ứng: mp3, wav, m4a)">Thêm ảnh / video / âm thanh</button>
       <input id="col-file" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,video/mp4,video/quicktime,video/webm,video/x-matroska,audio/mpeg,audio/wav,audio/x-wav,audio/mp4,audio/x-m4a,audio/aac,audio/ogg,audio/flac,.jpg,.jpeg,.png,.webp,.heic,.heif,.mp4,.mov,.mkv,.webm,.mp3,.wav,.m4a,.aac,.ogg,.flac" multiple hidden></span>`;
@@ -967,12 +971,12 @@ function linkPreview(c) {
     ${text}</aside>`;
 }
 
-/** Ô chọn thư mục (của chủ file) cùng chỗ xếp đang chọn trong khung xếp lại. */
-function folderOptions(ed, c) {
+/** Ô chọn thư mục (của bất kỳ ai: Kho dùng chung) cùng chỗ xếp đang chọn trong khung xếp lại. */
+function folderOptions(ed) {
   const main = ed.main && ed.main !== "__new" ? ed.main : "";
-  const mine = (collectRef.folders || []).filter((f) => f.family === ed.family && f.plan_topic_id === ed.topic
-    && (f.main_topic_id || "") === main && (c.owner_id ? clipOfPerson(f, String(c.owner_id)) : sameVi(f.owner, c.owner)));
-  const rows = mine.map((f) => ({ id: f.id, label: pathText(folderTrail(f.id).map((x) => x.name)) }))
+  const here = (collectRef.folders || []).filter((f) => f.family === ed.family && f.plan_topic_id === ed.topic
+    && (f.main_topic_id || "") === main);
+  const rows = here.map((f) => ({ id: f.id, label: pathText(folderTrail(f.id).map((x) => x.name)) }))
     .sort((a, b) => a.label.localeCompare(b.label, "vi"));
   return `<option value="">Không trong thư mục</option>${rows.map((r) => `<option value="${esc(r.id)}" ${r.id === ed.folder ? "selected" : ""}>${esc(r.label)}</option>`).join("")}`;
 }
@@ -985,9 +989,10 @@ function collectedInfo(c) {
   const status = c.place === "pending" ? "Chờ leader duyệt" : c.place === "team" ? "Kho team" : "Kho sưu tầm";
   const pathNames = c.folder_id && folderById(c.folder_id) ? folderTrail(c.folder_id).map((f) => f.name) : clipPath(c);
   const name = canRename(c)
-    ? `<form id="col-title-form" class="kho-title-form" data-id="${esc(c.id)}" autocomplete="off"><label>${isLink(c) ? "Tên link" : "Tên file"}<input id="col-title" class="in" maxlength="120" value="${esc(fileTitle(c))}"></label><button class="btn sm" type="submit">Lưu tên</button></form>`
+    ? `<form id="col-title-form" class="kho-title-form" data-id="${esc(c.id)}" autocomplete="off"><label>${isLink(c) ? "Tên link" : "Tên file"}<input id="col-title" class="in" maxlength="160" value="${esc(fileTitle(c))}"></label><button class="btn sm" type="submit">Lưu tên</button></form>
+      <p id="col-title-hint" class="small kho-name-out${nameHint(fileTitle(c)).ok ? "" : " warn"}">${esc(nameHint(fileTitle(c)).text)}</p>`
     : `<b class="kho-file-title">${esc(fileTitle(c))}</b>`;
-  const pick = ed && canFolder(c) ? `<label class="kho-folder-pick">Thư mục<select id="${PLACE}-folder" class="in">${folderOptions(ed, c)}</select></label>` : "";
+  const pick = ed && canFolder(c) ? `<label class="kho-folder-pick">Thư mục<select id="${PLACE}-folder" class="in">${folderOptions(ed)}</select></label>` : "";
   const place = ed
     ? `<div class="kho-place">${placeEditor(ed, PLACE)}${pick}<span class="cc-acts"><button class="btn sm" type="button" data-place-cancel>Huỷ</button><button class="btn sm pri" type="button" data-place-save="${esc(c.id)}">Lưu chỗ xếp</button></span></div>`
     : canPlaceClip(c) ? `<span class="cc-acts"><button class="btn sm" type="button" data-place-open="${esc(c.id)}">${legacy ? "Gắn tuyến" : "Xếp lại"}</button></span>` : "";
@@ -1852,7 +1857,7 @@ export async function render(view, ctx) {
       e.preventDefault();
       const job = upJob;
       if (!job) { closeNames(); return; }
-      const titles = [...e.target.querySelectorAll("[data-up-name]")].map((n, i) => n.value.trim() || stem(job.files[i].name));
+      const titles = job.files.map((file, i) => nameAt(e.target, i) || stem(file.name));
       closeNames();
       uploadFiles(job.files, titles, job.place);
       return;
@@ -1949,22 +1954,59 @@ export async function render(view, ctx) {
   // Tải file vào Kho sưu tầm: chọn file → đặt tên từng file → tải lần lượt (place có thể kèm folder_id).
   let upJob = null;
   const stem = (n) => String(n || "").replace(/\.[^.]+$/, "");
+  // Tên theo quy tắc Kho (kho-name.js): Đối tượng_LOẠI_Tên riêng_Năm_Mô tả — AI dựng video so Tên riêng với lời thoại.
+  // File trên máy đã đặt đúng quy tắc thì tự điền; Đối tượng mặc định là thư mục gốc đang tải vào.
+  const typeOpts = (sel, blank) => `<option value="">${blank}</option>${NAME_TYPES.map(([c, l]) => `<option value="${c}"${sel === c ? " selected" : ""}>${c} · ${l}</option>`).join("")}`;
   const openNames = (files, place) => {
     upJob = { files, place };
     el.querySelector("#col-names")?.remove();
-    const trail = place.folder_id ? pathText(folderTrail(place.folder_id).map((x) => x.name)) : "";
+    const trailNames = place.folder_id ? folderTrail(place.folder_id).map((x) => x.name) : [];
+    const trail = trailNames.length ? pathText(trailNames) : "";
+    const parsed = files.map((file) => parseName(stem(file.name)));
+    const subject = parsed.find((x) => x.ok)?.subject || trailNames[0] || "";
     el.insertAdjacentHTML("beforeend", `<div id="col-names" class="cc-pick">
       <button type="button" class="cc-pick-scrim" data-names-close aria-label="Đóng"></button>
       <form id="col-names-form" class="cc-pick-box kho-names" autocomplete="off">
         <h2>Đặt tên ${files.length > 1 ? `${files.length} file` : "file"}</h2>
         <p class="cc-crumb small">${tree.crumbs()}${trail ? `<span class="muted">› ${esc(trail)}</span>` : ""}</p>
-        <div class="kho-names-list">${files.map((file, i) => `<label><span class="muted small">${esc(file.name)}</span>
-          <input class="in" data-up-name="${i}" maxlength="120" value="${esc(stem(file.name))}" aria-label="Tên cho ${esc(file.name)}"></label>`).join("")}</div>
+        ${NAME_HELP}
+        <div class="kho-names-top">
+          <label>Đối tượng<input class="in" data-nm-subject maxlength="60" value="${esc(subject)}" placeholder="Thương hiệu / người, vd Cartier"></label>
+          ${files.length > 1 ? `<label>Loại cho mọi file<select class="in" data-nm-all>${typeOpts("", "— Giữ từng file —")}</select></label>` : ""}
+        </div>
+        <div class="kho-names-list">${files.map((file, i) => `<fieldset class="kho-name-row" data-nm-row="${i}">
+          <legend class="muted small">${esc(file.name)}</legend>
+          <div class="kho-name-grid">
+            <select class="in" data-nm-type aria-label="Loại của ${esc(file.name)}">${typeOpts(parsed[i].type, "— Loại —")}</select>
+            <input class="in" data-nm-entity maxlength="60" value="${esc(parsed[i].entity)}" placeholder="Tên riêng (vd Louis Cartier)" aria-label="Tên riêng">
+            <input class="in" data-nm-year maxlength="12" value="${esc(parsed[i].year)}" placeholder="Năm" aria-label="Năm">
+            <input class="in kho-name-desc" data-nm-desc maxlength="100" value="${esc(parsed[i].desc)}" placeholder="Mô tả ngắn" aria-label="Mô tả">
+          </div>
+          <p class="small kho-name-out" data-nm-out></p>
+        </fieldset>`).join("")}</div>
         <span class="cc-acts"><button class="btn" type="button" data-names-close>Huỷ</button><button class="btn pri" type="submit">Tải lên</button></span>
       </form></div>`);
-    const first = el.querySelector("[data-up-name]");
+    paintNames();
+    const first = el.querySelector(subject ? "[data-nm-type]" : "[data-nm-subject]");
     first?.focus();
-    first?.select();
+  };
+  const nameAt = (form, i) => {
+    const row = form.querySelector(`[data-nm-row="${i}"]`);
+    const v = (sel) => row?.querySelector(sel)?.value || "";
+    return buildName({ subject: form.querySelector("[data-nm-subject]")?.value, type: v("[data-nm-type]"),
+      entity: v("[data-nm-entity]"), year: v("[data-nm-year]"), desc: v("[data-nm-desc]") });
+  };
+  const paintNames = () => {
+    const form = el.querySelector("#col-names-form");
+    if (!form || !upJob) return;
+    upJob.files.forEach((file, i) => {
+      const out = form.querySelector(`[data-nm-row="${i}"] [data-nm-out]`);
+      if (!out) return;
+      const name = nameAt(form, i) || stem(file.name);
+      const hint = nameHint(name);
+      out.textContent = `Tên lưu: ${name}${hint.ok ? " ✓" : ` — ${hint.text}`}`;
+      out.classList.toggle("warn", !hint.ok);
+    });
   };
   const closeNames = () => { el.querySelector("#col-names")?.remove(); upJob = null; };
   const uploadFiles = async (files, titles, place) => {
@@ -2023,7 +2065,7 @@ export async function render(view, ctx) {
     const sel = el.querySelector(`#${PLACE}-folder`);
     const c = st.placeEd && khoClip(st.placeEd.id);
     if (!sel || !c) return;
-    sel.innerHTML = folderOptions(st.placeEd, c);
+    sel.innerHTML = folderOptions(st.placeEd);
     st.placeEd.folder = sel.value;
   };
   el.addEventListener("change", async (e) => {
@@ -2060,6 +2102,19 @@ export async function render(view, ctx) {
     paint();
   });
   el.addEventListener("input", (e) => {
+    if (e.target.closest?.("#col-names-form")) {
+      if (e.target.matches("[data-nm-all]") && e.target.value) {
+        e.target.form.querySelectorAll("[data-nm-type]").forEach((sel) => { sel.value = e.target.value; });
+      }
+      paintNames();
+      return;
+    }
+    if (e.target.id === "col-title") {
+      const out = el.querySelector("#col-title-hint");
+      const hint = nameHint(e.target.value);
+      if (out) { out.textContent = hint.text; out.classList.toggle("warn", !hint.ok); }
+      return;
+    }
     if (e.target.id === "f-step-name" && st.composer) {
       st.composer = { ...st.composer, name: e.target.value, err: "" };
       return;

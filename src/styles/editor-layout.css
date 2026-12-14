@@ -260,3 +260,4 @@ textarea { resize: vertical; line-height: 1.55; }
 .tl-a2 { font: 600 10px var(--sans); border-radius: 5px; padding: 1px 5px; margin-left: 4px; }
 .tl-a2.weak, .tl-a2.missing { color: var(--collected); border: 1px solid var(--collected); }
 .tl-a2.ai, .tl-a2.talk { color: var(--muted); border: 1px solid var(--muted); }
+.tl-a2.screen { color: var(--accent); border: 1px solid var(--accent); }
