@@ -102,28 +102,50 @@ export function toast(msg, bad = true) {
   t._h = setTimeout(() => { t.className = bad ? "bad" : ""; }, 4200);
 }
 
-/** Run an editor action: shows a busy label, applies the returned job, then follows the re-render. */
-export async function run(label, action) {
+let currentBuildAbort = null;
+
+/** Run an editor action: shows a busy label, applies the returned job, then follows the re-render.
+ *  cancellable=true: AbortController ký vào store để nút "Huỷ dựng" có thể gọi .abort().
+ */
+export async function run(label, action, cancellable = false) {
+  const ctrl = cancellable ? new AbortController() : null;
+  if (cancellable) {
+    currentBuildAbort = ctrl;
+    store.cancellable = true;
+  }
   store.busy = label;
   emit();
   try {
-    setJob(await action());
+    setJob(await action(ctrl?.signal));
     poll();
   } catch (err) {
-    toast(`${label.replace(/^Đang /, "Không ")}: ${err.message}`);
+    if (err?.name === "AbortError") toast("Đã huỷ dựng · timeline đã xoá, chọn template khác để dựng lại");
+    else toast(`${label.replace(/^Đang /, "Không ")}: ${err.message}`);
   } finally {
+    if (cancellable && currentBuildAbort === ctrl) { currentBuildAbort = null; store.cancellable = false; }
     store.busy = "";
     emit();
   }
 }
 
+/** Huỷ phiên dựng đang chạy: ngắt polling, xoá task_id trong sessionStorage, xoá timeline/job hiện tại. */
+export function cancelBuild() {
+  if (!currentBuildAbort) return;
+  currentBuildAbort.abort();
+  try { sessionStorage.removeItem("vcb-create-job-task"); } catch { /* storage unavailable */ }
+  store.job = null;
+  store.sel = { part: "p1", shot: 0 };
+  emit();
+}
+
 export const actions = {
+  cancelBuild,
   build: (body) => run(body.line === "A2" ? "Đang lồng tiếng, tìm footage từng cảnh (Kho → web + VCBI) · 1–3 phút"
-    : "Đang lập kế hoạch và chọn footage", async () => {
-    const job = await api.createJob(body);
+    : "Đang lập kế hoạch và chọn footage", async (signal) => {
+    const job = await api.createJob(body, signal);
     hydrateLibrary(job.sku).then(() => { if (store.job?.id === job.id) emit(); });
     return job;
-  }),
+  }, true),
   load: (id) => run("Đang mở dự án", async () => {
     const job = await api.getJob(id);
     await hydrateLibrary(job.sku);

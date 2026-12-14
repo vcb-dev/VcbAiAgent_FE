@@ -29,9 +29,17 @@ function renderTopbar(s) {
   $("tl-delete").disabled = !s.job || !!s.busy;          // last shot of a part: the next suggested clip takes its place
   const voicing = !!s.job?.voice_pending && s.job?.render?.status !== "rendering";
   const voiceErr = s.job?.render?.status === "error" && !s.job?.voice_pending;
-  $("busy-chip").classList.toggle("hidden", !s.busy && s.job?.render.status !== "rendering" && !voicing && !voiceErr);
-  $("busy-chip").classList.toggle("error", voiceErr);
-  $("busy-chip").textContent = s.busy ? `${s.busy}…` : voicing ? "Đang lồng tiếng…" : voiceErr ? `Lỗi lồng tiếng: ${(s.job.render.error || "").slice(0, 80)}` : "Đang dựng lại video…";
+  const chip = $("busy-chip");
+  chip.classList.toggle("hidden", !s.busy && s.job?.render.status !== "rendering" && !voicing && !voiceErr);
+  chip.classList.toggle("error", voiceErr);
+  const label = s.busy ? `${s.busy}…` : voicing ? "Đang lồng tiếng…" : voiceErr ? `Lỗi lồng tiếng: ${(s.job.render.error || "").slice(0, 80)}` : "Đang dựng lại video…";
+  chip.innerHTML = s.cancellable
+    ? `<span>${esc(label)}</span><button type="button" id="cancel-build" class="mini-x" title="Huỷ dựng" aria-label="Huỷ dựng">✕ Huỷ</button>`
+    : esc(label);
+  const cx = $("cancel-build");
+  if (cx) cx.addEventListener("click", () => { if (confirm("Huỷ phiên dựng này? Timeline sẽ xoá để bạn chọn template khác.")) actions.cancelBuild(); });
+  // Khoá thao tác panel trái + timeline khi đang dựng (trừ nút Huỷ dựng).
+  document.getElementById("tab-studio")?.classList.toggle("busy-lock", !!s.busy);
   const sel = $("outro-select");
   const off = s.job?.settings?.outro === false || (s.job && s.job.lang && s.job.lang !== "vi");
   const cur = off ? "" : s.job?.outro?.clip_id || "";
