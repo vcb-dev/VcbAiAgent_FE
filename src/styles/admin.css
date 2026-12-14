@@ -907,7 +907,20 @@ button.witem:hover { border-color: var(--accent); } .witem.sel { outline: 2px so
 .fscreen .kho-folder > svg { flex: none; color: var(--accent); }
 .fscreen .kho-folder-t { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
 .fscreen .kho-folder-t b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.kho-names { width: min(520px, calc(100vw - 32px)); max-height: calc(100vh - 64px); }
+.kho-names { width: min(680px, calc(100vw - 32px)); max-height: calc(100vh - 64px); }
+/* Quy tắc tên Kho: Đối tượng_LOẠI_Tên riêng_Năm_Mô tả (kho-name.js) */
+.kho-rule summary { cursor: pointer; font-size: 13px; }
+.kho-rule ul { margin: 6px 0; padding-left: 18px; }
+.kho-rule p { margin: 6px 0; }
+.kho-names-top { display: flex; gap: 10px; flex-wrap: wrap; }
+.kho-names-top label { flex: 1 1 200px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.kho-name-row { margin: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
+.kho-name-row legend { max-width: 100%; padding: 0 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kho-name-grid { display: grid; grid-template-columns: 140px 1fr 80px; gap: 6px; }
+.kho-name-grid .kho-name-desc { grid-column: 1 / -1; }
+.kho-name-out { margin: 6px 0 0; color: var(--muted); overflow-wrap: anywhere; }
+.kho-name-out.warn { color: var(--warn, #b45309); }
+@media (max-width: 520px) { .kho-name-grid { grid-template-columns: 1fr 80px; } .kho-name-grid select { grid-column: 1 / -1; } }
 .kho-names .cc-crumb { margin: 0; }
 .kho-names-list { display: flex; flex-direction: column; gap: 10px; overflow: auto; min-height: 0; padding-right: 2px; }
 .kho-names-list label span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

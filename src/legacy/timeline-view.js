@@ -284,12 +284,18 @@ const ILLUS_FAMS = ["A1", "A2", "A3"];
 
 // ---- Tuyến A2: trạng thái footage từng cảnh + cào thêm video trên VCBI (người dùng bấm, tốn phí TikHub) ----
 const A2_ST = { ok: "Cảnh đạt", weak: "Hình chưa khớp lắm", missing: "Chưa có hình khớp", ai: "Đang dùng ảnh AI" };
-const A2_TIER = { kho: "Kho ảnh / video", vcbi: "VCBI", web: "nguồn web", ai: "ảnh AI" };
+const A2_TIER = { kho: "Kho ảnh / video", vcbi: "VCBI", web: "nguồn web", ai: "ảnh AI", huyk: "footage xưởng HuyK" };
 function a2Badge(p) {
+  if (p.huyk_overlay?.kieu === "man_hinh") {               // HuyK HeyGen ngồi trước màn hình chiếu hình minh hoạ
+    return `<span class="tl-a2 screen" title="HuyK (HeyGen) nhép đúng giọng câu này, ngồi trước màn hình chiếu hình minh hoạ · bấm để đổi hình trên màn hình">HuyK · màn hình</span>`;
+  }
   const f = p.a2?.footage;
   if (!f || f.status === "ok" || p.choices) return "";      // người dựng đã tự chọn hình: không còn là cảnh thiếu
-  if (p.a2_talk) {                                         // không còn hình nào: HuyK nói câu này thay vì thẻ trống
+  if (p.a2_talk) {                                         // (cách cũ VCB_A2_HUYK_FILL=1) HuyK nói câu này thay vì thẻ trống
     return `<span class="tl-a2 talk" title="Chưa có hình đúng câu này nên HuyK nói trên camera · bấm để chọn hình / cào thêm từ VCBI">HuyK nói</span>`;
+  }
+  if (p.a2_fill) {                                         // chưa có hình đúng câu: chạy hình của câu gần nhất (không chèn HuyK)
+    return `<span class="tl-a2 weak" title="Chưa có hình đúng câu này nên đang chạy hình minh hoạ của câu gần nhất · bấm để chọn hình / cào thêm từ VCBI">mượn hình</span>`;
   }
   return `<span class="tl-a2 ${esc(f.status)}" title="${esc(A2_ST[f.status] || "")} · bấm để chọn hình / cào thêm từ VCBI">${f.status === "ai" ? "AI" : "thiếu hình"}</span>`;
 }
