@@ -20,9 +20,10 @@ function clipOf(job, id) {
 }
 
 // Tải source của mình thay đúng đoạn A4 đang chọn: upload (gắn công đoạn + mã SP, lưu R2) rồi đặt vào shot.
-async function uploadSource(part, shot, file, labelEl) {
+async function uploadSource(part, shot, file, btnEl) {
   if (store.busy) return;
-  if (labelEl?.firstChild) labelEl.firstChild.nodeValue = "Đang tải lên… ";
+  toast(`Đang tải lên ${file.name}…`, false);
+  if (btnEl) btnEl.textContent = "Đang tải lên…";
   let ok = false;
   await run("Đang tải source lên", async () => {
     const clip = await api.upload(file, () => {}, { craftStep: part.craft_step || "", productSet: store.job?.sku || "" });
@@ -32,6 +33,7 @@ async function uploadSource(part, shot, file, labelEl) {
     return job;
   });
   if (ok) toast("Đã thay đoạn bằng source bạn tải lên · đang dựng lại preview", false);
+  else if (btnEl) btnEl.textContent = "Tải source lên…";
 }
 
 function altList(job, part) {
@@ -111,8 +113,8 @@ function sceneTab(job, part, shot) {
     ${part.vo_text ? `<div class="vo">${esc(part.vo_text)}</div>` : ""}${shotTabs}
     <div class="sec-title" style="margin-top:12px">Đang dùng · shot ${shot.index + 1}/${part.shots.length}</div>${currentBlock(job, part, shot)}
     ${isA4Job(job)
-      ? `<label class="small-btn up-src" style="margin-top:10px;width:100%;display:block;text-align:center;cursor:pointer">Tải source lên…
-          <input type="file" accept="video/*,image/*" data-upsrc hidden></label>`
+      ? `<button type="button" class="small-btn" data-upsrc style="margin-top:10px;width:100%">Tải source lên…</button>
+         <input type="file" accept="video/*,image/*" data-upsrc-input hidden>`
       : `<button type="button" class="small-btn ws-open" data-websearch style="margin-top:10px;width:100%">Tìm hình trên mạng…</button>`}
     <div class="sec-title" style="margin-top:14px">Đổi cảnh (${alts.length}) <span class="hint">rê chuột để xem</span></div>
     <div class="cards">${alts.slice(0, n).map((c) => clipCard(job, c, selClip)).join("") || '<p class="hint">Kho chưa có footage phù hợp — chọn từ tab Footage.</p>'}</div>
@@ -134,12 +136,15 @@ function wireScene(el, part, shot) {
     card.addEventListener("mouseleave", () => card.replaceChild(img, card.querySelector(".thumb")));
   });
   el.querySelector("[data-websearch]")?.addEventListener("click", () => !store.busy && openWebSearch(store.job, part, shot));
-  el.querySelector("[data-upsrc]")?.addEventListener("change", (e) => {
-    const file = e.target.files && e.target.files[0];
-    const label = e.target.closest("label");
-    e.target.value = "";
-    if (file) uploadSource(part, shot, file, label);
-  });
+  const upBtn = el.querySelector("[data-upsrc]"), upInput = el.querySelector("[data-upsrc-input]");
+  if (upBtn && upInput) {
+    upBtn.addEventListener("click", () => { if (!store.busy) upInput.click(); });
+    upInput.addEventListener("change", (e) => {
+      const file = e.target.files && e.target.files[0];
+      e.target.value = "";
+      if (file) uploadSource(part, shot, file, upBtn);
+    });
+  }
   el.querySelector("[data-more]")?.addEventListener("click", () => {
     const key = `${part.part_id}:${shot.index}`;
     shownExtra.set(key, (shownExtra.get(key) || PAGE) + PAGE);
