@@ -1,11 +1,16 @@
 // Thin fetch wrapper for the MVP FastAPI backend.
 
 async function call(path, options = {}) {
-  const { timeoutMs, ...rest } = options;
+  const { timeoutMs, signal: outerSignal, ...rest } = options;
   const method = String(rest.method || "GET").toUpperCase();
   const ms = timeoutMs ?? (method === "GET" || method === "HEAD" ? 20000 : 90000);
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), ms);
+  const onOuterAbort = () => ctrl.abort();
+  if (outerSignal) {
+    if (outerSignal.aborted) ctrl.abort();
+    else outerSignal.addEventListener("abort", onOuterAbort);
+  }
   try {
     const res = await fetch(path, { headers: { "Content-Type": "application/json" }, signal: ctrl.signal, ...rest });
     if (res.status === 401 && !location.hash.startsWith("#/login")) {
@@ -25,16 +30,22 @@ async function call(path, options = {}) {
     throw err;
   } finally {
     clearTimeout(timer);
+    if (outerSignal) outerSignal.removeEventListener("abort", onOuterAbort);
   }
 }
 
 const job = (id) => `/api/jobs/${encodeURIComponent(id)}`;
 const JOB_TASK_KEY = "vcb-create-job-task";
-const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const delay = (ms, signal) => new Promise((resolve, reject) => {
+  if (signal?.aborted) return reject(Object.assign(new Error("Đã huỷ dựng"), { name: "AbortError" }));
+  const t = setTimeout(resolve, ms);
+  signal?.addEventListener("abort", () => { clearTimeout(t); reject(Object.assign(new Error("Đã huỷ dựng"), { name: "AbortError" })); }, { once: true });
+});
 
 /** Tạo video: AI nhận việc và trả mã tác vụ ngay (A2 tìm footage 1–3 phút), trình duyệt hỏi tiến độ tới khi xong.
  * Cùng một nội dung bấm Dựng lại (sau khi mất mạng / tải lại trang) thì theo dõi tiếp lượt cũ, không tạo video thứ hai. */
-async function createJob(body) {
+async function createJob(body, signal) {
+  const checkAbort = () => { if (signal?.aborted) { const e = new Error("Đã huỷ dựng"); e.name = "AbortError"; throw e; } };
   const serialized = JSON.stringify(body);
   let pending = null;
   try { pending = JSON.parse(sessionStorage.getItem(JOB_TASK_KEY) || "null"); } catch { /* storage unavailable */ }
@@ -47,7 +58,8 @@ async function createJob(body) {
   if (!pending.taskId) {
     let started;
     try {
-      started = await call("/api/jobs/start", { method: "POST", body: JSON.stringify({ ...body, request_id: pending.requestId }) });
+      checkAbort();
+      started = await call("/api/jobs/start", { method: "POST", body: JSON.stringify({ ...body, request_id: pending.requestId }), signal });
     } catch (err) {
       if (err.status && err.status < 500) forget();          // yêu cầu sai / đang quá tải: lần bấm sau là lượt mới
       throw new Error(err.status && err.status < 500 ? err.message
@@ -58,9 +70,10 @@ async function createJob(body) {
   }
   let readFailures = 0;
   while (true) {
+    checkAbort();
     let state;
     try {
-      state = await call(`/api/jobs/tasks/${encodeURIComponent(pending.taskId)}`);
+      state = await call(`/api/jobs/tasks/${encodeURIComponent(pending.taskId)}`, { signal });
     } catch (err) {
       if (err.status === 404) {
         forget();
@@ -71,7 +84,7 @@ async function createJob(body) {
       if (readFailures >= 12) {
         throw new Error("Mất kết nối tiến độ tạo video. AI có thể vẫn đang chạy; bấm Dựng lại để tiếp tục theo dõi lượt này.");
       }
-      await delay(5000);                 // mất kết nối tạm thời: AI vẫn chạy, hỏi lại sau
+      await delay(5000, signal);                 // mất kết nối tạm thời: AI vẫn chạy, hỏi lại sau
       continue;
     }
     readFailures = 0;
@@ -85,7 +98,7 @@ async function createJob(body) {
       forget();
       throw new Error(state.error || "AI không tạo được video");
     }
-    await delay(2500);
+    await delay(2500, signal);
   }
 }
 
