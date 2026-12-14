@@ -149,13 +149,15 @@ export const api = {
   savePreset: (jobId, name) => call("/api/studio-presets", { method: "POST", body: JSON.stringify({ job_id: jobId, name }) }),
   deletePreset: (pid) => call(`/api/studio-presets/${encodeURIComponent(pid)}`, { method: "DELETE" }),
   deleteUpload: (uid) => call(`/api/uploads/${encodeURIComponent(uid)}`, { method: "DELETE" }),
-  /** Upload one file in 32 MB chunks (Cloudflare caps one request at 100 MB). onProgress(0..1). Resolves to the clip. */
-  upload: async (file, onProgress = () => {}) => {
+  /** Upload one file in 32 MB chunks (Cloudflare caps one request at 100 MB). onProgress(0..1). Resolves to the clip.
+   *  meta.craftStep + meta.productSet (tải source thay 1 cảnh A4): gắn clip vào đúng công đoạn + mã SP, lưu bền trên R2. */
+  upload: async (file, onProgress = () => {}, meta = null) => {
     const CHUNK = 32 * 1024 * 1024;
+    const tag = meta ? `&craft_step=${encodeURIComponent(meta.craftStep || "")}&product_set=${encodeURIComponent(meta.productSet || "")}` : "";
     let uid = "";
     for (let off = 0; off < file.size || off === 0; off += CHUNK) {
       const last = off + CHUNK >= file.size ? 1 : 0;
-      const res = await fetch(`/api/uploads?uid=${uid}&last=${last}`, { method: "POST", headers: { "X-Filename": encodeURIComponent(file.name), "Content-Type": "application/octet-stream" },
+      const res = await fetch(`/api/uploads?uid=${uid}&last=${last}${tag}`, { method: "POST", headers: { "X-Filename": encodeURIComponent(file.name), "Content-Type": "application/octet-stream" },
         body: file.slice(off, off + CHUNK) });
       if (!res.ok) { let d = res.statusText; try { d = (await res.json()).detail || d; } catch { /* */ } throw new Error(d); }
       const r = await res.json();
