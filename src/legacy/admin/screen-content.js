@@ -198,6 +198,7 @@ function paastBox(c) {
       <ul class="ct-ev"><li><b>Người xem hỏi:</b> ${esc(mach.cau_hoi || "Hook chưa gợi được câu hỏi rõ.")}</li>
         <li><b>Hook:</b> ${mach.hook_ro ? "Rõ" : "Chưa rõ"}${mach.cho_kho_hieu ? ` — ${esc(mach.cho_kho_hieu)}` : ""}</li>
         <li><b>Lời giải${mach.dong_tra_loi ? ` · dòng ${esc(mach.dong_tra_loi)}` : ""}:</b> ${esc(mach.tra_loi || "Chưa có")}${!mach.tra_du ? ' <span class="chip warn">Chưa trả lời đủ</span>' : ""}</li>
+        ${(res.sai || []).length ? `<li><b>Cần kiểm lại sự thật:</b> ${res.sai.map((x) => `dòng ${esc(x.dong)} “${esc(x.trich)}” (${esc(x.vi_sao)})`).join("; ")}</li>` : ""}
         ${mach.dong_lac?.length ? `<li><b>Dòng lạc đề:</b> ${mach.dong_lac.map(esc).join(", ")}</li>` : ""}
       </ul></div>` : ""}
     ${crit.length ? `<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:6px">${crit.map((x) => `<span class="chip ${x.dat ? "ok" : "warn"}" title="${esc(x.van_de || "Đạt")}">${esc(x.ma)} ${esc(x.ten || "")}</span>`).join("")}</div>` : ""}
