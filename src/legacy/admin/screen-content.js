@@ -186,18 +186,25 @@ function paastBox(c) {
   if (!res && !pa.length) return "";
   const crit = res?.tieu_chi || [];
   const miss = crit.filter((x) => !x.dat);
+  const mach = res?.mach;
   const head = res ? (miss.length ? `<span class="chip warn">còn ${miss.length}/6 chưa đạt</span>` : '<span class="chip ok">đạt C1–C6</span>')
     : '<span class="chip">bài tự chấm</span>';
   const fixed = (rv?.fixed || []).length
     ? `<div class="small muted" style="margin-top:6px">Bản đầu chưa đạt ${rv.fixed.map(esc).join(", ")}, đã sửa một lượt theo biên tập${rv.final ? " rồi chấm lại" : ""}.</div>` : "";
   const hooks = (res?.hook_moi || []).filter((h) => h.cau);
-  return `<details class="ct-idea" ${miss.length ? "open" : ""}><summary class="small"><b>Biên tập PAAST × VCK</b> ${head}${res?.hook_dat ? ` <span class="small muted">· hook ${esc(res.hook_dat)}</span>` : ""}</summary>
+  return `<details class="ct-idea" ${miss.length || mach?.ok === false ? "open" : ""}><summary class="small"><b>Biên tập PAAST × VCK</b> ${head}${res?.hook_dat ? ` <span class="small muted">· hook ${esc(res.hook_dat)}</span>` : ""}</summary>
     ${fixed}
+    ${mach ? `<div class="small" style="margin-top:8px"><b>Mạch câu hỏi → câu trả lời</b> <span class="chip ${mach.ok ? "ok" : "warn"}">${mach.ok ? "Đạt" : "Cần sửa"}</span>
+      <ul class="ct-ev"><li><b>Người xem hỏi:</b> ${esc(mach.cau_hoi || "Hook chưa gợi được câu hỏi rõ.")}</li>
+        <li><b>Hook:</b> ${mach.hook_ro ? "Rõ" : "Chưa rõ"}${mach.cho_kho_hieu ? ` — ${esc(mach.cho_kho_hieu)}` : ""}</li>
+        <li><b>Lời giải${mach.dong_tra_loi ? ` · dòng ${esc(mach.dong_tra_loi)}` : ""}:</b> ${esc(mach.tra_loi || "Chưa có")}${!mach.tra_du ? ' <span class="chip warn">Chưa trả lời đủ</span>' : ""}</li>
+        ${mach.dong_lac?.length ? `<li><b>Dòng lạc đề:</b> ${mach.dong_lac.map(esc).join(", ")}</li>` : ""}
+      </ul></div>` : ""}
     ${crit.length ? `<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:6px">${crit.map((x) => `<span class="chip ${x.dat ? "ok" : "warn"}" title="${esc(x.van_de || "Đạt")}">${esc(x.ma)} ${esc(x.ten || "")}</span>`).join("")}</div>` : ""}
     ${miss.length ? `<ul class="ct-ev">${miss.map((x) => `<li><b>${esc(x.ma)}</b> ${esc(x.van_de || "chưa đạt")}</li>`).join("")}</ul>` : ""}
     ${res?.tom_tat ? `<div class="small" style="margin-top:6px">${esc(res.tom_tat)}</div>` : ""}
     ${pa.length ? `<ul class="ct-ev">${pa.map((p) => `<li><span class="chip ${p.ok ? "ok" : "warn"}">${esc(p.layer)}</span> <span class="small">${esc(p.note || "")}</span></li>`).join("")}</ul>` : ""}
-    ${hooks.length ? `<details style="margin-top:6px"><summary class="small muted">Hook biên tập đề xuất (${hooks.length})</summary><ol class="small" style="margin:6px 0 0;padding-left:18px">${hooks.map((h) => `<li>${esc(h.cau)}${h.va_cham ? `<div class="muted">${esc(h.kieu ? `${h.kieu} · ` : "")}${esc(h.va_cham)}</div>` : ""}</li>`).join("")}</ol></details>` : ""}
+    ${hooks.length ? `<details style="margin-top:6px"><summary class="small muted">Hook biên tập đề xuất (${hooks.length})</summary><ol class="small" style="margin:6px 0 0;padding-left:18px">${hooks.map((h) => `<li>${esc(h.cau)}${h.va_cham ? `<div class="muted">${esc(h.kieu ? `${h.kieu} · ` : "")}${esc(h.va_cham)}</div>` : ""}${h.cau_hoi ? `<div><b>Câu hỏi:</b> ${esc(h.cau_hoi)}</div>` : ""}${h.tra_loi ? `<div><b>Lời giải có nguồn:</b> ${esc(h.tra_loi)}${h.du_kien ? ` (${esc(h.du_kien)})` : ""}</div>` : ""}</li>`).join("")}</ol></details>` : ""}
     ${res?.model ? `<div class="small muted" style="margin-top:6px">Biên tập: ${esc(res.model)}</div>` : ""}
   </details>`;
 }
