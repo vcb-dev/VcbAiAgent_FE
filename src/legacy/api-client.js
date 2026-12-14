@@ -149,10 +149,11 @@ export const api = {
   savePreset: (jobId, name) => call("/api/studio-presets", { method: "POST", body: JSON.stringify({ job_id: jobId, name }) }),
   deletePreset: (pid) => call(`/api/studio-presets/${encodeURIComponent(pid)}`, { method: "DELETE" }),
   deleteUpload: (uid) => call(`/api/uploads/${encodeURIComponent(uid)}`, { method: "DELETE" }),
-  /** Upload one file in 32 MB chunks (Cloudflare caps one request at 100 MB). onProgress(0..1). Resolves to the clip.
+  /** Upload one file in 3 MB chunks. onProgress(0..1). Resolves to the clip.
+   *  32 MB chunks bị proxy video.vcbagent.ai trả 413 (Content Too Large); collection upload (admin-api) chạy ổn ở 3 MB.
    *  meta.craftStep + meta.productSet (tải source thay 1 cảnh A4): gắn clip vào đúng công đoạn + mã SP, lưu bền trên R2. */
   upload: async (file, onProgress = () => {}, meta = null) => {
-    const CHUNK = 32 * 1024 * 1024;
+    const CHUNK = 3 * 1024 * 1024;
     const tag = meta ? `&craft_step=${encodeURIComponent(meta.craftStep || "")}&product_set=${encodeURIComponent(meta.productSet || "")}` : "";
     let uid = "";
     for (let off = 0; off < file.size || off === 0; off += CHUNK) {
