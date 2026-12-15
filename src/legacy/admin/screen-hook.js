@@ -44,28 +44,37 @@ export async function loadHook() {
 
 const current = () => hook.products.find((p) => p.id === hook.sel) || null;
 
+const hookEmpty = (title, text) => `<div class="kho-hook-empty"><b>${title}</b><p>${text}</p></div>`;
+
 export function hookBody() {
   const day = vnDate(hook.today);
   const list = hook.products.map((p) => `<button type="button" class="kho-hook-item${p.id === hook.sel ? " on" : ""}" data-hook-id="${esc(p.id)}">
-      <b>${esc(p.sku)}</b><span>${esc(p.name)}</span><span class="muted small">${esc(vnDate(p.added))} · ${(p.clips || []).length} video</span>
+      <span class="kho-hook-sku">${esc(p.sku)}</span>
+      <span class="kho-hook-name">${esc(p.name)}</span>
+      <span class="muted small">${esc(vnDate(p.added))} · ${(p.clips || []).length} video</span>
     </button>`).join("");
   const product = current();
   const clips = (product?.clips || []).map((c) => `<article class="kho-hook-clip">
       <video src="${esc(media(`media/${c.key}`))}#t=0.5" muted playsinline preload="metadata"></video>
       <span><b>${esc(c.name)}</b><span class="muted small">${esc(sizeOf(c.bytes))} · ${esc(vnDate(c.added))}</span></span>
     </article>`).join("");
+  const note = `<p id="hook-note" class="kho-hook-note"${hook.note ? "" : " hidden"}>${esc(hook.note)}</p>`;
   const main = !product
-    ? `<div class="kho-empty"><b>${hook.loading ? "Đang tải Kho hook…" : "Chưa có sản phẩm"}</b><p>Nhập mã và tên bên trái. Ngày thêm lấy theo hôm nay ở Việt Nam, và R2 tạo folder đúng mã, tên, ngày đó.</p></div>`
+    ? `<div class="kho-hook-stage">${hookEmpty(hook.loading ? "Đang tải Kho hook…" : "Chưa có sản phẩm", "Nhập mã và tên bên trái. Ngày thêm lấy theo hôm nay ở Việt Nam, và R2 tạo folder đúng mã, tên, ngày đó.")}</div>`
     : `<div class="kho-hook-main">
-        <div class="kho-hook-head">
-          <div><b>${esc(product.sku)} · ${esc(product.name)}</b>
-            <p class="muted small">Folder R2 · kho-hook/${esc(product.folder)}/</p></div>
+        <header class="kho-hook-head">
+          <div class="kho-hook-title">
+            <h2>${esc(product.sku)} · ${esc(product.name)}</h2>
+            <p class="kho-hook-path" title="kho-hook/${esc(product.folder)}/">kho-hook/${esc(product.folder)}/</p>
+          </div>
           <label class="btn pri ${hook.busy ? "is-busy" : ""}">Tải video lên
             <input id="hook-file" type="file" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.m4v,.mkv,.webm" multiple ${hook.busy ? "disabled" : ""} hidden>
           </label>
+        </header>
+        <div class="kho-hook-stage${clips ? " has-clips" : ""}">
+          ${note}
+          ${clips ? `<div class="kho-hook-grid">${clips}</div>` : hookEmpty("Chưa có video", "Bấm Tải video lên. File lưu vào folder R2 của sản phẩm này.")}
         </div>
-        <p id="hook-note" class="muted small">${esc(hook.note)}</p>
-        ${clips ? `<div class="kho-hook-grid">${clips}</div>` : `<div class="kho-empty"><b>Chưa có video</b><p>Bấm Tải video lên. File lưu vào folder R2 của sản phẩm này.</p></div>`}
       </div>`;
   return `<div class="kho-hook">
     <aside class="kho-hook-side">
@@ -73,12 +82,12 @@ export function hookBody() {
         <b>Thêm sản phẩm</b>
         <label>Mã sản phẩm<input id="hook-sku" class="in" maxlength="40" value="${esc(hook.draft.sku)}" placeholder="N620112"></label>
         <label>Tên sản phẩm<input id="hook-name" class="in" maxlength="120" value="${esc(hook.draft.name)}" placeholder="Nhẫn Horus"></label>
-        <label>Ngày thêm<input class="in" value="${esc(day || "theo giờ Việt Nam")}" readonly></label>
+        <label>Ngày thêm<input class="in" value="${esc(day || "theo giờ Việt Nam")}" readonly tabindex="-1"></label>
         <button class="btn pri" type="button" data-hook-add ${hook.busy ? "disabled" : ""}>Thêm sản phẩm</button>
         ${hook.err ? `<p class="kho-hook-err">${esc(hook.err)}</p>` : ""}
         ${hook.r2 ? "" : `<p class="kho-hook-err">Chưa có khoá R2 nên chưa tạo được folder.</p>`}
       </form>
-      <div class="kho-hook-list">${list || `<p class="muted small">Chưa có sản phẩm.</p>`}</div>
+      <div class="kho-hook-list">${list || `<p class="muted small kho-hook-none">Chưa có sản phẩm.</p>`}</div>
     </aside>
     <section class="kho-hook-view">${main}</section>
   </div>`;
@@ -125,12 +134,16 @@ export async function hookFiles(list, paint) {
   try {
     for (const file of files) {
       hook.note = `Đang tải ${file.name}`;
-      const note = document.querySelector("#hook-note");
-      if (note) note.textContent = hook.note;
+      const showNote = (text) => {
+        const n = document.querySelector("#hook-note");
+        if (!n) return;
+        n.hidden = false;
+        n.textContent = text;
+      };
+      showNote(hook.note);
       const clip = await api.hookUpload(file, product.id, ({ pct }) => {
         hook.note = `Đang tải ${file.name} · ${pct}%`;
-        const n = document.querySelector("#hook-note");
-        if (n) n.textContent = hook.note;
+        showNote(hook.note);
       });
       if (clip) product.clips = [clip, ...(product.clips || []).filter((c) => c.id !== clip.id)];
     }
