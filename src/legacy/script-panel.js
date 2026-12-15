@@ -45,7 +45,16 @@ export function scriptForm(boot) {
       <div class="script-pick"><select id="content-select" aria-label="Kịch bản trong kho"></select>
         <select id="lang-select" aria-label="Ngôn ngữ video">${Object.entries(LANG_NAMES).map(([k]) => `<option value="${k}">${k.toUpperCase()}</option>`).join("")}</select></div>
       <div id="content-meta" class="hint"></div>
-      <textarea id="script-input" rows="5" placeholder="Chọn kịch bản trong kho hoặc dán lời…" aria-label="Lời kịch bản"></textarea>
+      <button id="add-script-btn" type="button" class="small-btn add-script-btn">+ Thêm kịch bản mới</button>
+      <div id="add-script-form" class="aiw add-script hidden">
+        <div class="aiw-row">
+          <select id="as-family" aria-label="Tuyến nội dung">${Object.entries(FAM).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("")}</select>
+          <select id="as-lang" aria-label="Ngôn ngữ kịch bản">${Object.entries(LANG_NAMES).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("")}</select></div>
+        <textarea id="as-script" rows="6" placeholder="Dán lời kịch bản vào đây…" aria-label="Lời kịch bản mới"></textarea>
+        <div class="aiw-row"><button id="as-save" type="button" class="small-btn aiw-go">Lưu vào kho</button>
+          <button id="as-cancel" type="button" class="small-btn">Huỷ</button></div>
+        <div id="as-hint" class="hint"></div></div>
+      <textarea id="script-input" rows="5" placeholder="Chọn kịch bản trong kho…" aria-label="Lời kịch bản" hidden></textarea>
       <div id="content-voice-dur" class="hint"></div>
       <details class="aiw-fold"><summary>AI viết kịch bản</summary>
         <div class="aiw">
@@ -327,6 +336,36 @@ function pickContent(id) {
   paintLine();
   showSteps();
   paintVoice();
+}
+
+// "Thêm kịch bản mới": dán lời + chọn tuyến + ngôn ngữ → lưu vào Kho content (loose_topic) → hiện ở dropdown
+// để lần sau chọn luôn, không cần thêm mới (user 15/12/2026).
+async function saveNewScript() {
+  const script = $("as-script").value.trim();
+  const family = $("as-family").value;
+  const language = $("as-lang").value;
+  const hint = $("as-hint");
+  if (script.length < 20) { hint.innerHTML = `<span style="color:var(--warn)">Kịch bản quá ngắn (tối thiểu 20 ký tự)</span>`; return; }
+  const btn = $("as-save");
+  btn.disabled = true; btn.textContent = "Đang lưu…"; hint.textContent = "";
+  try {
+    const title = (script.split("\n").find((l) => l.trim()) || "Kịch bản tự dán").trim().slice(0, 80);
+    const res = await fetch("/api/content", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ family, language, script, title, loose_topic: true }) });
+    const r = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(r.detail || res.statusText);
+    st.items = [r, ...st.items.filter((x) => x.id !== r.id)];
+    contentOptions();
+    $("content-select").value = r.id;
+    pickContent(r.id);
+    $("add-script-form").classList.add("hidden");
+    $("as-script").value = "";
+    toast("Đã lưu kịch bản vào Kho content", false);
+  } catch (err) {
+    hint.innerHTML = `<span style="color:var(--warn)">Không lưu được: ${esc(err.message)}</span>`;
+  } finally {
+    btn.disabled = false; btn.textContent = "Lưu vào kho";
+  }
 }
 
 /** Content A2 → tuyến A2: không chọn template, mỗi cảnh tự lấy footage khớp câu thoại (Kho → web + VCBI). */
@@ -1340,6 +1379,13 @@ export async function initScriptPanel(signal) {
   combo($("content-select"));
   combo($("template-select"));
   $("content-select").addEventListener("change", (e) => pickContent(e.target.value));
+  $("add-script-btn").addEventListener("click", () => {
+    const f = $("add-script-form");
+    f.classList.toggle("hidden");
+    if (!f.classList.contains("hidden")) { $("as-lang").value = st.lang || "vi"; $("as-script").focus(); }
+  });
+  $("as-cancel").addEventListener("click", () => { $("add-script-form").classList.add("hidden"); $("as-script").value = ""; $("as-hint").textContent = ""; });
+  $("as-save").addEventListener("click", saveNewScript);
   $("lang-select").addEventListener("change", (e) => { st.lang = e.target.value; st.voice = null; applyLang(); });
   $("script-input").addEventListener("input", paintVoice);
   $("product-select").addEventListener("change", () => { showSteps(); });
