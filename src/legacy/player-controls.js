@@ -1,6 +1,7 @@
 // Player pane: custom transport bar (play/pause, timecode, fullscreen), render overlays, seek requests.
 import { actions, store } from "./editor-store.js";
 import { esc, media } from "./format-helpers.js";
+import { syncSubDrag } from "./sub-drag.js";
 import { updatePlayhead } from "./timeline-view.js";
 
 const $ = (id) => document.getElementById(id);
@@ -20,6 +21,7 @@ export function initPlayer(signal) {
     $("play-btn").textContent = v.paused ? "▶" : "❚❚";
     // Source preview uses the clip's own seconds. The timeline line stays on the shot that was clicked.
     if (!v.dataset.slipSrc) updatePlayhead(t);
+    syncSubDrag();                              // tay nắm kéo phụ đề bám theo keyframe tại thời điểm đang phát
   };
   ["timeupdate", "play", "pause", "loadedmetadata", "emptied"].forEach((ev) => v.addEventListener(ev, sync));
   $("play-btn").addEventListener("click", () => togglePlay());
@@ -127,4 +129,5 @@ export function renderPlayer(s) {
     s.seekTo = null;
   }
   $("render-meta").textContent = r?.status === "done" ? `bản ${r.revision} · ${r.quality === "preview" ? "nháp" : "HD"}` : "";
+  syncSubDrag();                                // hiện / ẩn + đặt lại tay nắm kéo phụ đề theo bản render mới
 }
