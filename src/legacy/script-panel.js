@@ -7,7 +7,7 @@ import { esc, media } from "./format-helpers.js";
 
 const FAM = { A1: "A1 · Mass traffic", A2: "A2 · Kiến thức", A3: "A3 · Niềm tin", A4: "A4 · Chế tác", A5: "A5 · Hero" };
 const RMX_ANGLES = { ke_lai: "HuyK kể lại câu chuyện", quan_diem: "Quan điểm HuyK", chuyen_nghe: "Chuyển vào nghề kim hoàn" };
-const st = { items: [], topics: [], omni: null, hv: null, langs: {}, content: null, voice: null, scriptAtVoice: "", lang: "vi", trSeq: 0, a4: null, huyk: [],
+const st = { items: [], topics: [], omni: null, hv: null, langs: {}, content: null, voice: null, scriptAtVoice: "", fam: "", lang: "vi", trSeq: 0, a4: null, huyk: [],
   rmx: [], rmxWait: 0, signal: null, a2: { kho: true, vcbi: true, web: true, ai: true }, a2status: null,
   a2free: localStorage.getItem("vcb.a2free") === "1", a2heygen: localStorage.getItem("vcb.a2heygen") !== "0" };
 // Tuyến A2: chọn content A2 là dựng được, không chọn template. Mỗi cảnh tự lấy hình khớp câu thoại theo thứ tự nguồn
@@ -42,8 +42,10 @@ const stepHead = (n, label, extra = "") => `<div class="step-head"><span class="
 
 export function scriptForm(boot) {
   return `<div class="step-card">${stepHead(1, "Kịch bản", '<span id="content-fam"></span>')}
-      <div class="script-pick"><select id="content-select" aria-label="Kịch bản trong kho"></select>
-        <select id="lang-select" aria-label="Ngôn ngữ video">${Object.entries(LANG_NAMES).map(([k]) => `<option value="${k}">${k.toUpperCase()}</option>`).join("")}</select></div>
+      <div class="script-filters">
+        <select id="fam-select" aria-label="Tuyến nội dung"><option value="">— Tuyến —</option>${Object.entries(FAM).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("")}</select>
+        <select id="lang-select" aria-label="Ngôn ngữ kịch bản">${Object.entries(LANG_NAMES).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("")}</select></div>
+      <div class="script-pick"><select id="content-select" aria-label="Kịch bản trong kho"></select></div>
       <div id="content-meta" class="hint"></div>
       <button id="add-script-btn" type="button" class="small-btn add-script-btn">+ Thêm kịch bản mới</button>
       <div id="add-script-form" class="aiw add-script hidden">
@@ -97,15 +99,35 @@ export function scriptForm(boot) {
 }
 
 function contentOptions() {
-  const list = st.items.filter((c) => c.status !== "archived");
-  const groups = `<option value="">— Chọn kịch bản —</option>` + Object.keys(FAM).map((f) => {
-    const rows = list.filter((c) => c.family === f);
-    return rows.length ? `<optgroup label="${FAM[f]} (${rows.length})">${rows.map((c) =>
-      `<option value="${esc(c.id)}">${esc(c.title)}${Object.keys(c.voices || {}).length ? " 🎙" : ""}${c.status === "draft" ? " · nháp" : ""}</option>`).join("")}</optgroup>` : "";
-  }).join("");
-  const cur = $("content-select").value;
-  $("content-select").innerHTML = groups;
-  if (list.some((c) => c.id === cur)) $("content-select").value = cur;
+  const sel = $("content-select");
+  if (!sel) return;
+  const fam = st.fam;
+  const lang = st.lang || "vi";
+  const cur = sel.value;
+  if (!fam) {
+    sel.innerHTML = `<option value="">— Chọn tuyến trước —</option>`;
+    sel.disabled = true;
+    if (st.content) pickContent("");
+    return;
+  }
+  const rows = st.items.filter((c) => c.status !== "archived" && c.family === fam && (c.language || "vi") === lang);
+  sel.disabled = false;
+  sel.innerHTML = `<option value="">${rows.length ? "— Chọn kịch bản —" : "— Chưa có kịch bản —"}</option>` + rows.map((c) =>
+    `<option value="${esc(c.id)}">${esc(c.title)}${Object.keys(c.voices || {}).length ? " 🎙" : ""}${c.status === "draft" ? " · nháp" : ""}</option>`).join("");
+  const keep = rows.some((c) => c.id === cur);
+  sel.value = keep ? cur : "";
+  if (!keep && st.content) pickContent("");
+}
+
+function focusSaved(item) {
+  if (!item) return;
+  st.fam = FAM[item.family] ? item.family : st.fam;
+  st.lang = LANG_NAMES[item.language] ? item.language : "vi";
+  $("fam-select").value = st.fam || "";
+  $("lang-select").value = st.lang;
+  contentOptions();
+  $("content-select").value = item.id;
+  pickContent(item.id);
 }
 
 function voiceStale() {
@@ -358,9 +380,7 @@ async function saveNewScript() {
       throw new Error(typeof d === "string" ? d : (Array.isArray(d) ? (d[0]?.msg || "dữ liệu không hợp lệ") : res.statusText));
     }
     st.items = [r, ...st.items.filter((x) => x.id !== r.id)];
-    contentOptions();
-    $("content-select").value = r.id;
-    pickContent(r.id);
+    focusSaved(r);
     $("add-script-form").classList.add("hidden");
     $("as-script").value = "";
     toast("Đã lưu kịch bản vào Kho content", false);
@@ -459,9 +479,7 @@ async function aiWrite(btn) {
     const r = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(r.detail || res.statusText);
     st.items = [r, ...st.items.filter((x) => x.id !== r.id)];
-    contentOptions();
-    $("content-select").value = r.id;
-    pickContent(r.id);
+    focusSaved(r);
     const src = r.research?.sources || [];
     const refs = r.source_refs || [];
     const nLink = refs.filter((x) => x.type === "link").length;
@@ -606,9 +624,7 @@ async function remixWrite(btn) {
     const item = await api.remixWrite({ clip_id: id, family: $("rmx-family").value, topic, angle: $("rmx-angle").value,
       sku: $("product-select").value || "", note: $("rmx-note").value.trim() });
     st.items = [item, ...st.items.filter((x) => x.id !== item.id)];
-    contentOptions();
-    $("content-select").value = item.id;
-    pickContent(item.id);
+    focusSaved(item);
     const m = item.remix || {};
     hint.innerHTML = `✓ Đã viết <b>${esc(item.title)}</b> · lưu nháp trong Kho content · ${m.lines_matched || 0}/${m.lines || 0} câu chiếu đúng đoạn video gốc`
       + ((item.script || "").includes("[CẦN XÁC NHẬN") ? ` · <span style="color:var(--warn)">còn chỗ [CẦN XÁC NHẬN], sửa trong lời trước khi dựng</span>` : "");
@@ -1374,22 +1390,28 @@ export function paintScriptAudio(force = false) {
 }
 
 export async function initScriptPanel(signal) {
-  Object.assign(st, { items: [], content: null, voice: null, scriptAtVoice: "", lang: "vi", trSeq: 0, a4: null,
+  Object.assign(st, { items: [], content: null, voice: null, scriptAtVoice: "", fam: "", lang: "vi", trSeq: 0, a4: null,
     rmx: [], rmxLoaded: false, rmxWait: 0, signal });
   combo($("product-select"), { favoritesKey: "sku", favoritesUrl: "/api/v1/me/favorite-skus" });
   // Load yêu thích của user hiện tại (store in-memory, dropdown tự re-render khi có).
   import("./combo.js").then(({ FavoritesStore }) => FavoritesStore.load("sku", "/api/v1/me/favorite-skus")).catch(() => {});
   combo($("content-select"));
   combo($("template-select"));
+  $("fam-select").addEventListener("change", (e) => { st.fam = e.target.value; contentOptions(); });
   $("content-select").addEventListener("change", (e) => pickContent(e.target.value));
   $("add-script-btn").addEventListener("click", () => {
     const f = $("add-script-form");
     f.classList.toggle("hidden");
-    if (!f.classList.contains("hidden")) { $("as-lang").value = st.lang || "vi"; $("as-script").focus(); }
+    if (!f.classList.contains("hidden")) {
+      if (st.fam) $("as-family").value = st.fam;
+      $("as-lang").value = st.lang || "vi";
+      $("as-script").focus();
+    }
   });
   $("as-cancel").addEventListener("click", () => { $("add-script-form").classList.add("hidden"); $("as-script").value = ""; $("as-hint").textContent = ""; });
   $("as-save").addEventListener("click", saveNewScript);
-  $("lang-select").addEventListener("change", (e) => { st.lang = e.target.value; st.voice = null; applyLang(); });
+  $("lang-select").addEventListener("change", (e) => { st.lang = e.target.value; st.voice = null; contentOptions(); applyLang(); });
+  contentOptions();
   $("script-input").addEventListener("input", paintVoice);
   $("product-select").addEventListener("change", () => { showSteps(); });
   $("template-select").addEventListener("change", () => { st.a4 = null; showSteps(); });
@@ -1480,7 +1502,7 @@ export async function initScriptPanel(signal) {
     contentOptions();
     const want = new URLSearchParams(location.search).get("content");
     const picked = want && st.items.find((c) => c.id === want);
-    if (picked) pickContent(picked.id);
+    if (picked) focusSaved(picked);
   }).catch(() => { st.items = []; contentOptions(); });
   api.contentTeams().then((ti) => {                  // Studio dùng Kho team của chính team người viết (admin: không dùng)
     const box = $("aiw-team");

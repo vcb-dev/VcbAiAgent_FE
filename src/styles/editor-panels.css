@@ -11,12 +11,13 @@
 .hint.warn { color: var(--warn, #b7791f); }
 .primary { width: 100%; margin-top: 4px; background: var(--ink); color: var(--bg); border: 0; border-radius: 10px; padding: 11px; font-weight: 600; cursor: pointer; }
 .step-card { border: 1px solid var(--line); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
-.script-pick { display: flex; gap: 6px; }
+.script-filters, .script-pick { display: flex; gap: 6px; }
+.script-filters select { width: auto; flex: 1; min-width: 0; }
 .add-script-btn { width: 100%; margin-top: 6px; }
 .add-script { margin-top: 6px; }
 .add-script #as-script { width: 100%; resize: vertical; }
 .script-pick > .combo { flex: 1; min-width: 0; }
-.script-pick #lang-select { width: auto; flex: 0 0 auto; }
+.combo-btn:disabled { opacity: .65; cursor: default; }
 .combo { position: relative; min-width: 0; width: 100%; }
 .combo-native { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; margin: 0; padding: 0; border: 0; }
 .combo-btn { width: 100%; min-height: 36px; display: flex; align-items: center; gap: 8px; text-align: left;
