@@ -250,6 +250,20 @@ function sourcesBox(c) {
     <p class="small muted" style="margin:6px 0 0">Dữ kiện lấy từ bài viết tay và link trong Kho vẫn cần xác minh trước khi duyệt.</p></details>`;
 }
 
+// Bản sửa (Claude sửa bài qua MCP): bài đã duyệt được sửa thành nháp mới có revised_from; duyệt nháp đó thì bài cũ
+// chuyển lưu trữ (server làm, khi người duyệt là leader team của bài cũ hoặc admin). Bài nháp sửa ngay trên bài: revisions.
+function revisionBox(c) {
+  const from = c?.revised_from && data.items.find((x) => x.id === c.revised_from);
+  const log = c?.revisions || [];
+  const why = c?.revision?.yeu_cau;
+  const head = c?.revised_from ? `<div class="small"><b>Bản sửa</b> của bài ${from ? `<button type="button" class="linkbtn" data-open="${esc(from.id)}">“${esc(from.title)}”</button>` : `<span class="mono">${esc(c.revised_from)}</span>`}${why ? ` · yêu cầu: ${esc(why)}` : ""}
+    ${c.status === "draft" ? `<br><span class="muted">Duyệt bản này thì bài cũ chuyển sang lưu trữ (khi bạn là leader team của bài cũ hoặc admin). Video đã dựng từ bài cũ giữ nguyên.</span>` : ""}</div>` : "";
+  const next = c?.superseded_by && data.items.find((x) => x.id === c.superseded_by);
+  const gone = c?.superseded_by ? `<div class="small"><b>Đã lưu trữ:</b> thay bằng bản sửa ${next ? `<button type="button" class="linkbtn" data-open="${esc(next.id)}">“${esc(next.title)}”</button>` : `<span class="mono">${esc(c.superseded_by)}</span>`}</div>` : "";
+  const list = log.length ? `<details><summary class="small muted">Đã sửa ${log.length} lần</summary><ul class="small" style="margin:6px 0 0;padding-left:18px">${log.slice().reverse().map((r) =>
+    `<li><span class="mono">${esc(dayTime(r.at))}</span>${r.by ? ` · ${esc(r.by)}` : ""} · ${esc(r.yeu_cau || "")}${r.truoc?.title ? `<br><span class="muted">Trước: “${esc(r.truoc.title)}”</span>` : ""}</li>`).join("")}</ul></details>` : "";
+  return gone || head || list ? `<div style="display:flex;flex-direction:column;gap:6px">${gone}${head}${list}</div>` : "";
+}
 function flagsBox(c) {
   const fl = c?.flags || [];
   if (!fl.length) return "";
@@ -491,6 +505,7 @@ function reviewModal() {
           ${draft ? '<span class="chip warn">Nháp</span>' : '<span class="chip ok">Đã duyệt</span>'}</div>
         <h2 id="ct-rev-title">${esc(c.title)}</h2>
         ${pendBox(c)}
+        ${revisionBox(c)}
         ${btBox(c)}
         ${draft ? readScript(c) : `<div class="read-script">${(c.script || "").split(/\n+/).filter(Boolean).map((l) => `<p>${hl(l, c)}</p>`).join("")}</div>`}
         ${flagsBox(c)}
@@ -519,6 +534,7 @@ function reviewDetail(c) {
     <div class="dt-body">
       <p class="muted small" style="margin:0">${ok ? "Đọc hết bài. Ấn Duyệt mới chia công đoạn, voice và tạo video." : WAIT_TIP}</p>
       ${pendBox(c)}
+      ${revisionBox(c)}
       ${btBox(c)}
       ${readScript(c)}
       ${flagsBox(c)}
@@ -628,10 +644,11 @@ function detail(c) {
   }).join("");
   const otherLangs = langs.filter(([code]) => code !== (c.language || "vi") && !(c.voices || {})[code]);
   return `<div class="dt-head"><span style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">${famTag(c.family)}<span class="muted small">${topicPath(c)}</span>${ownerTag(c)}
-      ${c.kind ? `<span class="chip">dùng chung · ${esc(c.kind)}</span>` : ""}${c.status === "draft" ? '<span class="chip warn">Nháp</span>' : '<span class="chip ok">Đã duyệt</span>'}</span>
+      ${c.kind ? `<span class="chip">dùng chung · ${esc(c.kind)}</span>` : ""}${c.status === "draft" ? '<span class="chip warn">Nháp</span>' : c.status === "archived" ? '<span class="chip">Lưu trữ</span>' : '<span class="chip ok">Đã duyệt</span>'}</span>
     <h2>${esc(c.title)}</h2></div>
     <div class="dt-body">
       ${pendBox(c)}
+      ${revisionBox(c)}
       ${btBox(c)}
       ${videosBox(c)}
       <div>${lines}</div>
@@ -1281,7 +1298,9 @@ export async function render(view, ctx) {
         if (!nextDraft) reviewOpen = false;
         await reload();
         // bản tin tuyến Claude: server tự dựng video HD; video hiện ở mục "Video đã dựng" của bài khi job đã tạo
-        toast(done?.auto_video ? "Đã duyệt · đang tự dựng video HD" : nextDraft ? "Đã duyệt · sang bài tiếp" : "Đã duyệt kịch bản");
+        const old = done?.retired;
+        toast(old?.archived ? "Đã duyệt · bài cũ chuyển lưu trữ" : old ? `Đã duyệt · bài cũ để nguyên: ${old.why || ""}`
+          : done?.auto_video ? "Đã duyệt · đang tự dựng video HD" : nextDraft ? "Đã duyệt · sang bài tiếp" : "Đã duyệt kịch bản");
         return;
       }
       if (t.dataset.voice) {
