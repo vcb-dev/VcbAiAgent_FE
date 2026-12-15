@@ -1009,6 +1009,25 @@ button.witem:hover { border-color: var(--accent); } .witem.sel { outline: 2px so
 .fscreen .kho-review .kho-reject { display: flex; gap: 8px; margin-top: 8px; }
 .fscreen .kho-review .kho-reject .in { min-height: 34px; }
 .fscreen #fgrid:has(> .kho-empty) { flex: 1; display: flex; align-items: center; justify-content: center; }
+.fscreen .kho-hook { display: grid; grid-template-columns: 300px minmax(0, 1fr); min-height: 62vh; }
+.fscreen .kho-hook-side { border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+.fscreen .kho-hook-form { display: flex; flex-direction: column; gap: 8px; padding: 14px; border-bottom: 1px solid var(--line); }
+.fscreen .kho-hook-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.fscreen .kho-hook-list { display: flex; flex-direction: column; gap: 4px; padding: 8px; overflow: auto; }
+.fscreen .kho-hook-item { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 8px 10px; border: 0; border-radius: 10px; background: transparent; color: inherit; cursor: pointer; }
+.fscreen .kho-hook-item.on { background: var(--chip-bg); }
+.fscreen .kho-hook-view { min-width: 0; padding: 16px; }
+.fscreen .kho-hook-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.fscreen .kho-hook-head p { margin: 4px 0 0; }
+.fscreen .kho-hook-err { margin: 0; color: var(--warn, #9a5b16); font-size: 12px; }
+.fscreen .kho-hook-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; margin-top: 12px; }
+.fscreen .kho-hook-clip { display: flex; flex-direction: column; gap: 6px; }
+.fscreen .kho-hook-clip video { width: 100%; aspect-ratio: 9 / 16; object-fit: cover; border-radius: 10px; background: #111; }
+.fscreen .kho-hook-clip b { display: block; font-size: 13px; }
+@media (max-width: 800px) {
+  .fscreen .kho-hook { grid-template-columns: 1fr; }
+  .fscreen .kho-hook-side { border-right: 0; border-bottom: 1px solid var(--line); }
+}
 .fscreen .kho-empty { max-width: 340px; text-align: center; color: var(--muted); }
 .fscreen .kho-empty b { display: block; color: var(--ink); font-size: 20px; letter-spacing: -.02em; margin-bottom: 8px; }
 .fscreen .kho-empty p { margin: 0; line-height: 1.55; }

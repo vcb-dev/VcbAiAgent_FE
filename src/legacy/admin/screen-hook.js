@@ -1,0 +1,144 @@
+// Kho hook: sản phẩm (mã, tên, ngày VN) và video đẩy lên R2 prefix kho-hook/.
+import { api, esc, media } from "./admin-api.js";
+
+const hook = {
+  products: [],
+  today: "",
+  r2: true,
+  sel: "",
+  loading: false,
+  err: "",
+  busy: "",
+  note: "",
+  draft: { sku: "", name: "" },
+};
+
+const vnDate = (iso) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ""));
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : (iso || "");
+};
+
+const sizeOf = (n) => {
+  const b = Number(n) || 0;
+  if (b < 1024) return `${b} B`;
+  if (b < 1024 * 1024) return `${(b / 1024).toFixed(0)} KB`;
+  return `${(b / (1024 * 1024)).toFixed(1)} MB`;
+};
+
+export const hookCount = () => hook.products.length;
+
+export async function loadHook() {
+  hook.loading = true;
+  try {
+    const data = await api.hook();
+    hook.products = data.products || [];
+    hook.today = data.today || "";
+    hook.r2 = data.r2 !== false;
+    hook.err = "";
+    if (!hook.products.some((p) => p.id === hook.sel)) hook.sel = hook.products[0]?.id || "";
+  } catch (e) {
+    hook.err = e.message || "Không tải được Kho hook";
+  }
+  hook.loading = false;
+}
+
+const current = () => hook.products.find((p) => p.id === hook.sel) || null;
+
+export function hookBody() {
+  const day = vnDate(hook.today);
+  const list = hook.products.map((p) => `<button type="button" class="kho-hook-item${p.id === hook.sel ? " on" : ""}" data-hook-id="${esc(p.id)}">
+      <b>${esc(p.sku)}</b><span>${esc(p.name)}</span><span class="muted small">${esc(vnDate(p.added))} · ${(p.clips || []).length} video</span>
+    </button>`).join("");
+  const product = current();
+  const clips = (product?.clips || []).map((c) => `<article class="kho-hook-clip">
+      <video src="${esc(media(`media/${c.key}`))}#t=0.5" muted playsinline preload="metadata"></video>
+      <span><b>${esc(c.name)}</b><span class="muted small">${esc(sizeOf(c.bytes))} · ${esc(vnDate(c.added))}</span></span>
+    </article>`).join("");
+  const main = !product
+    ? `<div class="kho-empty"><b>${hook.loading ? "Đang tải Kho hook…" : "Chưa có sản phẩm"}</b><p>Nhập mã và tên bên trái. Ngày thêm lấy theo hôm nay ở Việt Nam, và R2 tạo folder đúng mã, tên, ngày đó.</p></div>`
+    : `<div class="kho-hook-main">
+        <div class="kho-hook-head">
+          <div><b>${esc(product.sku)} · ${esc(product.name)}</b>
+            <p class="muted small">Folder R2 · kho-hook/${esc(product.folder)}/</p></div>
+          <label class="btn pri ${hook.busy ? "is-busy" : ""}">Tải video lên
+            <input id="hook-file" type="file" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.m4v,.mkv,.webm" multiple ${hook.busy ? "disabled" : ""} hidden>
+          </label>
+        </div>
+        <p id="hook-note" class="muted small">${esc(hook.note)}</p>
+        ${clips ? `<div class="kho-hook-grid">${clips}</div>` : `<div class="kho-empty"><b>Chưa có video</b><p>Bấm Tải video lên. File lưu vào folder R2 của sản phẩm này.</p></div>`}
+      </div>`;
+  return `<div class="kho-hook">
+    <aside class="kho-hook-side">
+      <form class="kho-hook-form" autocomplete="off">
+        <b>Thêm sản phẩm</b>
+        <label>Mã sản phẩm<input id="hook-sku" class="in" maxlength="40" value="${esc(hook.draft.sku)}" placeholder="N620112"></label>
+        <label>Tên sản phẩm<input id="hook-name" class="in" maxlength="120" value="${esc(hook.draft.name)}" placeholder="Nhẫn Horus"></label>
+        <label>Ngày thêm<input class="in" value="${esc(day || "theo giờ Việt Nam")}" readonly></label>
+        <button class="btn pri" type="button" data-hook-add ${hook.busy ? "disabled" : ""}>Thêm sản phẩm</button>
+        ${hook.err ? `<p class="kho-hook-err">${esc(hook.err)}</p>` : ""}
+        ${hook.r2 ? "" : `<p class="kho-hook-err">Chưa có khoá R2 nên chưa tạo được folder.</p>`}
+      </form>
+      <div class="kho-hook-list">${list || `<p class="muted small">Chưa có sản phẩm.</p>`}</div>
+    </aside>
+    <section class="kho-hook-view">${main}</section>
+  </div>`;
+}
+
+export async function hookClick(e, paint) {
+  const pick = e.target.closest("[data-hook-id]");
+  if (pick) {
+    hook.sel = pick.dataset.hookId;
+    hook.err = "";
+    hook.note = "";
+    paint();
+    return true;
+  }
+  if (!e.target.closest("[data-hook-add]")) return false;
+  const sku = document.querySelector("#hook-sku")?.value || "";
+  const name = document.querySelector("#hook-name")?.value || "";
+  hook.draft = { sku, name };
+  hook.err = "";
+  hook.busy = "add";
+  paint();
+  try {
+    const res = await api.hookProduct({ sku: sku.trim(), name: name.trim() });
+    const product = res.product;
+    if (product) {
+      hook.products = [product, ...hook.products.filter((p) => p.id !== product.id)];
+      hook.sel = product.id;
+      hook.draft = { sku: "", name: "" };
+    }
+  } catch (err) {
+    hook.err = err.message || "Không thêm được sản phẩm";
+  }
+  hook.busy = "";
+  paint();
+  return true;
+}
+
+export async function hookFiles(list, paint) {
+  const product = current();
+  const files = [...(list || [])];
+  if (!product || !files.length) return;
+  hook.busy = product.id;
+  hook.err = "";
+  try {
+    for (const file of files) {
+      hook.note = `Đang tải ${file.name}`;
+      const note = document.querySelector("#hook-note");
+      if (note) note.textContent = hook.note;
+      const clip = await api.hookUpload(file, product.id, ({ pct }) => {
+        hook.note = `Đang tải ${file.name} · ${pct}%`;
+        const n = document.querySelector("#hook-note");
+        if (n) n.textContent = hook.note;
+      });
+      if (clip) product.clips = [clip, ...(product.clips || []).filter((c) => c.id !== clip.id)];
+    }
+    hook.note = "";
+  } catch (err) {
+    hook.err = err.message || "Không lưu được video lên R2";
+    hook.note = "";
+  }
+  hook.busy = "";
+  paint();
+}
