@@ -353,7 +353,10 @@ async function saveNewScript() {
     const res = await fetch("/api/content", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ family, language, script, title, loose_topic: true }) });
     const r = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(r.detail || res.statusText);
+    if (!res.ok) {
+      const d = r.detail;
+      throw new Error(typeof d === "string" ? d : (Array.isArray(d) ? (d[0]?.msg || "dữ liệu không hợp lệ") : res.statusText));
+    }
     st.items = [r, ...st.items.filter((x) => x.id !== r.id)];
     contentOptions();
     $("content-select").value = r.id;
