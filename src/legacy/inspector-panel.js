@@ -30,7 +30,7 @@ async function uploadSource(part, shot, file, btnEl) {
     const clip = await api.upload(file, onProg, { craftStep: part.craft_step || "", productSet: store.job?.sku || "" });
     store.busy = "Đang xử lý source…"; emit();
     store.boot.library.unshift(clip);
-    const job = await api.select(store.job.id, { part_id: part.part_id, shot_index: shot.index, option: { kind: "clip", clip_id: clip.id, manual: true } });
+    const job = await api.select(store.job.id, { part_id: part.part_id, shot_index: shot.index, option: { kind: "clip", clip_id: clip.id, manual: true, whole_part: true } });
     ok = true;
     return job;
   });
