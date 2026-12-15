@@ -71,8 +71,14 @@ textarea { resize: vertical; line-height: 1.55; }
 #sub-drag { position: absolute; transform: translate(-50%, -100%); z-index: 6; max-width: 54%; box-sizing: border-box;
   padding: 0.18em 0.42em; border-radius: 0.2em; text-align: center; line-height: 1.25; font-weight: 600; color: #fff;
   background: rgba(0,0,0,.82); cursor: grab; user-select: none; touch-action: none; }
-#sub-drag.outline, #sub-drag.kenh { background: transparent; text-shadow: 0 0 2px #000, 0 1px 2px #000, 0 0 8px #000; }
+#sub-drag.white { color: #161616; background: #fff; }
+#sub-drag.yellow { color: #161616; background: #ffe14a; }
 #sub-drag.gold { color: #ffe566; background: rgba(0,0,0,.86); }
+#sub-drag.outline, #sub-drag.kenh { background: transparent; text-shadow: 0 0 2px #000, 0 1px 2px #000, 0 0 8px #000; }
+#sub-drag.stroke_yellow { color: #ffe14a; background: transparent; text-shadow: 0 0 2px #000, 0 1px 2px #000, 0 0 8px #000; }
+#sub-drag.shadow { background: transparent; text-shadow: 0 2px 8px rgba(0,0,0,.9); }
+#sub-drag.plain { background: transparent; text-shadow: none; }
+#sub-drag.ink { color: #161616; background: transparent; text-shadow: none; }
 #sub-drag.dragging { cursor: grabbing; box-shadow: 0 0 0 2px #ffd54a; }
 .player-bar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding: 8px 14px; background: var(--stage); }
 .bar-right { justify-self: end; display: flex; align-items: center; gap: 6px; }

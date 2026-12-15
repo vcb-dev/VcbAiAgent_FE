@@ -64,14 +64,20 @@ export function renderTextTab(s) {
     </button>`;
   }).join("");
 
-  return `<div class="sec"><div class="sec-title">Chữ trên video</div>${toggle(s, "subtitles", "Hiện phụ đề", "Tắt là bỏ chữ khỏi video")}
+  return `<div class="sec"><div class="sec-title">Chữ trên video</div>${toggle(s, "subtitles", "Hiện phụ đề", "Tắt là ẩn dòng chữ trên preview")}
       ${on ? "" : `<p class="hint">Phụ đề đang tắt. Bật lại để chỉnh nền, màu, cỡ và phông chữ.</p>`}
       <div style="${on ? "" : "opacity:.45;pointer-events:none"}">
         <div class="opt-grid" style="margin-top:8px">
-          ${opt(s, "subtitle_style", "box", "Nền đen · chữ trắng", "hộp như CapCut")}
-          ${opt(s, "subtitle_style", "outline", "Chữ trắng · viền đen", "không nền")}
-          ${opt(s, "subtitle_style", "gold", "Nền đen · chữ vàng", "chữ đậm")}
-          ${opt(s, "subtitle_style", "kenh", "Chuẩn kênh", "trắng viền mảnh · 4–8 từ")}
+          ${opt(s, "subtitle_style", "box", "Nền đen", "chữ trắng")}
+          ${opt(s, "subtitle_style", "white", "Nền trắng", "chữ đen")}
+          ${opt(s, "subtitle_style", "yellow", "Nền vàng", "chữ đen")}
+          ${opt(s, "subtitle_style", "gold", "Nền đen", "chữ vàng")}
+          ${opt(s, "subtitle_style", "outline", "Viền đen", "chữ trắng · không nền")}
+          ${opt(s, "subtitle_style", "stroke_yellow", "Viền đen", "chữ vàng · không nền")}
+          ${opt(s, "subtitle_style", "shadow", "Đổ bóng", "chữ trắng · không nền")}
+          ${opt(s, "subtitle_style", "plain", "Không nền", "chữ trắng")}
+          ${opt(s, "subtitle_style", "ink", "Không nền", "chữ đen")}
+          ${opt(s, "subtitle_style", "kenh", "Chuẩn kênh", "trắng viền mảnh")}
         </div>
         <div class="opt-grid" style="margin-top:8px">
           ${opt(s, "subtitle_size", "sm", "Cỡ nhỏ", "")}

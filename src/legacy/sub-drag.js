@@ -2,10 +2,12 @@
 // thả ra là nó nằm ở đó. Không dựng lại video — vị trí chỉ lưu để lần xuất sau cháy đúng chỗ.
 import { api } from "./api-client.js";
 import { store, toast } from "./editor-store.js";
+import { SUBTITLE_FONTS } from "./library-option-tabs.js";
 
 const X0 = 360, Y0 = 1280 - 150;              // mặc định A4: giữa ngang, đáy chữ cách chân 150px
 const CLX = [90, 630], CLY = [180, 1250];     // giữ phụ đề trong khung an toàn
 const SUB_PX = { sm: 32, md: 40, lg: 52 };
+const SUB_STYLES = ["box", "white", "yellow", "gold", "outline", "stroke_yellow", "shadow", "plain", "ink", "kenh"];
 const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
 const isA4 = () => (store.job?.template_id || "").toUpperCase().startsWith("A4");
 
@@ -40,8 +42,10 @@ export function syncSubDrag() {
     wireDrag(h, wrap, v);
   }
   const style = store.job?.settings?.subtitle_style || "box";
-  h.classList.remove("box", "outline", "gold", "kenh");
-  h.classList.add(style);
+  h.classList.remove(...SUB_STYLES);
+  h.classList.add(SUB_STYLES.includes(style) ? style : "box");
+  const font = SUBTITLE_FONTS.find(([id]) => id === (store.job?.settings?.subtitle_font || "be-vietnam-pro")) || SUBTITLE_FONTS[0];
+  h.style.fontFamily = font[2];
   h.style.display = "";
   if (!dragging && cue) {
     h.textContent = cue.text || "";
