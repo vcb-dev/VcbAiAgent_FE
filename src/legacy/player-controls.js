@@ -21,7 +21,7 @@ export function initPlayer(signal) {
     $("play-btn").textContent = v.paused ? "▶" : "❚❚";
     // Source preview uses the clip's own seconds. The timeline line stays on the shot that was clicked.
     if (!v.dataset.slipSrc) updatePlayhead(t);
-    syncSubDrag();                              // tay nắm kéo phụ đề bám theo keyframe tại thời điểm đang phát
+    syncSubDrag();                              // dòng phụ đề trên preview bám câu đang phát và vị trí đã kéo
   };
   ["timeupdate", "play", "pause", "loadedmetadata", "emptied"].forEach((ev) => v.addEventListener(ev, sync));
   $("play-btn").addEventListener("click", () => togglePlay());
@@ -129,5 +129,5 @@ export function renderPlayer(s) {
     s.seekTo = null;
   }
   $("render-meta").textContent = r?.status === "done" ? `bản ${r.revision} · ${r.quality === "preview" ? "nháp" : "HD"}` : "";
-  syncSubDrag();                                // hiện / ẩn + đặt lại tay nắm kéo phụ đề theo bản render mới
+  syncSubDrag();                                // hiện dòng phụ đề kéo được khi đã có bản xem
 }
