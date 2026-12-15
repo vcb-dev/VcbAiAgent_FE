@@ -162,6 +162,10 @@ export const api = {
   contentDelete: (id) => call(`/api/content/${encodeURIComponent(id)}`, { method: "DELETE" }),
   // video đã dựng từ bài (mới nhất trước): trạng thái dựng, file đã xuất, lần duyệt cuối
   contentVideos: (id) => call(`/api/content/${encodeURIComponent(id)}/videos`),
+  // leader trả bài về kèm góp ý (note rỗng = rút góp ý); Claude của người viết sửa theo
+  contentFeedback: (id, note) => call(`/api/content/${encodeURIComponent(id)}/feedback`, { method: "POST", body: JSON.stringify({ note }) }),
+  // dựng HD trên cùng job (giữ giọng, cảnh, HuyK nhép miệng của bản nháp)
+  jobRenderHd: (id) => call(`/api/jobs/${encodeURIComponent(id)}/render-hd`, { method: "POST" }),
   stories: () => call("/api/content/stories"),
   storySave: (id, body) => call(id ? `/api/content/stories/${encodeURIComponent(id)}` : "/api/content/stories", { method: id ? "PUT" : "POST", body: JSON.stringify(body) }),
   storyDelete: (id) => call(`/api/content/stories/${encodeURIComponent(id)}`, { method: "DELETE" }),

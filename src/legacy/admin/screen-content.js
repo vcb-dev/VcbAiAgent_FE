@@ -264,6 +264,20 @@ function revisionBox(c) {
     `<li><span class="mono">${esc(dayTime(r.at))}</span>${r.by ? ` · ${esc(r.by)}` : ""} · ${esc(r.yeu_cau || "")}${r.truoc?.title ? `<br><span class="muted">Trước: “${esc(r.truoc.title)}”</span>` : ""}</li>`).join("")}</ul></details>` : "";
   return gone || head || list ? `<div style="display:flex;flex-direction:column;gap:6px">${gone}${head}${list}</div>` : "";
 }
+// Leader trả bài về kèm góp ý: bài hiện "Cần sửa"; người viết sửa tay, hoặc bảo Claude "sửa bài này theo góp ý"
+// (Claude đọc góp ý qua MCP, sửa xong thì góp ý tự đóng). Duyệt bài cũng đóng góp ý.
+function feedbackBox(c) {
+  if (!c || c.status === "archived") return "";
+  const g = c.gop_y?.note ? c.gop_y : null;
+  const mayFb = can(c, "feedback");
+  const band = g ? `<div class="a2-flags"><span class="small"><b>Leader trả về kèm góp ý</b>${g.by ? ` · ${esc(g.by)}` : ""}${g.at ? ` · <span class="mono">${esc(dayTime(g.at))}</span>` : ""}</span>
+    <div class="small" style="white-space:pre-line;margin-top:4px">${esc(g.note)}</div>
+    <div class="small muted" style="margin-top:4px">Sửa tay bằng nút Sửa, hoặc bảo Claude: “sửa bài này theo góp ý của leader”.${mayFb ? ` <button type="button" class="linkbtn" data-fb-clear="${esc(c.id)}">Rút góp ý</button>` : ""}</div></div>` : "";
+  const form = mayFb ? `<details class="ct-fb"><summary class="small muted">${g ? "Sửa góp ý" : "Trả về kèm góp ý"}</summary>
+    <textarea rows="3" maxlength="2000" style="width:100%;margin-top:6px" placeholder="Cần sửa gì: hook, dữ kiện, độ dài, giọng…">${esc(g?.note || "")}</textarea>
+    <div style="display:flex;justify-content:flex-end;margin-top:6px"><button class="btn sm" type="button" data-fb-send="${esc(c.id)}">Gửi góp ý</button></div></details>` : "";
+  return band || form ? `<div style="display:flex;flex-direction:column;gap:6px">${band}${form}</div>` : "";
+}
 function flagsBox(c) {
   const fl = c?.flags || [];
   if (!fl.length) return "";
@@ -421,7 +435,7 @@ function card(c) {
   const lang = itemLang(c);
   return `<button type="button" class="ct-card${openId === c.id ? " sel" : ""}" data-open="${esc(c.id)}">
     <span style="display:flex;align-items:center;gap:8px;width:100%">${famTag(c.family)}<span class="chip mono" title="${esc(countriesOf()[lang] || lang)}">${esc(lang.toUpperCase())}</span><span class="muted small" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(c.topic)}${mainLabel(c) ? ` › ${esc(mainLabel(c))}` : ""}">${topicPath(c)}</span>
-      <span style="flex:1"></span>${pend(c).length ? `<span class="chip bad" title="${PEND_TIP}">Cần xác minh · ${pend(c).length}</span>` : ""}${c.dup_check?.verdict === "warn" ? '<span class="chip warn" title="Bài còn gần nội dung có sẵn: xem mục Kiểm tra trùng">gần bài cũ</span>' : ""}<span class="dot ${c.status === "draft" ? "warn" : "ok"}" title="${c.status === "draft" ? "Nháp" : "Đã duyệt"}"></span></span>
+      <span style="flex:1"></span>${c.gop_y?.note ? `<span class="chip warn" title="${esc(c.gop_y.note)}">Cần sửa</span>` : ""}${pend(c).length ? `<span class="chip bad" title="${PEND_TIP}">Cần xác minh · ${pend(c).length}</span>` : ""}${c.dup_check?.verdict === "warn" ? '<span class="chip warn" title="Bài còn gần nội dung có sẵn: xem mục Kiểm tra trùng">gần bài cũ</span>' : ""}<span class="dot ${c.status === "draft" ? "warn" : "ok"}" title="${c.status === "draft" ? "Nháp" : "Đã duyệt"}"></span></span>
     <span class="ttl">${esc(c.title)}</span>
     <span class="ex">${esc(c.script)}</span>
     <span class="ft"><span>${IC.mic}${v ? `${Math.round(v.duration || 0)}s` : voices.length ? voices.map((l) => l.toUpperCase()).join(" ") : "—"}</span>
@@ -506,6 +520,7 @@ function reviewModal() {
         <h2 id="ct-rev-title">${esc(c.title)}</h2>
         ${pendBox(c)}
         ${revisionBox(c)}
+        ${feedbackBox(c)}
         ${btBox(c)}
         ${draft ? readScript(c) : `<div class="read-script">${(c.script || "").split(/\n+/).filter(Boolean).map((l) => `<p>${hl(l, c)}</p>`).join("")}</div>`}
         ${flagsBox(c)}
@@ -535,6 +550,7 @@ function reviewDetail(c) {
       <p class="muted small" style="margin:0">${ok ? "Đọc hết bài. Ấn Duyệt mới chia công đoạn, voice và tạo video." : WAIT_TIP}</p>
       ${pendBox(c)}
       ${revisionBox(c)}
+      ${feedbackBox(c)}
       ${btBox(c)}
       ${readScript(c)}
       ${flagsBox(c)}
@@ -572,13 +588,18 @@ function videoRow(v) {
   const ex = v.export || {};
   const file = /^https?:\/\//i.test(ex.url || "") ? ex.url : ex.name ? appUrl(`/api/exports/file?name=${encodeURIComponent(ex.name)}`) : "";
   const open = contentOnly ? `/studio?job=${encodeURIComponent(v.job_id)}` : `#/review/${encodeURIComponent(v.job_id)}`;
-  return `<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+  const hd = (r.status === "done" && r.quality === "preview") || r.status === "error";
+  const notes = [...(v.van_de || []).map((x) => `<li style="color:var(--bad)">${esc(x)}</li>`),
+    ...(v.dang_cho || []).map((x) => `<li class="muted">${esc(x)}…</li>`)];
+  return `<div style="display:flex;flex-direction:column;gap:2px"><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
     <span class="chip mono">${esc((v.lang || "vi").toUpperCase())}</span><span class="small muted mono">${esc(dayTime(v.at))}</span>
     <span class="chip ${tone}"${r.error ? ` title="${esc(r.error)}"` : ""}>${esc(label)}</span>${rv ? `<span class="chip ${rv[1]}">${rv[0]}</span>` : ""}
     <span style="flex:1"></span>
-    ${r.status === "done" && r.url ? `<a class="btn sm" href="${esc(media(r.url))}" target="_blank" rel="noopener">Xem</a>` : ""}
+    ${r.status === "done" && r.url ? `<a class="btn sm" href="${esc(v.xem || media(r.url))}" target="_blank" rel="noopener">Xem</a>` : ""}
     ${file ? `<a class="btn sm" href="${esc(file)}" target="_blank" rel="noopener" title="${esc(ex.name || "")}">File HD</a>` : ""}
-    <a class="btn sm" href="${esc(open)}">${contentOnly ? "Mở Studio" : "Mở"}</a></div>`;
+    ${hd ? `<button class="btn sm" type="button" data-vid-hd="${esc(v.job_id)}" title="Dựng HD trên cùng job: giữ giọng, cảnh, HuyK nhép miệng của bản nháp">${r.status === "error" ? "Dựng lại" : "Dựng HD"}</button>` : ""}
+    <a class="btn sm" href="${esc(open)}">${contentOnly ? "Mở Studio" : "Mở"}</a></div>
+    ${notes.length ? `<ul class="small" style="margin:0;padding-left:18px">${notes.join("")}</ul>` : ""}</div>`;
 }
 
 function videosBox(c) {
@@ -649,6 +670,7 @@ function detail(c) {
     <div class="dt-body">
       ${pendBox(c)}
       ${revisionBox(c)}
+      ${feedbackBox(c)}
       ${btBox(c)}
       ${videosBox(c)}
       <div>${lines}</div>
@@ -1276,6 +1298,24 @@ export async function render(view, ctx) {
         if (!next) reviewOpen = false;
         await reload();
         toast("Đã xoá");
+        return;
+      }
+      if (t.dataset.fbSend || t.dataset.fbClear) {
+        const id = t.dataset.fbSend || t.dataset.fbClear;
+        const note = t.dataset.fbSend ? (t.closest(".ct-fb")?.querySelector("textarea")?.value || "").trim() : "";
+        if (t.dataset.fbSend && !note) { toast("Ghi góp ý trước khi gửi", true); return; }
+        t.disabled = true;
+        await api.contentFeedback(id, note);
+        await reload();
+        toast(note ? "Đã trả bài về kèm góp ý" : "Đã rút góp ý");
+        return;
+      }
+      if (t.dataset.vidHd) {
+        t.disabled = true;
+        await api.jobRenderHd(t.dataset.vidHd);
+        if (openId) delete videoCache[openId];
+        syncVideos();
+        toast("Đang dựng HD trên cùng job");
         return;
       }
       if (t.dataset.approve) {
