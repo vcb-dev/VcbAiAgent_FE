@@ -2223,6 +2223,7 @@ export async function render(view, ctx) {
         clearTicks();
       });
       if (next === "hook") loadHook().then(paint).catch(() => {});
+      if (next === "footage") api.librarySkus().then((snap) => { if (applySkuSnap(snap)) paint(); }).catch(() => {});
       return;
     }
     if (st.kho === "hook") {
