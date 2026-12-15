@@ -368,8 +368,10 @@ function clipsOf(lib) {
     return st.folder ? rows.filter((c) => c.folder_id === st.folder) : rows.filter(looseClip);
   }
   if (st.lib === "product" && (!st.sku || !st.origin)) return [];
+  // Đã bấm vào 1 mã sản phẩm (có st.sku) thì xem clip của mã đó theo công đoạn — KHÔNG lọc theo ô tìm kiếm ngoài
+  // (trước đây "da nhay" ăn vào view Thợ xưởng làm trống trơn, tưởng lỗi — user 15/12/2026). Mã vẫn lọc ở danh sách trái.
   return lib.filter((c) => inLib(c) && inGroup(c)
-    && (st.lib === "product" && !st.sku ? true : !q || `${c.name} ${c.description_vi} ${c.step_label || ""} ${STEP_VI[c.craft_step] || ""} ${c.product_set || ""}`.toLowerCase().includes(q)));
+    && (st.lib === "product" ? true : !q || `${c.name} ${c.description_vi} ${c.step_label || ""} ${STEP_VI[c.craft_step] || ""} ${c.product_set || ""}`.toLowerCase().includes(q)));
 }
 function header(lib, src) {
   const n = (k) => {
