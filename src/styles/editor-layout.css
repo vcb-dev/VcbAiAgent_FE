@@ -70,10 +70,11 @@ textarea { resize: vertical; line-height: 1.55; }
 .overlay { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 22px; color: #c9c6c0; background: rgba(10,10,11,.84); }
 #sub-drag { position: absolute; transform: translate(-50%, -100%); z-index: 6; max-width: 54%; box-sizing: border-box;
   padding: 0.18em 0.42em; border-radius: 0.2em; text-align: center; line-height: 1.25; font-weight: 600; color: #fff;
-  background: rgba(0,0,0,.82); cursor: grab; user-select: none; touch-action: none;
-  outline: 1px solid rgba(255,255,255,.85); outline-offset: 2px; }
+  background: rgba(0,0,0,.82); cursor: pointer; user-select: none; touch-action: none; }
+#sub-drag.on, #sub-drag.dragging, #sub-drag.sizing { outline: 1px solid rgba(255,255,255,.9); outline-offset: 2px; cursor: grab; }
 #sub-drag .sd-text { display: block; width: 100%; pointer-events: none; }
-#sub-drag .sd-edge { position: absolute; background: #fff; border: 1px solid #222; border-radius: 2px; z-index: 2; }
+#sub-drag .sd-edge { display: none; position: absolute; background: #fff; border: 1px solid #222; border-radius: 2px; z-index: 2; }
+#sub-drag.on .sd-edge, #sub-drag.sizing .sd-edge { display: block; }
 #sub-drag .sd-edge[data-edge="l"], #sub-drag .sd-edge[data-edge="r"] { width: 7px; height: 18px; top: 50%; cursor: ew-resize; }
 #sub-drag .sd-edge[data-edge="l"] { left: -6px; transform: translateY(-50%); }
 #sub-drag .sd-edge[data-edge="r"] { right: -6px; transform: translateY(-50%); }

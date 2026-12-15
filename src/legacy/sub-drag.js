@@ -95,6 +95,7 @@ function wireDrag(h, wrap, v) {
     const cue = cueAt(v.currentTime || 0);
     if (!cue) return;
     dragging = true;
+    h.classList.add("on");
     mode = e.target.closest?.("[data-edge]")?.dataset.edge || "move";
     h.classList.add(mode === "move" ? "dragging" : "sizing");
     if (!v.paused) v.pause();
@@ -130,6 +131,7 @@ function wireDrag(h, wrap, v) {
   const end = (e) => {
     if (!dragging) return;
     dragging = false;
+    h.classList.add("on");
     h.classList.remove("dragging", "sizing");
     try { h.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
     const box = h._box || base;
@@ -148,4 +150,8 @@ function wireDrag(h, wrap, v) {
   };
   h.addEventListener("pointerup", end);
   h.addEventListener("pointercancel", end);
+  document.addEventListener("pointerdown", (e) => {
+    if (dragging || h.contains(e.target)) return;
+    h.classList.remove("on");
+  });
 }
