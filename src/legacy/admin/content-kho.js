@@ -139,12 +139,13 @@ function card(c) {
 }
 
 function reviewCard(c) {
+  const canReview = isAdmin() || (viewer().leader && viewer().team && c.team === viewer().team);
   return `<article class="cc-card">
     <header><button type="button" class="cc-link" data-cc-open="${esc(c.id)}"><b>${esc(c.title)}</b></button><span class="muted small">${esc([c.owner, c.team].filter(Boolean).join(" · "))}</span></header>
     <span class="cc-where small">${whereHtml(c, legacyName)}</span>
     <p class="cc-item-ex">${esc(c.body)}</p>
     ${clipChip(c.clip)}
-    <span class="cc-acts">
+    <span class="cc-acts" ${canReview ? "" : "hidden"}>
       <button class="btn sm pri" type="button" data-cc-ok="${esc(c.id)}">Duyệt</button>
       <button class="btn sm" type="button" data-cc-no="${esc(c.id)}">Từ chối</button>
     </span>

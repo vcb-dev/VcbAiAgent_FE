@@ -108,7 +108,7 @@ const teamRows = () => (collectRef.teamClips || []).filter((c) => inAdminScope(c
 const treeRows = () => (isTeam() ? teamRows() : collectRows());
 const khoClip = (id) => [...(collectRef.clips || []), ...(collectRef.teamClips || []), ...(collectRef.pending || [])].find((c) => c.id === id);
 const ownClip = (c) => { const v = collectRef.viewer || {}; return (!!v.id && String(c.owner_id || "") === String(v.id)) || (!c.owner_id && !!c.owner && sameVi(c.owner, v.name)); };
-// Quyền giống phía AI (collect_plan.can_place): chủ clip khi chưa vào kho team; leader của team; admin.
+// Quyền hiển thị giống BE (kho-access.canPlace): chủ clip khi chưa vào kho team; leader của team; admin.
 const canPlaceClip = (c) => {
   const v = collectRef.viewer || {};
   return (ownClip(c) && c.place !== "team") || isAdminKho()
@@ -844,7 +844,7 @@ function teamView(lib) {
   const queue = pending.map((c) => {
     const title = fileTitle(c);
     const shot = c.thumb ? thumbImg(c.thumb, c.name) : (c.proxy ? `<video src="${esc(media(c.proxy))}#t=0.5" muted playsinline preload="metadata"></video>` : "");
-    const canReview = v.leader && v.team && c.team === v.team;
+    const canReview = v.admin || (v.leader && v.team && c.team === v.team);
     const ask = !canReview ? "" : st.rejectId === c.id
       ? `<span class="kho-reject"><input id="team-reason" class="in" type="text" maxlength="300" placeholder="Lý do từ chối" aria-label="Lý do từ chối"><button class="btn sm" type="button" id="team-no-ok" data-id="${esc(c.id)}">Gửi</button></span>`
       : `<button class="btn sm pri" type="button" data-team-ok="${esc(c.id)}">Duyệt</button><button class="btn sm" type="button" data-team-no="${esc(c.id)}">Từ chối</button>`;
