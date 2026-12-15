@@ -55,7 +55,7 @@ async function call(path, options = {}) {
     }
     if (!res.ok) {
       let detail = res.statusText;
-      try { detail = (await res.json()).detail || detail; } catch { /* non-JSON body */ }
+      try { const j = await res.json(); detail = j.detail || j.message || detail; } catch { /* non-JSON body */ }
       const error = new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
       error.status = res.status;
       throw error;
@@ -164,6 +164,10 @@ export const api = {
   contentVideos: (id) => call(`/api/content/${encodeURIComponent(id)}/videos`),
   // leader trả bài về kèm góp ý (note rỗng = rút góp ý); Claude của người viết sửa theo
   contentFeedback: (id, note) => call(`/api/content/${encodeURIComponent(id)}/feedback`, { method: "POST", body: JSON.stringify({ note }) }),
+  // khoá Claude (MCP) của chính mình: BE /api/v1/me/agent-keys; khoá chỉ hiện một lần lúc tạo
+  agentKeys: () => call("/api/v1/me/agent-keys"),
+  agentKeyCreate: (name) => call("/api/v1/me/agent-keys", { method: "POST", body: JSON.stringify({ name }) }),
+  agentKeyRevoke: (id) => call(`/api/v1/me/agent-keys/${encodeURIComponent(id)}`, { method: "DELETE" }),
   // dựng HD trên cùng job (giữ giọng, cảnh, HuyK nhép miệng của bản nháp)
   jobRenderHd: (id) => call(`/api/jobs/${encodeURIComponent(id)}/render-hd`, { method: "POST" }),
   stories: () => call("/api/content/stories"),

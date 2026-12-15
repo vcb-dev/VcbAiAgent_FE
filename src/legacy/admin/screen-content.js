@@ -2,6 +2,7 @@
 // Layout: list on the left, the selected script's detail on the right (no drawers).
 import { api, appUrl, esc, media, toast, topicName, topicsForFamily } from "./admin-api.js";
 import * as kho from "./content-kho.js";
+import { openClaudeKeys } from "./claude-keys.js";
 import * as DR from "./date-range.js";
 import { t } from "../i18n.js";
 
@@ -297,7 +298,8 @@ function header() {
   const t = (k, label) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${tab === k}">${label}</button>`;
   const mine = `${t("collect", "Kho sưu tầm")}${t("team", "Kho team")}`;
   if (!data) {
-    return `<header class="ph-bar"><h1>Kho content</h1><div class="seg" role="tablist" aria-label="Mục">${mine}</div><div class="sp"></div></header>`;
+    return `<header class="ph-bar"><h1>Kho content</h1><div class="seg" role="tablist" aria-label="Mục">${mine}</div><div class="sp"></div>
+      <button class="btn" type="button" id="claude-keys" title="Tạo khoá để Claude (MCP) viết, sửa bài và dựng video thay bạn">Kết nối Claude</button></header>`;
   }
   const n = data.items.filter((c) => c.status !== "archived").length;
   return `<header class="ph-bar"><h1>Kho content</h1>
@@ -307,6 +309,7 @@ function header() {
       <button class="btn${btOpen ? " pri" : ""}" type="button" id="bt-toggle" aria-pressed="${btOpen}" title="Cào tin vàng, trang sức hôm nay rồi AI viết bản tin A1, máy kiểm và chấm PAAST">A1 · Bản tin</button>
       <button class="btn" type="button" id="new-manual">+ Viết tay</button>` : ""}
     ${tab === "stories" ? '<button class="btn" type="button" data-st-new>+ Thêm content win</button>' : ""}
+    <button class="btn" type="button" id="claude-keys" title="Tạo khoá để Claude (MCP) viết, sửa bài và dựng video thay bạn">Kết nối Claude</button>
   </header>`;
 }
 
@@ -1227,6 +1230,7 @@ export async function render(view, ctx) {
     const t = e.target.closest("button, [data-close]");
     if (!t) return;
     try {
+      if (t.id === "claude-keys") { openClaudeKeys(); return; }
       if (t.dataset.tab) {
         tab = t.dataset.tab; storyEdit = null;
         if (tab === "topics") { paint(); loadPlan().then(paintTopics); return; }
