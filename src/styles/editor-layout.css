@@ -70,7 +70,16 @@ textarea { resize: vertical; line-height: 1.55; }
 .overlay { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 22px; color: #c9c6c0; background: rgba(10,10,11,.84); }
 #sub-drag { position: absolute; transform: translate(-50%, -100%); z-index: 6; max-width: 54%; box-sizing: border-box;
   padding: 0.18em 0.42em; border-radius: 0.2em; text-align: center; line-height: 1.25; font-weight: 600; color: #fff;
-  background: rgba(0,0,0,.82); cursor: grab; user-select: none; touch-action: none; }
+  background: rgba(0,0,0,.82); cursor: grab; user-select: none; touch-action: none;
+  outline: 1px solid rgba(255,255,255,.85); outline-offset: 2px; }
+#sub-drag .sd-text { display: block; width: 100%; pointer-events: none; }
+#sub-drag .sd-edge { position: absolute; background: #fff; border: 1px solid #222; border-radius: 2px; z-index: 2; }
+#sub-drag .sd-edge[data-edge="l"], #sub-drag .sd-edge[data-edge="r"] { width: 7px; height: 18px; top: 50%; cursor: ew-resize; }
+#sub-drag .sd-edge[data-edge="l"] { left: -6px; transform: translateY(-50%); }
+#sub-drag .sd-edge[data-edge="r"] { right: -6px; transform: translateY(-50%); }
+#sub-drag .sd-edge[data-edge="t"], #sub-drag .sd-edge[data-edge="b"] { width: 18px; height: 7px; left: 50%; cursor: ns-resize; }
+#sub-drag .sd-edge[data-edge="t"] { top: -6px; transform: translateX(-50%); }
+#sub-drag .sd-edge[data-edge="b"] { bottom: -6px; transform: translateX(-50%); }
 #sub-drag.white { color: #161616; background: #fff; }
 #sub-drag.yellow { color: #161616; background: #ffe14a; }
 #sub-drag.gold { color: #ffe566; background: rgba(0,0,0,.86); }

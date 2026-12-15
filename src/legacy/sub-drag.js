@@ -1,20 +1,22 @@
-// Kéo đúng dòng phụ đề trên preview (A4), như CapCut: nhấn giữ dòng chữ đang hiện, kéo ngang / dọc,
-// thả ra là nó nằm ở đó. Không dựng lại video — vị trí chỉ lưu để lần xuất sau cháy đúng chỗ.
+// Kéo phụ đề trên preview (A4) như CapCut: kéo thân khung để đổi chỗ, kéo mép trái/phải để giãn ngang,
+// kéo mép trên/dưới để giãn dọc (cỡ chữ). Thả ra là nằm yên, không dựng lại video.
 import { api } from "./api-client.js";
 import { store, toast } from "./editor-store.js";
 import { SUBTITLE_FONTS } from "./library-option-tabs.js";
 
-const X0 = 360, Y0 = 1280 - 150;              // mặc định A4: giữa ngang, đáy chữ cách chân 150px
-const CLX = [90, 630], CLY = [180, 1250];     // giữ phụ đề trong khung an toàn
+const X0 = 360, Y0 = 1280 - 150;
+const CLX = [90, 630], CLY = [180, 1250];
 const SUB_PX = { sm: 32, md: 40, lg: 52 };
 const SUB_STYLES = ["box", "white", "yellow", "gold", "outline", "stroke_yellow", "shadow", "plain", "ink", "kenh"];
+const W_MIN = 140, W_MAX = 620, FS_MIN = 18, FS_MAX = 120;
 const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
 const isA4 = () => (store.job?.template_id || "").toUpperCase().startsWith("A4");
+const baseFs = () => SUB_PX[store.job?.settings?.subtitle_size || "md"] || 40;
 
 function offsetAt(t) {
   const ks = (store.job?.sub_pos || []).filter((k) => (k.at ?? 0) <= t + 0.01);
   const k = ks.length ? ks[ks.length - 1] : null;
-  return { dx: k?.dx || 0, dy: k?.dy || 0 };
+  return { dx: k?.dx || 0, dy: k?.dy || 0, w: k?.w || 0, fs: k?.fs || 0 };
 }
 
 function cueAt(t) {
@@ -36,8 +38,9 @@ export function syncSubDrag() {
   if (!h) {
     h = document.createElement("div");
     h.id = "sub-drag";
-    h.setAttribute("role", "button");
-    h.title = "Nhấn giữ dòng phụ đề rồi kéo ngang hoặc dọc";
+    h.title = "Kéo khung để đổi chỗ. Kéo mép trái phải để giãn ngang, mép trên dưới để giãn dọc.";
+    h.innerHTML = `<span class="sd-text"></span>`
+      + ["l", "r", "t", "b"].map((edge) => `<i class="sd-edge" data-edge="${edge}"></i>`).join("");
     wrap.appendChild(h);
     wireDrag(h, wrap, v);
   }
@@ -48,7 +51,7 @@ export function syncSubDrag() {
   h.style.fontFamily = font[2];
   h.style.display = "";
   if (!dragging && cue) {
-    h.textContent = cue.text || "";
+    h.querySelector(".sd-text").textContent = cue.text || "";
     place(h, offsetAt(v.currentTime || 0), wrap);
   }
 }
@@ -58,21 +61,31 @@ function place(h, off, wrap) {
   const ry = clamp(Y0 + off.dy, CLY[0], CLY[1]);
   h.style.left = (rx / 720 * 100) + "%";
   h.style.top = (ry / 1280 * 100) + "%";
-  const size = SUB_PX[store.job?.settings?.subtitle_size || "md"] || 40;
-  if (wrap) h.style.fontSize = Math.max(12, wrap.clientHeight * size / 1280) + "px";
+  const size = off.fs || baseFs();
+  if (wrap) h.style.fontSize = Math.max(11, wrap.clientHeight * size / 1280) + "px";
+  if (off.w) {
+    h.style.width = (off.w / 720 * 100) + "%";
+    h.style.maxWidth = "none";
+  } else {
+    h.style.width = "";
+    h.style.maxWidth = "54%";
+  }
 }
 
-function remember(at, dx, dy) {
+function remember(at, box) {
   const job = store.job;
   if (!job) return;
   const kfs = (job.sub_pos || []).filter((k) => Math.abs((k.at ?? -9) - at) > 0.05);
-  kfs.push({ at, dx, dy });
+  const item = { at, dx: box.dx, dy: box.dy };
+  if (box.w) item.w = box.w;
+  if (box.fs) item.fs = box.fs;
+  kfs.push(item);
   kfs.sort((a, b) => a.at - b.at);
   job.sub_pos = kfs;
 }
 
 function wireDrag(h, wrap, v) {
-  let sx = 0, sy = 0, base = { dx: 0, dy: 0 };
+  let sx = 0, sy = 0, base = { dx: 0, dy: 0, w: 0, fs: 0 }, mode = "move";
   const minDx = Math.max(CLX[0] - X0, -400), maxDx = Math.min(CLX[1] - X0, 400);
   const minDy = Math.max(CLY[0] - Y0, -900), maxDy = Math.min(CLY[1] - Y0, 900);
   h.addEventListener("pointerdown", (e) => {
@@ -82,35 +95,55 @@ function wireDrag(h, wrap, v) {
     const cue = cueAt(v.currentTime || 0);
     if (!cue) return;
     dragging = true;
-    h.classList.add("dragging");
+    mode = e.target.closest?.("[data-edge]")?.dataset.edge || "move";
+    h.classList.add(mode === "move" ? "dragging" : "sizing");
     if (!v.paused) v.pause();
     try { h.setPointerCapture(e.pointerId); } catch { /* ignore */ }
     sx = e.clientX; sy = e.clientY;
     base = offsetAt(cue.start);
-    h._dx = base.dx; h._dy = base.dy;
+    if ((mode === "l" || mode === "r") && !base.w) base.w = Math.round(h.offsetWidth / wrap.clientWidth * 720);
+    if ((mode === "t" || mode === "b") && !base.fs) base.fs = baseFs();
+    h._box = { ...base };
     h._at = Number(cue.start) || 0;
   });
   h.addEventListener("pointermove", (e) => {
     if (!dragging) return;
     const r = wrap.getBoundingClientRect();
-    h._dx = Math.round(clamp(base.dx + (e.clientX - sx) / r.width * 720, minDx, maxDx));
-    h._dy = Math.round(clamp(base.dy + (e.clientY - sy) / r.height * 1280, minDy, maxDy));
-    place(h, { dx: h._dx, dy: h._dy }, wrap);
+    const mx = (e.clientX - sx) / r.width * 720;
+    const my = (e.clientY - sy) / r.height * 1280;
+    const box = { ...base };
+    if (mode === "move") {
+      box.dx = Math.round(clamp(base.dx + mx, minDx, maxDx));
+      box.dy = Math.round(clamp(base.dy + my, minDy, maxDy));
+    } else if (mode === "l" || mode === "r") {
+      const grow = mode === "r" ? mx : -mx;
+      box.w = Math.round(clamp(base.w + grow * 2, W_MIN, W_MAX));
+    } else if (mode === "t") {
+      box.fs = Math.round(clamp(base.fs - my, FS_MIN, FS_MAX));
+    } else if (mode === "b") {
+      box.fs = Math.round(clamp(base.fs + my, FS_MIN, FS_MAX));
+      box.dy = Math.round(clamp(base.dy + my, minDy, maxDy));
+    }
+    h._box = box;
+    place(h, box, wrap);
   });
   const end = (e) => {
     if (!dragging) return;
     dragging = false;
-    h.classList.remove("dragging");
+    h.classList.remove("dragging", "sizing");
     try { h.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
-    const dx = h._dx | 0, dy = h._dy | 0;
-    if (dx === base.dx && dy === base.dy) return;
+    const box = h._box || base;
+    if (box.dx === base.dx && box.dy === base.dy && box.w === base.w && box.fs === base.fs) return;
     const at = Math.round((h._at || 0) * 100) / 100;
     const prev = (store.job?.sub_pos || []).map((k) => ({ ...k }));
-    remember(at, dx, dy);
-    api.subPos(store.job.id, { at, dx, dy }).catch((err) => {
+    remember(at, box);
+    const body = { at, dx: box.dx, dy: box.dy };
+    if (box.w) body.w = box.w;
+    if (box.fs) body.fs = box.fs;
+    api.subPos(store.job.id, body).catch((err) => {
       if (store.job) store.job.sub_pos = prev;
       place(h, offsetAt(v.currentTime || 0), wrap);
-      toast(`Không lưu vị trí phụ đề: ${err.message}`);
+      toast(`Không lưu khung phụ đề: ${err.message}`);
     });
   };
   h.addEventListener("pointerup", end);
