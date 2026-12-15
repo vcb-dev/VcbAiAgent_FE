@@ -68,6 +68,28 @@ textarea { resize: vertical; line-height: 1.55; }
 .player-wrap { position: relative; height: 100%; aspect-ratio: 9 / 16; max-width: 100%; background: #000; border-radius: 14px; overflow: hidden; box-shadow: var(--shadow); }
 #player { width: 100%; height: 100%; object-fit: contain; background: #000; }
 .overlay { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 22px; color: #c9c6c0; background: rgba(10,10,11,.84); }
+#sub-drag { position: absolute; transform: translate(-50%, -100%); z-index: 6; max-width: 54%; box-sizing: border-box;
+  padding: 0.18em 0.42em; border-radius: 0.2em; text-align: center; line-height: 1.25; font-weight: 600; color: #fff;
+  background: rgba(0,0,0,.82); cursor: pointer; user-select: none; touch-action: none; }
+#sub-drag.on, #sub-drag.dragging, #sub-drag.sizing { outline: 1px solid rgba(255,255,255,.9); outline-offset: 2px; cursor: grab; }
+#sub-drag .sd-text { display: block; width: 100%; pointer-events: none; }
+#sub-drag .sd-edge { display: none; position: absolute; background: #fff; border: 1px solid #222; border-radius: 2px; z-index: 2; }
+#sub-drag.on .sd-edge, #sub-drag.sizing .sd-edge { display: block; }
+#sub-drag .sd-edge[data-edge="l"], #sub-drag .sd-edge[data-edge="r"] { width: 7px; height: 18px; top: 50%; cursor: ew-resize; }
+#sub-drag .sd-edge[data-edge="l"] { left: -6px; transform: translateY(-50%); }
+#sub-drag .sd-edge[data-edge="r"] { right: -6px; transform: translateY(-50%); }
+#sub-drag .sd-edge[data-edge="t"], #sub-drag .sd-edge[data-edge="b"] { width: 18px; height: 7px; left: 50%; cursor: ns-resize; }
+#sub-drag .sd-edge[data-edge="t"] { top: -6px; transform: translateX(-50%); }
+#sub-drag .sd-edge[data-edge="b"] { bottom: -6px; transform: translateX(-50%); }
+#sub-drag.white { color: #161616; background: #fff; }
+#sub-drag.yellow { color: #161616; background: #ffe14a; }
+#sub-drag.gold { color: #ffe566; background: rgba(0,0,0,.86); }
+#sub-drag.outline, #sub-drag.kenh { background: transparent; text-shadow: 0 0 2px #000, 0 1px 2px #000, 0 0 8px #000; }
+#sub-drag.stroke_yellow { color: #ffe14a; background: transparent; text-shadow: 0 0 2px #000, 0 1px 2px #000, 0 0 8px #000; }
+#sub-drag.shadow { background: transparent; text-shadow: 0 2px 8px rgba(0,0,0,.9); }
+#sub-drag.plain { background: transparent; text-shadow: none; }
+#sub-drag.ink { color: #161616; background: transparent; text-shadow: none; }
+#sub-drag.dragging { cursor: grabbing; box-shadow: 0 0 0 2px #ffd54a; }
 .player-bar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding: 8px 14px; background: var(--stage); }
 .bar-right { justify-self: end; display: flex; align-items: center; gap: 6px; }
 .icon-btn { background: none; border: 0; color: var(--ink); cursor: pointer; font-size: 15px; width: 30px; height: 26px; border-radius: 6px; }

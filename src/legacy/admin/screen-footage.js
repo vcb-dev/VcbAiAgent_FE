@@ -368,8 +368,10 @@ function clipsOf(lib) {
     return st.folder ? rows.filter((c) => c.folder_id === st.folder) : rows.filter(looseClip);
   }
   if (st.lib === "product" && (!st.sku || !st.origin)) return [];
+  // Đã bấm vào 1 mã sản phẩm (có st.sku) thì xem clip của mã đó theo công đoạn — KHÔNG lọc theo ô tìm kiếm ngoài
+  // (trước đây "da nhay" ăn vào view Thợ xưởng làm trống trơn, tưởng lỗi — user 15/12/2026). Mã vẫn lọc ở danh sách trái.
   return lib.filter((c) => inLib(c) && inGroup(c)
-    && (st.lib === "product" && !st.sku ? true : !q || `${c.name} ${c.description_vi} ${c.step_label || ""} ${STEP_VI[c.craft_step] || ""} ${c.product_set || ""}`.toLowerCase().includes(q)));
+    && (st.lib === "product" ? true : !q || `${c.name} ${c.description_vi} ${c.step_label || ""} ${STEP_VI[c.craft_step] || ""} ${c.product_set || ""}`.toLowerCase().includes(q)));
 }
 function header(lib, src) {
   const n = (k) => {
@@ -1056,6 +1058,35 @@ export async function render(view, ctx) {
   ctx.boot = ctx.boot || { library: [] };
   ctx.boot.library = ctx.boot.library || [];
   const pools = new Map();
+  // Cache bucket clip qua reload (RAM pools mất khi reload → phải tải lại 800 clip). TTL ngắn + chặn quota.
+  const POOL_LS = `vcb-lib-v1:${ctx.user?.id || ""}`;
+  const POOL_TTL = 5 * 60 * 1000;          // 5 phút: clip mới không kẹt cache quá lâu
+  const POOL_MAX = 1_200_000;              // ~1.2MB/bucket: to hơn thì để nguyên RAM, không persist (tránh vỡ quota)
+  const poolRead = (key) => {
+    try {
+      const raw = sessionStorage.getItem(`${POOL_LS}:${key}`);
+      if (!raw) return null;
+      const o = JSON.parse(raw);
+      if (o && Date.now() - (o.at || 0) < POOL_TTL && Array.isArray(o.clips)) return o.clips;
+    } catch { /* ignore */ }
+    return null;
+  };
+  const poolWrite = (key, clips) => {
+    try {
+      const body = JSON.stringify({ at: Date.now(), clips });
+      if (body.length > POOL_MAX) return;
+      sessionStorage.setItem(`${POOL_LS}:${key}`, body);
+    } catch { /* quota */ }
+  };
+  const poolDrop = (key) => { try { sessionStorage.removeItem(`${POOL_LS}:${key}`); } catch { /* ignore */ } };
+  const poolClearAll = () => {
+    try {
+      for (let i = sessionStorage.length - 1; i >= 0; i--) {
+        const k = sessionStorage.key(i);
+        if (k && k.startsWith(`${POOL_LS}:`)) sessionStorage.removeItem(k);
+      }
+    } catch { /* ignore */ }
+  };
   const mergeLib = () => {
     const seen = new Set();
     const out = [];
@@ -1118,11 +1149,13 @@ export async function render(view, ctx) {
   };
   const pull = async (key, params) => {
     if (pools.has(key) && (pools.get(key) || []).length) return pools.get(key);
+    const cached = poolRead(key);
+    if (cached && cached.length) { pools.set(key, cached); return cached; }
     for (let i = 0; i < 24; i++) {
       const data = await api.library({ limit: 800, ...params });
       const clips = data.clips || [];
       if (clips.length || !data.pending) {
-        if (clips.length) pools.set(key, clips);
+        if (clips.length) { pools.set(key, clips); poolWrite(key, clips); }
         return clips;
       }
       await new Promise((r) => setTimeout(r, 500));
@@ -1294,6 +1327,7 @@ export async function render(view, ctx) {
       const results = await Promise.all(jobs);
       const missing = results.flatMap((r) => r.missing || []);
       pools.delete(viewKey());
+      poolDrop(viewKey());
       dirtyAt.delete(boardKey());
       st.dirty = false;
       st.boardErr = "";
@@ -2422,6 +2456,7 @@ export async function render(view, ctx) {
   let lastReload = Date.now();
   const reloadLib = async () => {
     pools.clear();
+    poolClearAll();
     await fillView();
     [cov, usage, summary] = await Promise.all([
       api.coverage().catch(() => cov),

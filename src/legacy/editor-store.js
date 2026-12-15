@@ -86,7 +86,25 @@ function poll() {
   }, 1000);
 }
 
-/** Apply a job returned by the server and follow its re-render. */
+const TEXT_KEYS = new Set(["subtitles", "subtitle_style", "subtitle_size", "subtitle_font", "hook_text"]);
+
+/** Kiểu chữ và bật/tắt phụ đề: lưu rồi đổi lớp chữ trên preview, không dựng lại video. */
+async function saveTextSettings(partial) {
+  const job = store.job;
+  if (!job) return;
+  const prev = { ...(job.settings || {}) };
+  job.settings = { ...prev, ...partial };
+  emit();
+  try {
+    const next = await api.settings(job.id, partial);
+    if (store.job?.id === next.id) store.job.settings = { ...(store.job.settings || {}), ...(next.settings || {}) };
+  } catch (err) {
+    if (store.job?.id === job.id) store.job.settings = prev;
+    toast(`Không lưu kiểu chữ: ${err.message}`);
+  }
+  emit();
+}
+
 export function applyJob(job) {
   setJob(job);
   poll();
@@ -153,7 +171,11 @@ export const actions = {
   }),
   choose: (partId, shotIndex, option) => run("Đang thay cảnh", () => api.select(store.job.id, { part_id: partId, shot_index: shotIndex, option })),
   emotion: (partId, emotion) => run("Đang đọc lại giọng HuyK với cảm xúc mới", () => api.emotion(store.job.id, partId, emotion)),
-  settings: (partial) => run(partial.voice ? "Đang đổi giọng đọc" : "Đang áp dụng tùy chọn", () => api.settings(store.job.id, partial)),
+  settings: (partial) => {
+    const textOnly = Object.keys(partial).every((k) => TEXT_KEYS.has(k));
+    if (textOnly) return saveTextSettings(partial);
+    return run(partial.voice ? "Đang đổi giọng đọc" : "Đang áp dụng tùy chọn", () => api.settings(store.job.id, partial));
+  },
   undo: () => run("Đang hoàn tác", () => api.undo(store.job.id)),
   source: (partId, role, craftStep, huykAction, craftOrigin) => run("Đang đổi cảnh source", () => api.setSource(store.job.id, partId, { role, craft_step: craftStep || null, huyk_action: huykAction || null, craft_origin: craftOrigin || null })),
   renderHd: () => run("Đang render bản HD 720×1280", () => api.renderHd(store.job.id)),
