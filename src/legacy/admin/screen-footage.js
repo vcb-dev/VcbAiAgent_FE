@@ -2387,6 +2387,10 @@ export async function render(view, ctx) {
     if (st.menu && !e.target.closest(".kho-menu") && !e.target.closest("[data-card-menu]")) menuClose();
     if (e.target.closest(".kho-menu a")) { setTimeout(() => menuClose(), 0); return; }
     if (e.target.closest("a[data-ext]")) return;           // Mở link: trình duyệt mở tab mới, không mở khung xem
+    if (st.kho === "hook" && e.target.closest("[data-hook-play], [data-hook-close], [data-hook-add], [data-hook-id]")) {
+      const handled = await hookClick(e, paint);
+      if (handled) return;
+    }
     const t = e.target.closest("button, [data-clip], [data-close]");
     if (!t) return;
     // mục trong menu ⋯: đóng menu rồi làm như nút thường (riêng Xoá lần đầu chỉ hỏi lại, menu còn mở)

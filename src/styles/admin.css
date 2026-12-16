@@ -1093,14 +1093,25 @@ button.witem:hover { border-color: var(--accent); } .witem.sel { outline: 2px so
 .fscreen .kho-hook-head .btn { flex: none; }
 .fscreen .kho-hook-stage { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 28px 24px 40px; }
 .fscreen .kho-hook-stage.has-clips { align-items: stretch; justify-content: flex-start; }
-.fscreen .kho-hook-note { margin: 0; align-self: stretch; color: var(--muted); font-size: 13px; }
+.fscreen .kho-hook-note { display: flex; align-items: center; gap: 12px; flex: none; margin: 0; min-width: 0; padding: 10px 22px; border-bottom: 1px solid var(--line); background: var(--chip-bg); color: var(--ink); font-size: 13px; }
+.fscreen .kho-hook-note[hidden] { display: none; }
+.fscreen .kho-hook-note-name { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fscreen .kho-hook-note-pct { flex: none; font: 600 12px var(--mono); color: var(--muted); }
 .fscreen .kho-hook-empty { max-width: 360px; text-align: center; color: var(--muted); }
 .fscreen .kho-hook-empty b { display: block; color: var(--ink); font-size: 16px; font-weight: 650; margin-bottom: 6px; }
 .fscreen .kho-hook-empty p { margin: 0; line-height: 1.55; }
 .fscreen .kho-hook-err { margin: 0; color: var(--warn, #9a5b16); font-size: 12px; }
 .fscreen .kho-hook-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 14px; width: 100%; }
 .fscreen .kho-hook-clip { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.fscreen .kho-hook-clip video { width: 100%; aspect-ratio: 9 / 16; object-fit: cover; border-radius: 12px; background: #111; }
+.fscreen .kho-hook-shot { position: relative; display: block; width: 100%; padding: 0; border: 0; border-radius: 12px; background: #1b1b1f; cursor: pointer; overflow: hidden; }
+.fscreen .kho-hook-shot img, .fscreen .kho-hook-ph { display: block; width: 100%; aspect-ratio: 9 / 16; object-fit: cover; background: #1b1b1f; }
+.fscreen .kho-hook-badge { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 6px 12px; border-radius: 999px; background: rgba(0, 0, 0, .72); color: #fff; font-size: 13px; font-weight: 650; }
+.fscreen .kho-hook-player { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; padding: 24px; }
+.fscreen .kho-hook-scrim { position: absolute; inset: 0; border: 0; background: rgba(0, 0, 0, .55); cursor: pointer; }
+.fscreen .kho-hook-player-box { position: relative; z-index: 1; width: min(420px, 100%); display: flex; flex-direction: column; gap: 10px; }
+.fscreen .kho-hook-player-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: #fff; }
+.fscreen .kho-hook-player-bar b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.fscreen .kho-hook-player-box video { width: 100%; max-height: 78vh; background: #000; border-radius: 12px; }
 .fscreen .kho-hook-clip b { display: block; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 800px) {
   .fscreen .kho-hook { grid-template-columns: 1fr; min-height: 0; height: auto; }
