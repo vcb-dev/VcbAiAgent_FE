@@ -88,6 +88,47 @@ export const api = {
   collection: () => call("/api/v1/kho/media"),
   // place: { family, plan_topic_id, main_topic_id, folder_id? } — chỗ xếp của file (tuyến → chủ đề → main topic →
   // thư mục). title: tên hiển thị của file (mặc định tên file).
+  hook: () => call("/api/hook"),
+  hookProduct: (body) => call("/api/hook/products", { method: "POST", body: JSON.stringify(body) }),
+  hookUpload: async (file, productId, onProgress) => {
+    const CHUNK = 3 * 1024 * 1024;
+    const total = file.size || 1;
+    let uid = "";
+    const post = (off) => new Promise((resolve, reject) => {
+      const last = off + CHUNK >= file.size || !file.size ? 1 : 0;
+      const slice = file.slice(off, off + CHUNK);
+      const xhr = new XMLHttpRequest();
+      const q = new URLSearchParams({ product: uid ? "" : productId, uid, last: String(last) });
+      xhr.open("POST", `/api/hook/uploads?${q}`);
+      xhr.setRequestHeader("X-Filename", encodeURIComponent(file.name));
+      xhr.setRequestHeader("Content-Type", "application/octet-stream");
+      xhr.upload.onprogress = (ev) => {
+        const pct = Math.min(99, Math.round(((off + (ev.loaded || 0)) / total) * 100));
+        onProgress?.({ pct, phase: "up" });
+      };
+      xhr.upload.onload = () => { if (last) onProgress?.({ pct: 100, phase: "save" }); };
+      xhr.onload = () => {
+        let data = {};
+        try { data = JSON.parse(xhr.responseText || "{}"); } catch { data = {}; }
+        if (xhr.status < 200 || xhr.status >= 300) {
+          let detail = data.detail || xhr.statusText || "Tải video thất bại";
+          if (xhr.status === 413) detail = "File quá lớn cho một lần gửi. Thử lại file này.";
+          reject(new Error(typeof detail === "string" ? detail : JSON.stringify(detail)));
+          return;
+        }
+        resolve(data);
+      };
+      xhr.onerror = () => reject(new Error("Mất kết nối khi tải video"));
+      xhr.send(slice);
+    });
+    for (let off = 0; off < file.size || off === 0; off += CHUNK) {
+      const data = await post(off);
+      uid = data.uid || uid;
+      if (data.clip) return data.clip;
+      if (off + CHUNK >= file.size || !file.size) return data.clip || null;
+    }
+    return null;
+  },
   collectionUpload: async (file, place, onProgress, title = "") => {
     const CHUNK = 3 * 1024 * 1024;
     const total = file.size || 1;

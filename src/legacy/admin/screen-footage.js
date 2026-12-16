@@ -1,5 +1,6 @@
 // Kho footage theo mã SP: chọn SKU rồi xếp công đoạn của đúng mã đó (không gộp mọi mã chung một cột).
 import { api, esc, media, thumbImg, toast } from "./admin-api.js";
+import { hookBody, hookClick, hookCount, hookFiles, loadHook } from "./screen-hook.js";
 import { NAME_HELP, NAME_TYPES, buildName, nameHint, parseName } from "./kho-name.js";
 import { pickData as pickContent } from "./content-kho.js";
 import {
@@ -79,6 +80,7 @@ const clipOfPerson = (c, id) => {
 const watchingSelf = () => !st.watchUser || st.watchUser === (collectRef.viewer || {}).id;
 const isCollect = () => st.kho === "collect";
 const isTeam = () => st.kho === "team";
+const isHook = () => st.kho === "hook";
 // Kho sưu tầm / Kho team ảnh, video: Tuyến → Chủ đề → Main topic (chung với Kho content và AI viết).
 const legacyTopic = (id) => (collectRef.topics || []).find((t) => t.id === id)?.name || "Không rõ chủ đề";
 const tree = createTree({ legacyName: legacyTopic });
@@ -385,19 +387,20 @@ function header(lib, src) {
     return lib.filter((c) => libOf(c) === k).length;
   };
   const busy = src.state === "scanning";
-  const skuBrowse = !isCollect() && !isTeam() && st.lib === "product" && !st.origin;
+  const skuBrowse = !isCollect() && !isTeam() && !isHook() && st.lib === "product" && !st.origin;
   const khoSeg = `<div class="seg kho-switch" role="tablist" aria-label="Kho">${[
     ["footage", "Kho footage", ""],
     ["collect", "Kho sưu tầm", String((collectRef.clips || []).length)],
     ["team", "Kho team", String((collectRef.teamClips || []).length)],
+    ["hook", "Kho hook", String(hookCount())],
   ].filter(([k]) => !(st.collectOnly && k === "footage")).map(([k, v, count]) => `<button type="button" role="tab" data-kho="${k}" aria-selected="${st.kho === k}">${v}${count !== "" ? `<span class="n">${count}</span>` : ""}</button>`).join("")}</div>`;
-  const libSeg = isCollect() || isTeam() ? "" : `<div class="kho-libs" role="tablist" aria-label="Kho footage">${Object.entries(LIBS).map(([k, v]) => `<button type="button" role="tab" data-lib="${k}" aria-selected="${st.lib === k}"><span>${v}</span><span class="n">${n(k)}</span></button>`).join("")}</div>`;
+  const libSeg = isCollect() || isTeam() || isHook() ? "" : `<div class="kho-libs" role="tablist" aria-label="Kho footage">${Object.entries(LIBS).map(([k, v]) => `<button type="button" role="tab" data-lib="${k}" aria-selected="${st.lib === k}"><span>${v}</span><span class="n">${n(k)}</span></button>`).join("")}</div>`;
   const adminBar = isCollect() || isTeam() ? `<div class="kho-admin">
       <label>Team<select id="f-team" class="in kho-pick" aria-label="Team"><option value="">Tất cả team</option>${[...new Set((collectRef.people || []).map((p) => p.team).filter(Boolean))].sort((a, b) => a.localeCompare(b, "vi")).map((team) => `<option value="${esc(team)}" ${st.watchTeam === team ? "selected" : ""}>${esc(team)}</option>`).join("")}</select></label>
       <label>Người dùng<select id="f-person" class="in kho-pick" aria-label="Người dùng trong team"><option value="">${st.watchTeam ? `Mọi người trong ${esc(st.watchTeam)}` : "Tất cả người dùng"}</option>${peopleInScope().map((p) => `<option value="${esc(p.id)}" ${st.watchUser === p.id ? "selected" : ""}>${esc(p.name)}${p.id === (collectRef.viewer || {}).id ? " (tôi)" : ""}${p.team && !st.watchTeam ? ` · ${esc(p.team)}` : ""}</option>`).join("")}</select></label>
       <span class="muted small kho-admin-note">Kho dùng chung: ai cũng xem và dùng được; chỉ người lưu (và admin) sửa, xoá.</span>
     </div>` : "";
-  const tools = isCollect() || isTeam()
+  const tools = isHook() ? "" : isCollect() || isTeam()
     ? searchField()
     : `${skuBrowse ? "" : searchField()}<span class="muted small kho-scan-note" title="Phần mềm tự kiểm tra thư mục SOURCE mỗi 10 phút và quét file mới">${src.auto_paused_until ? `Tự quét tạm dừng đến ${src.auto_paused_until}` : "Tự quét · 10 phút"}</span>
     <button class="btn" id="src-scan" type="button" ${busy || !src.exists ? "disabled" : ""} title="${esc(src.source_dir || "")}">${scanLabel(lib, src)}</button>
@@ -1484,6 +1487,10 @@ export async function render(view, ctx) {
     const keepQ = document.activeElement === qEl;
     const qSel = keepQ ? [qEl.selectionStart, qEl.selectionEnd] : null;
     const kho = isCollect() || isTeam();
+    if (isHook()) {
+      el.innerHTML = `${header(lib, src)}<div class="split kho-collect">${hookBody()}</div>`;
+      return;
+    }
     if (kho) {
       tree.capture(el);
       const fe = el.querySelector("#col-folder-name");
@@ -2135,6 +2142,17 @@ export async function render(view, ctx) {
     if (st.sku && !skuRows(lib, covRef).some((r) => r.key === st.sku)) st.sku = "";
     paint();
   });
+  el.addEventListener("change", (e) => {
+    if (e.target.id !== "hook-file") return;
+    const files = e.target.files;
+    hookFiles(files, paint).catch(() => {});
+    e.target.value = "";
+  });
+  el.addEventListener("submit", (e) => {
+    if (!e.target.closest?.(".kho-hook-form")) return;
+    e.preventDefault();
+    hookClick({ target: e.target.querySelector("[data-hook-add]") || e.target }, paint).catch(() => {});
+  });
   el.addEventListener("input", (e) => {
     if (e.target.closest?.("#col-names-form")) {
       if (e.target.matches("[data-nm-all]") && e.target.value) {
@@ -2197,13 +2215,20 @@ export async function render(view, ctx) {
     if (t.dataset.kho) {
       if (st.collectOnly && t.dataset.kho === "footage") return;
       if (t.dataset.kho === st.kho) return;
+      const next = t.dataset.kho;
       go(() => {
-        st.kho = t.dataset.kho;
+        st.kho = next;
         st.folder = ""; st.teamPath = []; st.folderEd = null; st.linkEd = null;
         st.sku = ""; st.origin = ""; st.group = ""; st.cat = ""; st.letter = ""; st.step = ""; st.q = ""; st.shown = 60;
         clearTicks();
       });
+      if (next === "hook") loadHook().then(paint).catch(() => {});
+      if (next === "footage") api.librarySkus().then((snap) => { if (applySkuSnap(snap)) paint(); }).catch(() => {});
       return;
+    }
+    if (st.kho === "hook") {
+      const handled = await hookClick(e, paint);
+      if (handled) return;
     }
     if (t.dataset.lib) {
       go(() => {
