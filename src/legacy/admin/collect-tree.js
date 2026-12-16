@@ -57,6 +57,23 @@ export function addMain(topicId, m) {
   });
 }
 
+/** Đổi tên chủ đề / main topic (admin hoặc người tạo; BE kiểm quyền). Tên mới dùng chung với AI viết. */
+export async function renameTopic(id, name) {
+  const { topic, changed } = await api.contentCollectPlanTopicRename(id, name);
+  setPlan({ ...plan, topics: plan.topics.map((t) => (t.id === id ? { ...t, name: topic.name } : t)) });
+  if (changed) toast(`Đã đổi tên chủ đề thành "${topic.name}"`);
+  return topic;
+}
+
+export async function renameMain(id, name) {
+  const { main, changed } = await api.contentCollectPlanMainRename(id, name);
+  setPlan({ ...plan, topics: plan.topics.map((t) => ({ ...t, main_topics: (t.main_topics || []).map((m) => (m.id === id ? { ...m, name: main.name } : m)) })) });
+  if (changed) toast(`Đã đổi tên main topic thành "${main.name}"`);
+  return main;
+}
+
+const PEN = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l4-1L19 8l-3-3L5 16z"/><path d="M14 7l3 3"/></svg>';
+
 /** Chỗ của bài / clip trên cây. Chủ đề đã tách theo tuyến / main topic đã gộp đi theo bản mới. */
 export function placeOf(c) {
   const f = fams().includes(c.family) ? c.family : "";
@@ -105,7 +122,8 @@ export function whereHtml(c, legacyName = () => "Không rõ chủ đề") {
 
 export function createTree({ legacyName = () => "Không rõ chủ đề" } = {}) {
   // pinned: người dùng đã tự chọn chỗ xem. Chưa chọn thì chỗ xem tự dời sang nơi có mục (dữ liệu có thể về sau lần vẽ đầu).
-  const s = { fam: "", topic: "", main: "", adding: "", addText: "", focus: "", pinned: false };
+  // renaming: { kind: "topic" | "main", id } đang đổi tên tại chỗ; renameText giữ chữ đang gõ khi màn vẽ lại.
+  const s = { fam: "", topic: "", main: "", adding: "", addText: "", focus: "", pinned: false, renaming: null, renameText: "" };
 
   /** Chủ đề hiện ở một tuyến: chủ đề của tuyến, chủ đề chung / đã ngưng nếu có mục ở tuyến này, và chủ đề đang chọn. */
   const topicsIn = (f, count) => {
@@ -174,11 +192,29 @@ export function createTree({ legacyName = () => "Không rõ chủ đề" } = {})
       <button class="btn sm" type="submit">Tạo</button><button class="cc-mini" type="button" data-tree-adding="" aria-label="Huỷ">Huỷ</button></form>`;
   }
 
+  /** Ô đổi tên tại chỗ (thay cho dòng chủ đề / main topic đang đổi). */
+  function renameForm(kind, name) {
+    const topic = kind === "topic";
+    const text = s.renameText !== "" ? s.renameText : name;
+    return `<form id="tree-rename-form" class="cc-add cc-rename${topic ? "" : " is-main"}" data-kind="${kind}" autocomplete="off">
+      <input class="in" id="tree-rename-name" maxlength="${topic ? 80 : 200}" value="${esc(text)}" aria-label="${topic ? "Tên mới của chủ đề" : "Tên mới của main topic"}" autocomplete="off" enterkeyhint="done">
+      <button class="btn sm pri" type="submit">Lưu</button><button class="cc-mini" type="button" data-tree-rename="">Huỷ</button></form>`;
+  }
+  const renameBtn = (kind, x) => `<button type="button" class="cc-mini cc-pen" data-tree-rename="${kind}" data-id="${esc(x.id)}" aria-label="Đổi tên ${kind === "topic" ? "chủ đề" : "main topic"} ${esc(x.name)}" title="Đổi tên (dùng chung với AI viết)">${PEN}</button>`;
+
   function mainList(t, count, editable) {
     const key = `${s.fam}|${t.id}`;
     const mains = mainsOf(t, s.fam, count);
     const none = count.main[`${key}|${NO_MAIN}`] || 0;
-    const row = (id, label, n, extra = "") => `<button type="button" class="cc-main-row${s.main === id ? " on" : ""}" data-tree-main="${esc(id || "*")}" aria-pressed="${s.main === id}"><span class="cc-main-name">${label}</span>${extra}<span class="n">${n}</span></button>`;
+    const btn = (id, label, n, extra = "") => `<button type="button" class="cc-main-row${s.main === id ? " on" : ""}" data-tree-main="${esc(id || "*")}" aria-pressed="${s.main === id}"><span class="cc-main-name">${label}</span>${extra}<span class="n">${n}</span></button>`;
+    // main topic đang chọn: thêm nút đổi tên (admin / người tạo); đang đổi thì thay dòng bằng ô nhập
+    const row = (id, label, n, extra = "") => {
+      const m = mainById.get(id);
+      if (!m || !editable) return btn(id, label, n, extra);
+      if (s.renaming?.kind === "main" && s.renaming.id === id) return renameForm("main", m.name);
+      if (s.main !== id || !m.can_rename || m.status !== "active") return btn(id, label, n, extra);
+      return `<div class="cc-main-wrap on">${btn(id, label, n, extra)}${renameBtn("main", m)}</div>`;
+    };
     const add = editable && LIVE.includes(t.status)
       ? (s.adding === "main" ? quickAdd("main") : '<button type="button" class="cc-mini cc-add-btn" data-tree-adding="main">+ Main topic</button>')
       : "";
@@ -193,7 +229,11 @@ export function createTree({ legacyName = () => "Không rõ chủ đề" } = {})
     const n = count.topic[`${s.fam}|${t.id}`] || 0;
     const chip = t.legacy ? "" : !t.family && t.status === "unclassified" ? '<span class="chip small" title="Chủ đề chung chưa gắn tuyến, dùng được ở mọi tuyến">Mọi tuyến</span>'
       : !LIVE.includes(t.status) ? '<span class="chip small">Đã ngưng</span>' : "";
-    const row = `<button type="button" class="cc-topic${on ? " on" : ""}" data-tree-topic="${esc(t.id || "*")}" aria-pressed="${on}"><span class="cc-topic-name">${esc(t.name)}</span>${chip}<span class="n">${n}</span></button>`;
+    let row = `<button type="button" class="cc-topic${on ? " on" : ""}" data-tree-topic="${esc(t.id || "*")}" aria-pressed="${on}"><span class="cc-topic-name">${esc(t.name)}</span>${chip}<span class="n">${n}</span></button>`;
+    // chủ đề đang chọn: nút đổi tên cạnh dòng (admin / người tạo); đang đổi thì thay dòng bằng ô nhập
+    const renamable = on && editable && !t.legacy && t.can_rename && LIVE.includes(t.status);
+    if (renamable && s.renaming?.kind === "topic" && s.renaming.id === t.id) row = renameForm("topic", t.name);
+    else if (renamable) row = `<div class="cc-topic-row on">${row}<span class="cc-topic-acts">${renameBtn("topic", t)}</span></div>`;
     return on && !t.legacy ? row + mainList(t, count, editable) : row;
   }
 
@@ -218,6 +258,8 @@ export function createTree({ legacyName = () => "Không rõ chủ đề" } = {})
   function capture(root) {
     const add = root.querySelector("#tree-topic-name, #tree-main-name");
     if (add) s.addText = add.value;
+    const ren = root.querySelector("#tree-rename-name");
+    if (ren) s.renameText = ren.value;
   }
 
   function mounted(root) {
@@ -225,14 +267,26 @@ export function createTree({ legacyName = () => "Không rõ chủ đề" } = {})
     const node = root.querySelector(s.focus);
     s.focus = "";
     node?.focus();
+    if (node?.id === "tree-rename-name") node.select();
   }
 
   /** Bấm trên cây. true = chỗ xem đã đổi, cần vẽ lại. */
   function act(t) {
     const d = t.dataset || {};
-    if (d.treeFam) { s.fam = d.treeFam; s.topic = ""; s.main = ""; s.adding = ""; s.addText = ""; s.pinned = true; return true; }
-    if (d.treeTopic) { s.topic = d.treeTopic === "*" ? "" : d.treeTopic; s.main = ""; s.adding = ""; s.addText = ""; s.pinned = true; return true; }
-    if (d.treeMain) { s.main = d.treeMain === "*" ? "" : d.treeMain; s.pinned = true; return true; }
+    if (d.treeFam) { s.fam = d.treeFam; s.topic = ""; s.main = ""; s.adding = ""; s.addText = ""; s.renaming = null; s.pinned = true; return true; }
+    if (d.treeTopic) {
+      const id = d.treeTopic === "*" ? "" : d.treeTopic;
+      if (id !== s.topic) { s.main = ""; s.renaming = null; }
+      s.topic = id; s.adding = ""; s.addText = ""; s.pinned = true; return true;
+    }
+    if (d.treeMain) { s.main = d.treeMain === "*" ? "" : d.treeMain; if (s.renaming?.kind === "main") s.renaming = null; s.pinned = true; return true; }
+    if (d.treeRename !== undefined) {
+      s.renaming = d.treeRename ? { kind: d.treeRename, id: d.id } : null;
+      s.renameText = "";
+      s.adding = "";
+      s.focus = s.renaming ? "#tree-rename-name" : "";
+      return true;
+    }
     if (d.treeAdding !== undefined) {
       s.adding = d.treeAdding;
       s.addText = "";
@@ -251,6 +305,14 @@ export function createTree({ legacyName = () => "Không rõ chủ đề" } = {})
       s.topic = saved.id; s.main = ""; s.adding = ""; s.addText = ""; s.pinned = true;
       return true;
     }
+    if (form.id === "tree-rename-form") {
+      const r = s.renaming;
+      const name = form.querySelector("#tree-rename-name")?.value.trim();
+      if (!r || !name) return false;
+      if (r.kind === "topic") await renameTopic(r.id, name); else await renameMain(r.id, name);
+      s.renaming = null; s.renameText = "";
+      return true;
+    }
     if (form.id === "tree-main-form") {
       const name = form.querySelector("#tree-main-name")?.value.trim();
       if (!name || !s.topic) return false;
@@ -261,7 +323,14 @@ export function createTree({ legacyName = () => "Không rõ chủ đề" } = {})
     return false;
   }
 
-  return { s, ensure, pick, target, canAdd, goTo, crumbs, side, capture, mounted, act, submit };
+  /** Esc: bỏ ô đổi tên / thêm nhanh đang mở. true = đã bỏ, cần vẽ lại. */
+  function escape() {
+    if (!s.renaming && !s.adding) return false;
+    s.renaming = null; s.renameText = ""; s.adding = ""; s.addText = "";
+    return true;
+  }
+
+  return { s, ensure, pick, target, canAdd, goTo, crumbs, side, capture, mounted, act, submit, escape };
 }
 
 // ---------- ô chọn tuyến / chủ đề / main topic (viết mới, sửa, xếp lại) ----------

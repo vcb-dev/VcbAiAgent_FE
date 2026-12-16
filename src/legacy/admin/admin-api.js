@@ -134,6 +134,8 @@ export const api = {
   collectionFolderRename: (id, name) => call(`/api/v1/kho/media/folders/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify({ name }) }),
   collectionFolderDelete: (id) => call(`/api/v1/kho/media/folders/${encodeURIComponent(id)}`, { method: "DELETE" }),
   collectionPlace: (id, body) => call(`/api/v1/kho/media/items/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) }),
+  // khung Sửa: tên, ghi chú, link gốc, tóm tắt, trang nguồn, bản quyền, chỗ xếp trong một lần lưu
+  collectionUpdate: (id, body) => call(`/api/v1/kho/media/items/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) }),
   collectionDelete: (id) => call(`/api/v1/kho/media/items/${encodeURIComponent(id)}`, { method: "DELETE" }),
   collectionLinksAdd: (body) => call("/api/v1/kho/media/links", { method: "POST", body: JSON.stringify(body) }),
   collectionLinkRead: (id) => call(`/api/v1/kho/media/links/${encodeURIComponent(id)}/read`, { method: "POST" }),
@@ -147,6 +149,9 @@ export const api = {
   contentCollectPlan: () => call("/api/v1/kho/plan"),
   contentCollectPlanTopic: (family, name) => call("/api/v1/kho/plan/topics", { method: "POST", body: JSON.stringify({ family, name }) }),
   contentCollectPlanMain: (topicId, name) => call(`/api/v1/kho/plan/topics/${encodeURIComponent(topicId)}/main-topics`, { method: "POST", body: JSON.stringify({ name }) }),
+  // đổi tên chủ đề / main topic (admin hoặc người tạo): dùng chung với AI viết
+  contentCollectPlanTopicRename: (id, name) => call(`/api/v1/kho/plan/topics/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify({ name }) }),
+  contentCollectPlanMainRename: (id, name) => call(`/api/v1/kho/plan/main-topics/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify({ name }) }),
   contentCollectCreate: (body) => call("/api/v1/kho/posts", { method: "POST", body: JSON.stringify(body) }),
   contentCollectUpdate: (id, body) => call(`/api/v1/kho/posts/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) }),
   contentCollectClip: (id, clip) => call(`/api/v1/kho/posts/${encodeURIComponent(id)}/clip`, { method: "POST", body: JSON.stringify({ clip }) }),
