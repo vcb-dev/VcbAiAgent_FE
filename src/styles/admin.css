@@ -830,7 +830,57 @@ button.witem:hover { border-color: var(--accent); } .witem.sel { outline: 2px so
 .fscreen .kho-card .up-lab { font: 700 15px var(--sans); letter-spacing: .02em; }
 .fscreen .kho-card .up-track { height: 5px; border-radius: 99px; background: rgba(255,255,255,.35); overflow: hidden; }
 .fscreen .kho-card .up-bar { display: block; height: 100%; background: #fff; border-radius: 99px; transition: width .12s linear; }
-.fscreen .kho-card .kho-acts { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 10px 10px; }
+/* Thẻ Kho: chân thẻ chỉ có Sửa + ⋯ (thao tác khác trong menu) */
+.fscreen .kho-card .meta { flex: 1 0 auto; align-content: flex-start; }
+.fscreen .kho-card-foot { display: flex; align-items: center; gap: 6px; padding: 0 10px 10px; }
+.fscreen .kho-card-foot .btn.sm { min-height: 32px; }
+.fscreen .kho-edit-btn { padding: 0 10px; gap: 6px; }
+.fscreen .kho-more { margin-left: auto; width: 32px; color: var(--muted); }
+.fscreen .kho-more[aria-expanded="true"] { background: var(--chip-bg); color: var(--ink); border-color: var(--line-2); }
+.fscreen .kho-state { flex: 1 1 100%; font-size: 12px; color: var(--muted); }
+.fscreen .kho-state.is-warn { color: var(--warn); }
+.kho-menu { position: fixed; z-index: 45; display: flex; flex-direction: column; min-width: 224px; max-width: min(300px, calc(100vw - 16px)); padding: 6px;
+  background: var(--pane); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 10px 28px rgba(0,0,0,.22), 0 2px 6px rgba(0,0,0,.08); }
+.kho-mi { display: flex; align-items: center; width: 100%; min-height: 36px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent;
+  color: var(--ink); font: 500 13px var(--sans); text-align: left; text-decoration: none; cursor: pointer; }
+.kho-mi:hover { background: var(--chip-bg); color: var(--ink); }
+.kho-mi:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; background: var(--chip-bg); }
+.kho-mi.is-danger { color: var(--bad); }
+.kho-mi.is-danger:hover, .kho-mi.is-danger[data-armed="1"] { background: var(--bad-soft); color: var(--bad); }
+.kho-menu-sep { margin: 4px 6px; border: 0; border-top: 1px solid var(--line); }
+@media (max-width: 700px) { .kho-mi { min-height: 44px; font-size: 14px; } }
+/* Khung chi tiết: thanh công cụ */
+.fscreen .kho-tools { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.fscreen .kho-tools .btn.sm { gap: 6px; }
+.fscreen .kho-tools .kho-tools-end { margin-left: auto; }
+.fscreen .kho-tools .btn.danger:hover:not(:disabled), .fscreen .kho-tools .btn.danger[data-armed="1"] { background: var(--bad-soft); color: var(--bad); border-color: transparent; }
+.fscreen .kho-note { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Khung Sửa: một chỗ sửa tên, ghi chú, nguồn, chỗ xếp; một nút Lưu dính đáy */
+.fscreen .kho-edit { gap: 18px; padding-bottom: 0; }
+.fscreen .kho-edit-head { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; gap: 12px; align-items: center; }
+.fscreen .kho-edit-shot { position: relative; width: 52px; height: 52px; border-radius: 10px; overflow: hidden; background: var(--thumb); display: grid; place-items: center; }
+.fscreen .kho-edit-shot img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.fscreen .kho-edit-ic { color: var(--muted); display: grid; place-items: center; }
+.fscreen .kho-edit-ic svg { width: 24px; height: 24px; }
+.fscreen .kho-edit-t { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.fscreen .kho-edit-t h2 { margin: 0; font-size: 17px; letter-spacing: -.01em; }
+.fscreen .kho-edit-t span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fscreen .kho-edit-form { display: flex; flex-direction: column; gap: 16px; }
+.fscreen .kho-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.fscreen .kho-field-l { font-size: 13px; font-weight: 600; }
+.fscreen .kho-field small, .fscreen .kho-check small { font-size: 12px; line-height: 1.45; }
+.fscreen .kho-field .kho-name-out { margin: 0; }
+.fscreen .kho-field-warn { color: var(--warn); }
+.fscreen .kho-field .in:focus-visible, .fscreen .kho-edit-place .in:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-color: var(--accent); }
+.fscreen .kho-check { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+.fscreen .kho-check:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.fscreen .kho-check .chk { flex: none; margin-top: 2px; }
+.fscreen .kho-check > span { display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.fscreen .kho-edit-place { display: flex; flex-direction: column; gap: 10px; padding-top: 16px; border-top: 1px solid var(--line); }
+.fscreen .kho-edit-place h3 { margin: 0; font-size: 14px; }
+.fscreen .kho-edit-place .cc-add { padding-bottom: 0; border-bottom: 0; }
+.fscreen .kho-edit-foot { position: sticky; bottom: 0; z-index: 1; display: flex; justify-content: flex-end; gap: 8px; margin: auto -20px 0;
+  padding: 12px 20px calc(12px + env(safe-area-inset-bottom, 0px)); background: var(--pane); border-top: 1px solid var(--line); }
 .cc-kho { flex: 1; display: flex; flex-direction: column; min-height: 0; background: var(--bg); }
 .cc-admin { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; padding: 12px 20px; border-bottom: 1px solid var(--line); background: var(--pane); }
 .cc-admin label { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
@@ -968,6 +1018,17 @@ button.witem:hover { border-color: var(--accent); } .witem.sel { outline: 2px so
 .cc-main-row.on { background: var(--chip-bg); font-weight: 600; }
 .cc-main-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cc-add-btn { align-self: flex-start; }
+/* Đổi tên chủ đề / main topic tại chỗ (admin hoặc người tạo) */
+.cc-pen { width: 28px; height: 28px; padding: 0; display: grid; place-items: center; }
+.cc-pen:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.cc-topic-row.on .cc-topic.on { background: transparent; }
+.cc-main-wrap { display: flex; align-items: center; gap: 2px; border-radius: 8px; }
+.cc-main-wrap.on { background: var(--chip-bg); }
+.cc-main-wrap .cc-main-row { flex: 1 1 auto; min-width: 0; background: transparent; }
+.cc-main-wrap .cc-pen { margin-right: 4px; }
+.cc-rename { padding: 4px 0; border-bottom: 0; }
+.cc-rename .in { min-height: 34px; }
+.cc-rename.is-main { padding: 2px 0; }
 .cc-mains .cc-add { padding: 4px 0 0; border-bottom: 0; }
 .cc-crumb { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .cc-item { width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; }

@@ -1,7 +1,8 @@
 // Kho content: kịch bản (A1–A5 × chủ đề, AI viết hàng loạt, voice), chất liệu thật cho AI kể, chủ đề.
 // Layout: list on the left, the selected script's detail on the right (no drawers).
-import { api, esc, media, toast, topicName, topicsForFamily } from "./admin-api.js";
+import { api, appUrl, esc, media, toast, topicName, topicsForFamily } from "./admin-api.js";
 import * as kho from "./content-kho.js";
+import { openClaudeKeys } from "./claude-keys.js";
 import * as DR from "./date-range.js";
 import { t } from "../i18n.js";
 
@@ -28,6 +29,8 @@ let reviewQueue = [];              // ids from the last "Viết n bài"
 let reviewOpen = false;            // reading modal so new drafts are reviewed before hunting the grid
 let btOpen = false;                // A1 · Bản tin bar shown
 let btInfo = null;                 // GET /api/a1-ban-tin (recent news, models, seconds)
+const videoCache = {};             // content id -> { at, list, error }: GET /api/content/{id}/videos
+const videoLoading = new Set();
 let btRun = null;                  // the run being followed
 let btTimer = null;
 let plan = null;                   // tab Chủ đề: GET /api/content/plan (chủ đề kèm định hướng, main topic, số bài theo tuyến)
@@ -248,6 +251,34 @@ function sourcesBox(c) {
     <p class="small muted" style="margin:6px 0 0">Dữ kiện lấy từ bài viết tay và link trong Kho vẫn cần xác minh trước khi duyệt.</p></details>`;
 }
 
+// Bản sửa (Claude sửa bài qua MCP): bài đã duyệt được sửa thành nháp mới có revised_from; duyệt nháp đó thì bài cũ
+// chuyển lưu trữ (server làm, khi người duyệt là leader team của bài cũ hoặc admin). Bài nháp sửa ngay trên bài: revisions.
+function revisionBox(c) {
+  const from = c?.revised_from && data.items.find((x) => x.id === c.revised_from);
+  const log = c?.revisions || [];
+  const why = c?.revision?.yeu_cau;
+  const head = c?.revised_from ? `<div class="small"><b>Bản sửa</b> của bài ${from ? `<button type="button" class="linkbtn" data-open="${esc(from.id)}">“${esc(from.title)}”</button>` : `<span class="mono">${esc(c.revised_from)}</span>`}${why ? ` · yêu cầu: ${esc(why)}` : ""}
+    ${c.status === "draft" ? `<br><span class="muted">Duyệt bản này thì bài cũ chuyển sang lưu trữ (khi bạn là leader team của bài cũ hoặc admin). Video đã dựng từ bài cũ giữ nguyên.</span>` : ""}</div>` : "";
+  const next = c?.superseded_by && data.items.find((x) => x.id === c.superseded_by);
+  const gone = c?.superseded_by ? `<div class="small"><b>Đã lưu trữ:</b> thay bằng bản sửa ${next ? `<button type="button" class="linkbtn" data-open="${esc(next.id)}">“${esc(next.title)}”</button>` : `<span class="mono">${esc(c.superseded_by)}</span>`}</div>` : "";
+  const list = log.length ? `<details><summary class="small muted">Đã sửa ${log.length} lần</summary><ul class="small" style="margin:6px 0 0;padding-left:18px">${log.slice().reverse().map((r) =>
+    `<li><span class="mono">${esc(dayTime(r.at))}</span>${r.by ? ` · ${esc(r.by)}` : ""} · ${esc(r.yeu_cau || "")}${r.truoc?.title ? `<br><span class="muted">Trước: “${esc(r.truoc.title)}”</span>` : ""}</li>`).join("")}</ul></details>` : "";
+  return gone || head || list ? `<div style="display:flex;flex-direction:column;gap:6px">${gone}${head}${list}</div>` : "";
+}
+// Leader trả bài về kèm góp ý: bài hiện "Cần sửa"; người viết sửa tay, hoặc bảo Claude "sửa bài này theo góp ý"
+// (Claude đọc góp ý qua MCP, sửa xong thì góp ý tự đóng). Duyệt bài cũng đóng góp ý.
+function feedbackBox(c) {
+  if (!c || c.status === "archived") return "";
+  const g = c.gop_y?.note ? c.gop_y : null;
+  const mayFb = can(c, "feedback");
+  const band = g ? `<div class="a2-flags"><span class="small"><b>Leader trả về kèm góp ý</b>${g.by ? ` · ${esc(g.by)}` : ""}${g.at ? ` · <span class="mono">${esc(dayTime(g.at))}</span>` : ""}</span>
+    <div class="small" style="white-space:pre-line;margin-top:4px">${esc(g.note)}</div>
+    <div class="small muted" style="margin-top:4px">Sửa tay bằng nút Sửa, hoặc bảo Claude: “sửa bài này theo góp ý của leader”.${mayFb ? ` <button type="button" class="linkbtn" data-fb-clear="${esc(c.id)}">Rút góp ý</button>` : ""}</div></div>` : "";
+  const form = mayFb ? `<details class="ct-fb"><summary class="small muted">${g ? "Sửa góp ý" : "Trả về kèm góp ý"}</summary>
+    <textarea rows="3" maxlength="2000" style="width:100%;margin-top:6px" placeholder="Cần sửa gì: hook, dữ kiện, độ dài, giọng…">${esc(g?.note || "")}</textarea>
+    <div style="display:flex;justify-content:flex-end;margin-top:6px"><button class="btn sm" type="button" data-fb-send="${esc(c.id)}">Gửi góp ý</button></div></details>` : "";
+  return band || form ? `<div style="display:flex;flex-direction:column;gap:6px">${band}${form}</div>` : "";
+}
 function flagsBox(c) {
   const fl = c?.flags || [];
   if (!fl.length) return "";
@@ -267,7 +298,8 @@ function header() {
   const t = (k, label) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${tab === k}">${label}</button>`;
   const mine = `${t("collect", "Kho sưu tầm")}${t("team", "Kho team")}`;
   if (!data) {
-    return `<header class="ph-bar"><h1>Kho content</h1><div class="seg" role="tablist" aria-label="Mục">${mine}</div><div class="sp"></div></header>`;
+    return `<header class="ph-bar"><h1>Kho content</h1><div class="seg" role="tablist" aria-label="Mục">${mine}</div><div class="sp"></div>
+      <button class="btn" type="button" id="claude-keys" title="Tạo khoá để Claude (MCP) viết, sửa bài và dựng video thay bạn">Kết nối Claude</button></header>`;
   }
   const n = data.items.filter((c) => c.status !== "archived").length;
   return `<header class="ph-bar"><h1>Kho content</h1>
@@ -277,6 +309,7 @@ function header() {
       <button class="btn${btOpen ? " pri" : ""}" type="button" id="bt-toggle" aria-pressed="${btOpen}" title="Cào tin vàng, trang sức hôm nay rồi AI viết bản tin A1, máy kiểm và chấm PAAST">A1 · Bản tin</button>
       <button class="btn" type="button" id="new-manual">+ Viết tay</button>` : ""}
     ${tab === "stories" ? '<button class="btn" type="button" data-st-new>+ Thêm content win</button>' : ""}
+    <button class="btn" type="button" id="claude-keys" title="Tạo khoá để Claude (MCP) viết, sửa bài và dựng video thay bạn">Kết nối Claude</button>
   </header>`;
 }
 
@@ -405,7 +438,7 @@ function card(c) {
   const lang = itemLang(c);
   return `<button type="button" class="ct-card${openId === c.id ? " sel" : ""}" data-open="${esc(c.id)}">
     <span style="display:flex;align-items:center;gap:8px;width:100%">${famTag(c.family)}<span class="chip mono" title="${esc(countriesOf()[lang] || lang)}">${esc(lang.toUpperCase())}</span><span class="muted small" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(c.topic)}${mainLabel(c) ? ` › ${esc(mainLabel(c))}` : ""}">${topicPath(c)}</span>
-      <span style="flex:1"></span>${pend(c).length ? `<span class="chip bad" title="${PEND_TIP}">Cần xác minh · ${pend(c).length}</span>` : ""}${c.dup_check?.verdict === "warn" ? '<span class="chip warn" title="Bài còn gần nội dung có sẵn: xem mục Kiểm tra trùng">gần bài cũ</span>' : ""}<span class="dot ${c.status === "draft" ? "warn" : "ok"}" title="${c.status === "draft" ? "Nháp" : "Đã duyệt"}"></span></span>
+      <span style="flex:1"></span>${c.gop_y?.note ? `<span class="chip warn" title="${esc(c.gop_y.note)}">Cần sửa</span>` : ""}${pend(c).length ? `<span class="chip bad" title="${PEND_TIP}">Cần xác minh · ${pend(c).length}</span>` : ""}${c.dup_check?.verdict === "warn" ? '<span class="chip warn" title="Bài còn gần nội dung có sẵn: xem mục Kiểm tra trùng">gần bài cũ</span>' : ""}<span class="dot ${c.status === "draft" ? "warn" : "ok"}" title="${c.status === "draft" ? "Nháp" : "Đã duyệt"}"></span></span>
     <span class="ttl">${esc(c.title)}</span>
     <span class="ex">${esc(c.script)}</span>
     <span class="ft"><span>${IC.mic}${v ? `${Math.round(v.duration || 0)}s` : voices.length ? voices.map((l) => l.toUpperCase()).join(" ") : "—"}</span>
@@ -489,6 +522,8 @@ function reviewModal() {
           ${draft ? '<span class="chip warn">Nháp</span>' : '<span class="chip ok">Đã duyệt</span>'}</div>
         <h2 id="ct-rev-title">${esc(c.title)}</h2>
         ${pendBox(c)}
+        ${revisionBox(c)}
+        ${feedbackBox(c)}
         ${btBox(c)}
         ${draft ? readScript(c) : `<div class="read-script">${(c.script || "").split(/\n+/).filter(Boolean).map((l) => `<p>${hl(l, c)}</p>`).join("")}</div>`}
         ${flagsBox(c)}
@@ -517,6 +552,8 @@ function reviewDetail(c) {
     <div class="dt-body">
       <p class="muted small" style="margin:0">${ok ? "Đọc hết bài. Ấn Duyệt mới chia công đoạn, voice và tạo video." : WAIT_TIP}</p>
       ${pendBox(c)}
+      ${revisionBox(c)}
+      ${feedbackBox(c)}
       ${btBox(c)}
       ${readScript(c)}
       ${flagsBox(c)}
@@ -530,6 +567,69 @@ function reviewDetail(c) {
         ${ok ? `<button class="btn pri" type="button" data-approve="${esc(c.id)}" style="flex:2">Duyệt</button>` : ""}
       </div>
     </div>` : ""}`;
+}
+
+// Video đã dựng từ bài: bài nhớ mã job (mọi đường dựng: web, Claude, lịch tự động, bản tin tự dựng khi duyệt);
+// trạng thái đọc từ job lúc mở bài.
+const VREVIEW = { pass: ["Đã duyệt", "ok"], reject: ["Đã loại", "bad"], capcut: ["CapCut", ""] };
+const dayTime = (s) => (s ? `${s.slice(8, 10)}/${s.slice(5, 7)} ${s.slice(11, 16)}` : "");
+
+function videoState(r) {
+  const prev = r.quality === "preview";
+  if (r.status === "done") return prev ? ["Nháp 360p", ""] : ["HD", "ok"];
+  if (r.status === "rendering") return [prev ? "Đang dựng nháp" : "Đang dựng HD", "warn"];
+  if (r.status === "idle") return ["Đang lồng tiếng", "warn"];
+  if (r.status === "draft") return ["Chưa dựng", ""];
+  if (r.status === "error") return ["Lỗi dựng", "bad"];
+  return [r.status || "—", ""];
+}
+
+function videoRow(v) {
+  const r = v.render || {};
+  const [label, tone] = videoState(r);
+  const rv = VREVIEW[v.review];
+  const ex = v.export || {};
+  const file = /^https?:\/\//i.test(ex.url || "") ? ex.url : ex.name ? appUrl(`/api/exports/file?name=${encodeURIComponent(ex.name)}`) : "";
+  const open = contentOnly ? `/studio?job=${encodeURIComponent(v.job_id)}` : `#/review/${encodeURIComponent(v.job_id)}`;
+  const hd = (r.status === "done" && r.quality === "preview") || r.status === "error";
+  const notes = [...(v.van_de || []).map((x) => `<li style="color:var(--bad)">${esc(x)}</li>`),
+    ...(v.dang_cho || []).map((x) => `<li class="muted">${esc(x)}…</li>`)];
+  return `<div style="display:flex;flex-direction:column;gap:2px"><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+    <span class="chip mono">${esc((v.lang || "vi").toUpperCase())}</span><span class="small muted mono">${esc(dayTime(v.at))}</span>
+    <span class="chip ${tone}"${r.error ? ` title="${esc(r.error)}"` : ""}>${esc(label)}</span>${rv ? `<span class="chip ${rv[1]}">${rv[0]}</span>` : ""}
+    <span style="flex:1"></span>
+    ${r.status === "done" && r.url ? `<a class="btn sm" href="${esc(v.xem || media(r.url))}" target="_blank" rel="noopener">Xem</a>` : ""}
+    ${file ? `<a class="btn sm" href="${esc(file)}" target="_blank" rel="noopener" title="${esc(ex.name || "")}">File HD</a>` : ""}
+    ${hd ? `<button class="btn sm" type="button" data-vid-hd="${esc(v.job_id)}" title="Dựng HD trên cùng job: giữ giọng, cảnh, HuyK nhép miệng của bản nháp">${r.status === "error" ? "Dựng lại" : "Dựng HD"}</button>` : ""}
+    <a class="btn sm" href="${esc(open)}">${contentOnly ? "Mở Studio" : "Mở"}</a></div>
+    ${notes.length ? `<ul class="small" style="margin:0;padding-left:18px">${notes.join("")}</ul>` : ""}</div>`;
+}
+
+function videosBox(c) {
+  if (!c?.videos?.length) return "";
+  const got = videoCache[c.id];
+  const body = !got ? '<div class="small muted">Đang tải…</div>'
+    : got.error ? `<div class="small" style="color:var(--bad)">${esc(got.error)}</div>`
+      : got.list.length ? got.list.map(videoRow).join("") : '<div class="small muted">Các video của bài đã bị xoá.</div>';
+  return `<details open id="ct-videos" data-cid="${esc(c.id)}"><summary class="small muted">Video đã dựng (${got && !got.error ? got.list.length : c.videos.length})</summary>
+    <div style="display:flex;flex-direction:column;gap:6px;margin-top:6px">${body}</div></details>`;
+}
+
+/** Bài đang mở có video: tải trạng thái (giữ 15 s) rồi vẽ lại riêng ô video. */
+async function syncVideos() {
+  const c = openId && data?.items?.find((x) => x.id === openId);
+  if (!c?.videos?.length || videoLoading.has(c.id)) return;
+  if (videoCache[c.id] && Date.now() - videoCache[c.id].at < 15000) return;
+  videoLoading.add(c.id);
+  try {
+    videoCache[c.id] = { at: Date.now(), list: (await api.contentVideos(c.id)).videos || [] };
+  } catch (err) {
+    videoCache[c.id] = { at: Date.now(), list: [], error: err?.message || "Không tải được video" };
+  } finally {
+    videoLoading.delete(c.id);
+  }
+  const box = document.getElementById("ct-videos");
+  if (box && box.dataset.cid === c.id) box.outerHTML = videosBox(c);
 }
 
 function detail(c) {
@@ -568,11 +668,14 @@ function detail(c) {
   }).join("");
   const otherLangs = langs.filter(([code]) => code !== (c.language || "vi") && !(c.voices || {})[code]);
   return `<div class="dt-head"><span style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">${famTag(c.family)}<span class="muted small">${topicPath(c)}</span>${ownerTag(c)}
-      ${c.kind ? `<span class="chip">dùng chung · ${esc(c.kind)}</span>` : ""}${c.status === "draft" ? '<span class="chip warn">Nháp</span>' : '<span class="chip ok">Đã duyệt</span>'}</span>
+      ${c.kind ? `<span class="chip">dùng chung · ${esc(c.kind)}</span>` : ""}${c.status === "draft" ? '<span class="chip warn">Nháp</span>' : c.status === "archived" ? '<span class="chip">Lưu trữ</span>' : '<span class="chip ok">Đã duyệt</span>'}</span>
     <h2>${esc(c.title)}</h2></div>
     <div class="dt-body">
       ${pendBox(c)}
+      ${revisionBox(c)}
+      ${feedbackBox(c)}
       ${btBox(c)}
+      ${videosBox(c)}
       <div>${lines}</div>
       ${flagsBox(c)}
       ${ideaBox(c)}
@@ -877,6 +980,7 @@ export async function render(view, ctx) {
     if (!data) return;
     el.innerHTML = header() + (tab === "scripts" ? scriptsView() : tab === "stories" ? storiesView() : topicsView());
     if (reviewOpen) el.querySelector(".ct-rev-dlg")?.focus();
+    if (tab === "scripts") void syncVideos();
   };
   const applyLoaded = (c, st) => {
     data = c;
@@ -1012,7 +1116,7 @@ export async function render(view, ctx) {
   };
   if (generationTask?.id) void pollGeneration();
   if (tab === "topics") loadPlan().then(paintTopics);
-  const paintDetail = () => { const d = el.querySelector("#detail"); if (d) d.innerHTML = detail(openId ? data.items.find((c) => c.id === openId) : null); };
+  const paintDetail = () => { const d = el.querySelector("#detail"); if (d) d.innerHTML = detail(openId ? data.items.find((c) => c.id === openId) : null); void syncVideos(); };
   const confirmDelete = (btn) => {
     if (btn.dataset.armed) return true;
     btn.dataset.armed = "1"; btn.title = "Bấm lần nữa để xoá"; btn.classList.add("pri");
@@ -1126,6 +1230,7 @@ export async function render(view, ctx) {
     const t = e.target.closest("button, [data-close]");
     if (!t) return;
     try {
+      if (t.id === "claude-keys") { openClaudeKeys(); return; }
       if (t.dataset.tab) {
         tab = t.dataset.tab; storyEdit = null;
         if (tab === "topics") { paint(); loadPlan().then(paintTopics); return; }
@@ -1199,6 +1304,24 @@ export async function render(view, ctx) {
         toast("Đã xoá");
         return;
       }
+      if (t.dataset.fbSend || t.dataset.fbClear) {
+        const id = t.dataset.fbSend || t.dataset.fbClear;
+        const note = t.dataset.fbSend ? (t.closest(".ct-fb")?.querySelector("textarea")?.value || "").trim() : "";
+        if (t.dataset.fbSend && !note) { toast("Ghi góp ý trước khi gửi", true); return; }
+        t.disabled = true;
+        await api.contentFeedback(id, note);
+        await reload();
+        toast(note ? "Đã trả bài về kèm góp ý" : "Đã rút góp ý");
+        return;
+      }
+      if (t.dataset.vidHd) {
+        t.disabled = true;
+        await api.jobRenderHd(t.dataset.vidHd);
+        if (openId) delete videoCache[openId];
+        syncVideos();
+        toast("Đang dựng HD trên cùng job");
+        return;
+      }
       if (t.dataset.approve) {
         const aid = t.dataset.approve;
         const left = pend(data.items.find((x) => x.id === aid)).length;
@@ -1210,7 +1333,7 @@ export async function render(view, ctx) {
         }
         const it = data.items.find((x) => x.id === aid);
         if (it?.flags?.length && !confirm(`Bài còn ${it.flags.length} cụm ngôn từ cần cảnh báo. Vẫn duyệt?`)) return;
-        await api.contentUpdate(aid, { status: "approved" });
+        const done = await api.contentUpdate(aid, { status: "approved" });
         const nextDraft = reviewQueue.filter((id) => id !== aid).find((id) => {
           const it = data.items.find((x) => x.id === id);
           return it && it.status === "draft";
@@ -1218,7 +1341,10 @@ export async function render(view, ctx) {
         openId = nextDraft || aid;
         if (!nextDraft) reviewOpen = false;
         await reload();
-        toast(nextDraft ? "Đã duyệt · sang bài tiếp" : "Đã duyệt kịch bản");
+        // bản tin tuyến Claude: server tự dựng video HD; video hiện ở mục "Video đã dựng" của bài khi job đã tạo
+        const old = done?.retired;
+        toast(old?.archived ? "Đã duyệt · bài cũ chuyển lưu trữ" : old ? `Đã duyệt · bài cũ để nguyên: ${old.why || ""}`
+          : done?.auto_video ? "Đã duyệt · đang tự dựng video HD" : nextDraft ? "Đã duyệt · sang bài tiếp" : "Đã duyệt kịch bản");
         return;
       }
       if (t.dataset.voice) {

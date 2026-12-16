@@ -55,7 +55,7 @@ async function call(path, options = {}) {
     }
     if (!res.ok) {
       let detail = res.statusText;
-      try { detail = (await res.json()).detail || detail; } catch { /* non-JSON body */ }
+      try { const body = await res.json(); detail = body.detail || body.message || detail; } catch { /* non-JSON body */ }
       const error = new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
       error.status = res.status;
       throw error;
@@ -85,7 +85,7 @@ export const api = {
   sourceStatus: () => call("/api/source/status"),
   sourceScan: (only = "", folder = "") => call(`/api/source/scan?only=${encodeURIComponent(only)}&folder=${encodeURIComponent(folder)}`, { method: "POST" }),
   sourceScanCancel: () => call("/api/source/scan/cancel", { method: "POST" }),
-  collection: () => call("/api/collection"),
+  collection: () => call("/api/v1/kho/media"),
   // place: { family, plan_topic_id, main_topic_id, folder_id? } — chỗ xếp của file (tuyến → chủ đề → main topic →
   // thư mục). title: tên hiển thị của file (mặc định tên file).
   hook: () => call("/api/hook"),
@@ -153,7 +153,7 @@ export const api = {
         let data = {};
         try { data = JSON.parse(xhr.responseText || "{}"); } catch { data = {}; }
         if (xhr.status < 200 || xhr.status >= 300) {
-          let detail = data.detail || xhr.statusText || "Tải file thất bại";
+          let detail = data.detail || data.message || xhr.statusText || "Tải file thất bại";
           if (xhr.status === 413) detail = "File quá lớn cho một lần gửi. Thử lại file này.";
           reject(new Error(typeof detail === "string" ? detail : JSON.stringify(detail)));
           return;
@@ -171,36 +171,51 @@ export const api = {
     }
     return null;
   },
-  collectionFolderCreate: (body) => call("/api/collection/folders", { method: "POST", body: JSON.stringify(body) }),
-  collectionFolderRename: (id, name) => call(`/api/collection/folders/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify({ name }) }),
-  collectionFolderDelete: (id) => call(`/api/collection/folders/${encodeURIComponent(id)}`, { method: "DELETE" }),
-  collectionPlace: (id, body) => call(`/api/collection/clips/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) }),
-  collectionDelete: (id) => call(`/api/collection/clips/${encodeURIComponent(id)}`, { method: "DELETE" }),
-  collectionLinksAdd: (body) => call("/api/collection/links", { method: "POST", body: JSON.stringify(body) }),
-  collectionLinkRead: (id) => call(`/api/collection/links/${encodeURIComponent(id)}/read`, { method: "POST" }),
-  collectionLinkText: (id) => call(`/api/collection/links/${encodeURIComponent(id)}/text`),
-  collectionSubmit: (id) => call(`/api/collection/clips/${encodeURIComponent(id)}/submit`, { method: "POST" }),
-  collectionApprove: (id) => call(`/api/collection/clips/${encodeURIComponent(id)}/approve`, { method: "POST" }),
-  collectionReject: (id, reason) => call(`/api/collection/clips/${encodeURIComponent(id)}/reject`, { method: "POST", body: JSON.stringify({ reason }) }),
-  contentCollect: () => call("/api/content-collect"),
-  contentCollectPick: () => call("/api/content-collect?pick=1"),
+  collectionFolderCreate: (body) => call("/api/v1/kho/media/folders", { method: "POST", body: JSON.stringify(body) }),
+  collectionFolderRename: (id, name) => call(`/api/v1/kho/media/folders/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify({ name }) }),
+  collectionFolderDelete: (id) => call(`/api/v1/kho/media/folders/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  collectionPlace: (id, body) => call(`/api/v1/kho/media/items/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) }),
+  // khung Sửa: tên, ghi chú, link gốc, tóm tắt, trang nguồn, bản quyền, chỗ xếp trong một lần lưu
+  collectionUpdate: (id, body) => call(`/api/v1/kho/media/items/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) }),
+  collectionDelete: (id) => call(`/api/v1/kho/media/items/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  collectionLinksAdd: (body) => call("/api/v1/kho/media/links", { method: "POST", body: JSON.stringify(body) }),
+  collectionLinkRead: (id) => call(`/api/v1/kho/media/links/${encodeURIComponent(id)}/read`, { method: "POST" }),
+  collectionLinkText: (id) => call(`/api/v1/kho/media/links/${encodeURIComponent(id)}/text`),
+  collectionSubmit: (id) => call(`/api/v1/kho/media/items/${encodeURIComponent(id)}/submit`, { method: "POST" }),
+  collectionApprove: (id) => call(`/api/v1/kho/media/items/${encodeURIComponent(id)}/approve`, { method: "POST" }),
+  collectionReject: (id, reason) => call(`/api/v1/kho/media/items/${encodeURIComponent(id)}/reject`, { method: "POST", body: JSON.stringify({ reason }) }),
+  contentCollect: () => call("/api/v1/kho/posts"),
+  contentCollectPick: () => call("/api/v1/kho/posts?pick=1"),
   // Kho sưu tầm xếp theo Tuyến → Chủ đề → Main topic (chung với AI viết)
-  contentCollectPlan: () => call("/api/content-collect/plan"),
-  contentCollectPlanTopic: (family, name) => call("/api/content-collect/plan/topics", { method: "POST", body: JSON.stringify({ family, name }) }),
-  contentCollectPlanMain: (topicId, name) => call(`/api/content-collect/plan/topics/${encodeURIComponent(topicId)}/main-topics`, { method: "POST", body: JSON.stringify({ name }) }),
-  contentCollectCreate: (body) => call("/api/content-collect/items", { method: "POST", body: JSON.stringify(body) }),
-  contentCollectUpdate: (id, body) => call(`/api/content-collect/items/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) }),
-  contentCollectClip: (id, clip) => call(`/api/content-collect/items/${encodeURIComponent(id)}/clip`, { method: "POST", body: JSON.stringify({ clip }) }),
-  contentCollectDelete: (id) => call(`/api/content-collect/items/${encodeURIComponent(id)}`, { method: "DELETE" }),
-  contentCollectSubmit: (id) => call(`/api/content-collect/items/${encodeURIComponent(id)}/submit`, { method: "POST" }),
-  contentCollectApprove: (id) => call(`/api/content-collect/items/${encodeURIComponent(id)}/approve`, { method: "POST" }),
-  contentCollectReject: (id, reason) => call(`/api/content-collect/items/${encodeURIComponent(id)}/reject`, { method: "POST", body: JSON.stringify({ reason }) }),
+  contentCollectPlan: () => call("/api/v1/kho/plan"),
+  contentCollectPlanTopic: (family, name) => call("/api/v1/kho/plan/topics", { method: "POST", body: JSON.stringify({ family, name }) }),
+  contentCollectPlanMain: (topicId, name) => call(`/api/v1/kho/plan/topics/${encodeURIComponent(topicId)}/main-topics`, { method: "POST", body: JSON.stringify({ name }) }),
+  // đổi tên chủ đề / main topic (admin hoặc người tạo): dùng chung với AI viết
+  contentCollectPlanTopicRename: (id, name) => call(`/api/v1/kho/plan/topics/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify({ name }) }),
+  contentCollectPlanMainRename: (id, name) => call(`/api/v1/kho/plan/main-topics/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify({ name }) }),
+  contentCollectCreate: (body) => call("/api/v1/kho/posts", { method: "POST", body: JSON.stringify(body) }),
+  contentCollectUpdate: (id, body) => call(`/api/v1/kho/posts/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) }),
+  contentCollectClip: (id, clip) => call(`/api/v1/kho/posts/${encodeURIComponent(id)}/clip`, { method: "POST", body: JSON.stringify({ clip }) }),
+  contentCollectDelete: (id) => call(`/api/v1/kho/posts/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  contentCollectSubmit: (id) => call(`/api/v1/kho/posts/${encodeURIComponent(id)}/submit`, { method: "POST" }),
+  contentCollectApprove: (id) => call(`/api/v1/kho/posts/${encodeURIComponent(id)}/approve`, { method: "POST" }),
+  contentCollectReject: (id, reason) => call(`/api/v1/kho/posts/${encodeURIComponent(id)}/reject`, { method: "POST", body: JSON.stringify({ reason }) }),
   deleteJob: (id) => call(`/api/jobs/${encodeURIComponent(id)}`, { method: "DELETE" }),
   bulkJobs: (body) => call("/api/jobs/bulk", { method: "POST", body: JSON.stringify(body) }),
   content: () => call("/api/content"),
   contentCreate: (body) => call("/api/content", { method: "POST", body: JSON.stringify(body) }),
   contentUpdate: (id, body) => call(`/api/content/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) }),
   contentDelete: (id) => call(`/api/content/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  // video đã dựng từ bài (mới nhất trước): trạng thái dựng, file đã xuất, lần duyệt cuối
+  contentVideos: (id) => call(`/api/content/${encodeURIComponent(id)}/videos`),
+  // leader trả bài về kèm góp ý (note rỗng = rút góp ý); Claude của người viết sửa theo
+  contentFeedback: (id, note) => call(`/api/content/${encodeURIComponent(id)}/feedback`, { method: "POST", body: JSON.stringify({ note }) }),
+  // khoá Claude (MCP) của chính mình: BE /api/v1/me/agent-keys; khoá chỉ hiện một lần lúc tạo
+  agentKeys: () => call("/api/v1/me/agent-keys"),
+  agentKeyCreate: (name) => call("/api/v1/me/agent-keys", { method: "POST", body: JSON.stringify({ name }) }),
+  agentKeyRevoke: (id) => call(`/api/v1/me/agent-keys/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  // dựng HD trên cùng job (giữ giọng, cảnh, HuyK nhép miệng của bản nháp)
+  jobRenderHd: (id) => call(`/api/jobs/${encodeURIComponent(id)}/render-hd`, { method: "POST" }),
   stories: () => call("/api/content/stories"),
   storySave: (id, body) => call(id ? `/api/content/stories/${encodeURIComponent(id)}` : "/api/content/stories", { method: id ? "PUT" : "POST", body: JSON.stringify(body) }),
   storyDelete: (id) => call(`/api/content/stories/${encodeURIComponent(id)}`, { method: "DELETE" }),

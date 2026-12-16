@@ -13,7 +13,7 @@ export function renderVoiceTab(s, part) {
   const online = { cartesia: "Cartesia", minimax: "MiniMax" }[(part.vo.provider || "").split(":")[0]] || "";
   const auto = part.emotion_override === undefined || part.emotion_override === null;
   const options = [`<option value="__auto" ${auto ? "selected" : ""}>Tự động (agent chọn) — hiện: ${esc(EMOTION_VI[part.vo.direction || ""] || part.vo.direction || "Tự nhiên")}</option>`]
-    .concat(s.boot.emotions.map((t) => `<option value="${esc(t)}" ${!auto && part.emotion_override === t ? "selected" : ""}>${esc(EMOTION_VI[t] || t)} ${t ? esc(t) : ""}</option>`));
+    .concat((Array.isArray(s.boot.emotions) ? s.boot.emotions : []).map((t) => `<option value="${esc(t)}" ${!auto && part.emotion_override === t ? "selected" : ""}>${esc(EMOTION_VI[t] || t)} ${t ? esc(t) : ""}</option>`));
   const chip = online ? `HuyK · ${online}` : isEleven ? "HuyK · eleven_v4" : "giọng demo";
   return `<div class="part-head"><h3>Giọng đọc · ${esc(part.role_label)}</h3><span class="chip ${online || isEleven ? "ok" : "warn"}">${chip}</span></div>
     <div class="vo">${esc(part.vo_text)}</div>
