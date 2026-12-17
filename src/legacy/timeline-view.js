@@ -63,8 +63,8 @@ export function renderTimeline(container, s) {
     `<span class="pt-l"><b>${esc(labels[i])}</b>${a2Badge(p)}</span>${voOf(job, p) && p.duration * pxPerSec > 125 ? `<span class="pt-vo" title="Thời lượng giọng đọc của đoạn">🎙${voOf(job, p).duration.toFixed(1)}s</span>` : ""}<i class="pt-caret" aria-hidden="true">▾</i>`,
     `data-part="${p.part_id}" data-shot="0" data-src="1" draggable="true" title="${esc(labels[i])} · bấm để đổi cảnh · kéo để đổi thứ tự khối"`)).join("");
   const shots = job.timeline.shots.map((sh) => shotBlock(job, sh, s.sel)).join("")
-    + (outro ? block("shot outro", T, outro.duration, `<span class="tag">OUTRO · ${esc(outro.label)}</span>`, `title="Outro tự ghép · ${outro.duration.toFixed(1)}s"`,
-      `background-image:url('${media(outro.thumb)}')`) : "");
+    + (outro ? block("shot outro", T, outro.duration, `<span class="tag">OUTRO · ${esc(outro.label)}</span>`, `data-seek="${T}" title="Outro tự ghép · ${outro.duration.toFixed(1)}s · bấm để xem outro"`,
+      `background-image:url('${media(outro.thumb)}');cursor:pointer`) : "");
   const subs = job.timeline.subtitles.map((c) => block("sub", c.start, c.end - c.start, esc(c.text))).join("");
   const vo = job.timeline.vo.map((v) => block("voice", v.start, v.duration, `🎙 ${v.direction ? esc(v.direction) : ""} ${v.duration.toFixed(1)}s`)).join("");
   const logo = (job.lang === "vi" && cfg.logo !== false ? job.timeline.logo : []).map((l) => block("logo", l.start, l.end - l.start, "◆ logo HuyK")).join("");
@@ -90,6 +90,9 @@ export function renderTimeline(container, s) {
     setUi(patch, "seek");
     if (el.dataset.src) openSourceMenu(job, el.dataset.part);
   }));
+  // Khối Outro không phải 1 "phần" kịch bản (ghép ở cuối khi dựng) → cho bấm để tua player tới outro mà xem
+  container.querySelectorAll(".tl-block.outro[data-seek]").forEach((el) => el.addEventListener("click", () =>
+    setUi({ seekTo: Number(el.dataset.seek) }, "seek")));
   // Kéo đổi THỨ TỰ các khối kịch bản (hàng "Phần kịch bản"). Chỉ sắp lại cho RIÊNG video này (job.parts),
   // không đụng template tổng. Shot hình + giọng đọc + phụ đề của khối tự đi theo khi dựng lại.
   let dragPid = null;
