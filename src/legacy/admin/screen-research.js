@@ -185,12 +185,12 @@ function designPanel(v) {
 const modeOf = (v) => st.rtab || ((v && v.tags && v.tags.kind) === "product" ? "design" : "script");
 
 // tuyến và chủ đề đang chọn cho video: người vừa chọn → lượt viết trước → tag của AI → chủ đề đầu của tuyến
-function pick(v, d) {
+function pick(v, d, products) {
   const p = (v.remix || {}).params || {}, t = v.tags || {};
   const fam = st.fam2 || p.family || t.family || "A1";
   const pool = topicsForFamily(d.topics, fam).map(topicName);
   return { fam, topic: [st.topic, p.topic, t.topic].find((x) => x && pool.includes(x)) || pool[0] || "",
-    sku: st.sku ?? p.sku ?? "", secs: (st.secs ?? p.seconds) || "", purpose: st.purpose || p.purpose || "idea" };
+    sku: st.sku ?? (products.some((x) => x.sku === p.sku) ? p.sku : ""), secs: (st.secs ?? p.seconds) || "", purpose: st.purpose || p.purpose || "idea" };
 }
 
 function remixView(v, d, products) {
@@ -199,7 +199,7 @@ function remixView(v, d, products) {
   const reading = j.kind === "script" && (j.state === "running" || j.state === "queued");
   const vs = r.variants || [];
   const cur = vs[Math.min(st.opt, Math.max(0, vs.length - 1))];
-  const { fam, topic, sku, secs, purpose } = pick(v, d);
+  const { fam, topic, sku, secs, purpose } = pick(v, d, products);
   const writing = st.busy === v.key;
   const srcName = { caption: "phụ đề của nền tảng", whisper: "Whisper trên máy", elevenlabs: "ElevenLabs", none: "không có lời thoại · đọc từ caption" };
   const savedId = cur ? (r.saved || {})[String(st.opt)] : null;
@@ -427,7 +427,7 @@ export async function render(view, ctx) {
       }
       if (t.dataset.ropt !== undefined) { st.opt = +t.dataset.ropt; paint(); return; }
       if (t.hasAttribute("data-rremix")) {
-        const key = st.key, c = pick(v, d);
+        const key = st.key, c = pick(v, d, products);
         st.busy = key; paint();
         try {
           const r = await api.researchRemix(key, { family: c.fam, topic: c.topic, purpose: c.purpose, sku: c.sku, seconds: +c.secs || 0 });
