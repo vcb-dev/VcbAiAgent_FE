@@ -88,9 +88,10 @@ function rowHtml(b, i, craftN) {
       <span class="tsp"></span></div>
       ${b.role === "outro" ? "" : `<div class="tblk-flags"><label><input type="checkbox" data-bf="silent" ${b.silent ? "checked" : ""}> không lời</label>
         <label><input type="checkbox" data-bf="loop" ${b.loop ? "checked" : ""}> lặp đến hết</label></div>`}
-      ${b.role === "craft" ? `<label class="tstep"><span class="tstep-lab">Số giây mỗi công đoạn</span>
+      ${""/* TẠM TẮT: ô nhập "Số giây mỗi công đoạn" (voice giờ chia đều ra các công đoạn).
+        b.role === "craft" ? `<label class="tstep"><span class="tstep-lab">Số giây mỗi công đoạn</span>
         <input type="number" data-bf="step_sec" min="0.5" max="15" step="0.5" value="${Number(b.step_sec) || 1}" aria-label="Số giây mỗi công đoạn của Chế tác ${craftN}">
-        <span>giây</span></label>` : ""}</div>
+        <span>giây</span></label>` : "" */}</div>
     <button class="tx" type="button" data-bdel="${i}" aria-label="Bỏ khối">✕</button></div>`;
 }
 
