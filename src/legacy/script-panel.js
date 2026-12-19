@@ -721,12 +721,32 @@ function nearestCraftFor(slots, idx) {
 }
 
 /** HuyK mượn công đoạn + nguồn của chế tác liền kề (ưu tiên trước). */
+// Công đoạn CUỐI của một ô chế tác "theo thứ tự": chạy từ công đoạn đầu của ô đầu tiên tới hết, chia cho các ô theo giây voice
+// (cùng cách chia với server). HuyK đứng sau ô lấy đúng công đoạn này (ô có 4 công đoạn thì lấy công đoạn thứ 4).
+function craftSlotLastStep(slots, draft, at) {
+  const seq = (slots || []).filter((s) => s.from === "craft" && draft?.craft?.[s.at]?.sequential);
+  const mine = seq.findIndex((s) => s.at === at);
+  const ordered = stepsFor(productOf(), draft);
+  if (mine < 0 || !ordered.length) return null;
+  let start = ordered.findIndex((x) => x.step === draft.craft[seq[0].at]?.step);
+  if (start < 0) start = 0;
+  const steps = ordered.slice(start);
+  const w = seq.map((s) => Math.max(Number(s.seconds) || 0, 0.1));
+  const total = w.reduce((a, b) => a + b, 0);
+  const quota = w.map((x) => (steps.length * x) / total);
+  const counts = quota.map(Math.floor);
+  let left = steps.length - counts.reduce((a, b) => a + b, 0);
+  quota.map((q, i) => [q - Math.floor(q), i]).sort((a, b) => b[0] - a[0]).forEach(([, i]) => { if (left-- > 0) counts[i] += 1; });
+  const end = counts.slice(0, mine + 1).reduce((a, b) => a + b, 0);
+  return steps[Math.max(0, Math.min(end, steps.length) - 1)]?.step || null;
+}
+
 function huykBorrowedStep(slots, idx, draft) {
   const near = nearestCraftFor(slots, idx);
   if (!near) return { step: null, origin: null, nearIdx: -1, near: null };
   const info = draft?.craft?.[near.at];
   return {
-    step: info?.step || null,
+    step: (info?.sequential && craftSlotLastStep(slots, draft, near.at)) || info?.step || null,
     origin: info?.origin || draft?.craftOrigin || null,
     nearIdx: slots.indexOf(near),
     near,
