@@ -5,6 +5,7 @@ import * as kho from "./content-kho.js";
 import { openClaudeKeys } from "./claude-keys.js";
 import * as DR from "./date-range.js";
 import { t } from "../i18n.js";
+import { combo } from "../combo.js";
 
 const f = { family: "", lang: "", topic: "", q: "", source: "", pending: false, dr: DR.load("content", "all") };
 const COUNTRY_FALLBACK = { vi: "Việt Nam", en: "Anh · Mỹ", ja: "Nhật Bản", th: "Thái Lan", id: "Indonesia", zh: "Đài Loan", es: "Tây Ban Nha" };
@@ -12,7 +13,7 @@ const countriesOf = () => data?.countries || COUNTRY_FALLBACK;
 const itemLang = (c) => (c?.language && countriesOf()[c.language] ? c.language : "vi");
 const ROLE = { HOOK: "HOOK", HUYK: "HUYK", NOI_DUNG: "NỘI DUNG", CHE_TAC: "KỂ", MONTAGE: "MONTAGE", HOAN_THIEN: "HOÀN THIỆN", CHIA_DOI: "CHIA ĐÔI", OUTRO: "OUTRO" };
 const SRC = { ai: "AI viết", manual: "Viết tay", sample: "Mẫu" };
-const AUTO_MATERIAL = "__auto_material__";   // "Tự chọn chất liệu": AI picks real material, never a content win
+// const AUTO_MATERIAL = "__auto_material__";   // "Tự chọn chất liệu": AI picks real material, never a content win
 const PHAN = { hook: "HOOK · HUYK", cam_xuc: "CẢM XÚC · HUYK", gia: "GIÁ", nguyen_nhan: "VÌ SAO", vi_du: "VÍ DỤ", dich_vu: "DỊCH VỤ · HUYK", chot: "CHỐT · HUYK" };   // A1 bản tin parts
 let data = null;
 let tab = "scripts";
@@ -24,13 +25,14 @@ let stFilter = "";              // Content win tab: filter by type
 let voicePick = "";
 const voicePicks = {};             // language -> chosen HuyK voice id (Cartesia / MiniMax)
 let genCount = 5;
-const gsel = { lang: "vi", fam: "A4", topic: "", main: "", story: "", sku: "", brief: "" };   // ô AI viết: giữ khi vẽ lại
+const gsel = { lang: "vi", fam: "A4", topic: "", main: "", sku: "", brief: "" };   // ô AI viết: giữ khi vẽ lại
 let reviewQueue = [];              // ids from the last "Viết n bài"
 let reviewOpen = false;            // reading modal so new drafts are reviewed before hunting the grid
 let btOpen = false;                // A1 · Bản tin bar shown
 let btInfo = null;                 // GET /api/a1-ban-tin (recent news, models, seconds)
 const videoCache = {};             // content id -> { at, list, error }: GET /api/content/{id}/videos
 const videoLoading = new Set();
+const voicePreview = {};           // content id -> { audio, duration, lang } — nghe thử, không lưu bài
 let btRun = null;                  // the run being followed
 let btTimer = null;
 let plan = null;                   // tab Chủ đề: GET /api/content/plan (chủ đề kèm định hướng, main topic, số bài theo tuyến)
@@ -43,7 +45,7 @@ let officialSrc = null;            // nguồn chính thống AI ưu tiên khi t�
 let officialDraft = null;          // bản đang sửa trên màn (giữ khi vẽ lại)
 let officialOpen = false;               // GET /api/content/teams: { teams, own, admin, team }
 const GEN_TEAM_KEY = "vcb-content-gen-team";   // admin: team đang viết đã chọn lần trước
-const OWN_REF = "own:";                        // giá trị ô Tham khảo cho bài của chính mình trong Kho sưu tầm
+// const OWN_REF = "own:";                        // giá trị ô Tham khảo cho bài của chính mình trong Kho sưu tầm
 let tpDraft = null;                // { id, name, fam, audience, … } đang gõ dở: giữ khi vẽ lại (thao tác main topic)
 const GEN_TASK_KEY = "vcb-content-generation-task";
 const PROGRESS_LABEL = { waiting: "chờ", writing: "đang viết", done: "xong", error: "lỗi", interrupted: "bị ngắt" };
@@ -313,12 +315,12 @@ function header() {
   </header>`;
 }
 
-function ownRefsGroup() {
-  const { mine, others } = kho.refItems();              // Kho sưu tầm dùng chung: chọn được bài của bất kỳ ai
-  const opt = (c) => `<option value="${OWN_REF}${esc(c.id)}">${esc(c.title)}${c.owner && !mine.includes(c) ? ` · ${esc(c.owner)}` : ""}</option>`;
-  return (mine.length ? `<optgroup label="Bài của tôi · Kho sưu tầm" data-own-refs>${mine.map(opt).join("")}</optgroup>` : "")
-    + (others.length ? `<optgroup label="Bài người khác · Kho sưu tầm" data-own-refs>${others.map(opt).join("")}</optgroup>` : "");
-}
+// function ownRefsGroup() {
+//   const { mine, others } = kho.refItems();              // Kho sưu tầm dùng chung: chọn được bài của bất kỳ ai
+//   const opt = (c) => `<option value="${OWN_REF}${esc(c.id)}">${esc(c.title)}${c.owner && !mine.includes(c) ? ` · ${esc(c.owner)}` : ""}</option>`;
+//   return (mine.length ? `<optgroup label="Bài của tôi · Kho sưu tầm" data-own-refs>${mine.map(opt).join("")}</optgroup>` : "")
+//     + (others.length ? `<optgroup label="Bài người khác · Kho sưu tầm" data-own-refs>${others.map(opt).join("")}</optgroup>` : "");
+// }
 
 /** Team đang viết. Kho sưu tầm dùng chung: AI luôn dùng mọi link và bài viết tay đúng chủ đề (bài đã duyệt trước);
  *  team chỉ để ưu tiên bài của team đó và ghi team lên bài nháp. */
@@ -343,23 +345,25 @@ function genbar() {
   if (!mainsFor(gsel.fam, gsel.topic).some((m) => m.id === gsel.main)) gsel.main = "";
   const fam = (k) => `<option value="${k}" ${k === gsel.fam ? "selected" : ""}>${k}</option>`;
   const countries = countriesOf();
-  const winType = data.storyWin || "content_win";
-  const wins = data.stories.filter((s) => s.type === winType);
-  const material = data.stories.filter((s) => s.type !== winType);
-  const group = (label, entries) => entries.length ? `<optgroup label="${esc(t(label))}">
-    ${entries.map((s) => `<option value="${esc(s.id)}" ${s.id === gsel.story ? "selected" : ""}>${esc(s.title)}</option>`).join("")}</optgroup>` : "";
+  // const winType = data.storyWin || "content_win";
+  // const wins = data.stories.filter((s) => s.type === winType);
+  // const material = data.stories.filter((s) => s.type !== winType);
+  // const group = (label, entries) => entries.length ? `<optgroup label="${esc(t(label))}">
+  //   ${entries.map((s) => `<option value="${esc(s.id)}" ${s.id === gsel.story ? "selected" : ""}>${esc(s.title)}</option>`).join("")}</optgroup>` : "";
   return `<section class="box genbar" aria-label="AI viết hàng loạt">
     <label>Nước<select id="g-lang" style="min-width:120px">${Object.entries(countries).map(([k, v]) => `<option value="${esc(k)}" ${k === gsel.lang ? "selected" : ""}>${esc(k.toUpperCase())} · ${esc(v)}</option>`).join("")}</select></label>
     <label>Tuyến<select id="g-fam" style="min-width:76px">${Object.keys(data.families).map(fam).join("")}</select></label>
     <label>Chủ đề<select id="g-topic" style="min-width:200px">${topicSelectHtml(gsel.fam, gsel.topic)}</select></label>
+    <!-- Main topic: chọn tay trên thanh viết. Trống = AI tự chọn / mở hướng mới. Tab Chủ đề vẫn quản lý main topic.
     <label>Main topic<select id="g-main" style="width:clamp(160px,14vw,200px)" title="Chọn một main topic: mọi bài trong lượt viết trong main topic đó, AI không mở hướng mới">${mainSelectHtml(gsel.fam, gsel.topic, gsel.main)}</select></label>
-    <label>Tham khảo (tuỳ chọn)<select id="g-story" style="width:clamp(190px,22vw,230px)">
-      <option value="">Không dùng tham khảo</option>
-      ${material.length ? `<option value="${AUTO_MATERIAL}" ${gsel.story === AUTO_MATERIAL ? "selected" : ""}>Tự chọn chất liệu</option>` : ""}
-      ${group("Content win", wins)}${group("Chất liệu thật", material)}${ownRefsGroup()}
-    </select></label>
+    -->
+    <!-- Tham khảo (tuỳ chọn): Không dùng tham khảo / Tự chọn chất liệu / Content win / Chất liệu thật / bài Kho sưu tầm -->
     ${teamField()}
-    <label>Sản phẩm<select id="g-sku" style="min-width:130px"><option value="">Không gắn</option>${(data.products || []).map((p) => `<option value="${esc(p.sku)}" ${p.sku === gsel.sku ? "selected" : ""}>${esc(p.sku)}</option>`).join("")}</select></label>
+    <label>Sản phẩm<select id="g-sku" style="min-width:220px;max-width:280px"><option value="">Không gắn</option>${(data.products || []).map((p) => {
+      const name = (p.name || "").trim();
+      const label = name && name !== p.sku ? `${name} · ${p.sku}` : p.sku;
+      return `<option value="${esc(p.sku)}" ${p.sku === gsel.sku ? "selected" : ""}>${esc(label)}</option>`;
+    }).join("")}</select></label>
     <div><span class="f">Số bài</span><div class="stepper" role="group" aria-label="Số bài"><button type="button" data-cnt="-1" aria-label="Bớt">−</button><span id="g-count">${genCount}</span><button type="button" data-cnt="1" aria-label="Thêm">+</button></div></div>
     <label style="flex:1;min-width:140px">Ý tưởng thêm<input id="g-brief" type="text" placeholder="tuỳ chọn" value="${esc(gsel.brief)}"></label>
     ${data.ai_available ? "" : '<span class="chip bad">Chưa có khoá AI</span>'}
@@ -543,6 +547,55 @@ function reviewModal() {
   </div>`;
 }
 
+function voiceSelectHtml(code) {
+  const hv = data?.voice || data?.minimax;
+  const mm = hv?.active ? hv : null;
+  if (!mm) {
+    return data?.omni?.ready ? `<select id="d-omni" class="in" style="width:auto;min-height:30px;font-size:12.5px" aria-label="Giọng mẫu">${(data.omni.voices || []).map((v) => `<option ${v === voicePick ? "selected" : ""}>${esc(v)}</option>`).join("")}</select>` : "";
+  }
+  const own = mm.voices.filter((v) => v.lang === code || v.multi);
+  const list = own.length ? own : mm.voices.filter((v) => v.lang === "vi");
+  const pick = voicePicks[code] || mm.by_lang[code] || list[0]?.id;
+  return `<select class="in" data-vsel="${code}" style="width:150px;min-height:30px;font-size:12.5px" aria-label="Giọng ${esc(code)}" title="${own.length ? "Giọng HuyK cho tiếng này" : "Chưa có giọng HuyK riêng — dùng giọng Việt"}">
+    ${list.map((v) => `<option value="${esc(v.id)}" ${v.id === pick ? "selected" : ""}>${esc(v.label)}${own.length ? "" : " (Việt)"}</option>`).join("")}</select>`;
+}
+
+/** Nghe thử nháp: luôn Cartesia (clone HuyK), không MiniMax / OmniVoice. */
+function cartesiaVoiceSelectHtml(code) {
+  const ct = data?.voice?.cartesia;
+  const list = ct?.voices?.length ? ct.voices : [];
+  if (!list.length) return "";
+  const pick = voicePicks[code] || data?.voice?.by_lang?.[code] || list[0]?.id;
+  return `<select class="in" data-vsel="${code}" style="width:150px;min-height:30px;font-size:12.5px" aria-label="Giọng Cartesia" title="Giọng HuyK trên Cartesia">
+    ${list.map((v) => `<option value="${esc(v.id)}" ${v.id === pick ? "selected" : ""}>${esc(v.label)}</option>`).join("")}</select>`;
+}
+
+/** Nháp: tạo voice nghe thử / tải — không ghi vào kho (duyệt xong mới lưu voice chính thức). */
+function draftVoiceFoot(c) {
+  const ctReady = data?.voice?.cartesia?.ready;
+  if (!ctReady) {
+    const why = data?.voice?.cartesia?.reason === "no_key" ? "Chưa có khoá Cartesia — Cài đặt › Khoá kết nối."
+      : (data?.voice?.cartesia?.error || "Chưa cấu hình giọng Cartesia.");
+    return `<div class="small muted" style="padding-bottom:10px;border-bottom:1px solid var(--line);margin-bottom:10px">${esc(why)}</div>`;
+  }
+  const code = itemLang(c);
+  const name = data.languages[code] || code.toUpperCase();
+  const blocked = pend(c).length > 0;
+  const vOff = blocked ? `disabled title="${PEND_TIP}"` : "";
+  const prev = voicePreview[c.id];
+  const has = prev?.audio && (!prev.lang || prev.lang === code);
+  return `<div style="display:flex;flex-direction:column;gap:8px;padding-bottom:12px;border-bottom:1px solid var(--line);margin-bottom:10px">
+    <span class="eyebrow">Voice theo ngôn ngữ · Cartesia</span>
+    <p class="muted small" style="margin:0">Giọng HuyK clone trên Cartesia — nghe thử / tải về, không lưu vào bài.</p>
+    <div class="audio-row" style="flex-wrap:wrap"><strong class="small" style="width:72px">${esc(name)}</strong>
+      ${has ? `<audio controls preload="none" src="${esc(media(prev.audio))}"></audio><span class="mono small muted">${(prev.duration || 0).toFixed(0)}s</span>`
+        : '<span class="muted small" style="flex:1">chưa có voice</span>'}
+      ${cartesiaVoiceSelectHtml(code)}
+      <button class="btn sm" type="button" data-voice-preview="${esc(code)}" ${vOff}>${has ? "Tạo lại" : "Tạo"}</button>
+      ${has ? `<a class="btn sm" href="${esc(media(prev.audio))}" download="huyk-${esc(c.id)}-${esc(code)}.mp3">Tải xuống</a>` : ""}
+    </div></div>`;
+}
+
 function reviewDetail(c) {
   const lang = itemLang(c);
   const ok = can(c, "approve");
@@ -561,12 +614,13 @@ function reviewDetail(c) {
       ${c.caption ? `<details><summary class="small muted">Caption</summary><div class="small" style="white-space:pre-line;margin-top:6px">${esc(c.caption)}</div></details>` : ""}
     </div>
     ${can(c, "edit") || ok ? `<div class="dt-foot">
+      ${draftVoiceFoot(c)}
       <div style="display:flex;gap:8px">
         ${can(c, "edit") ? `<button class="btn" type="button" data-delete="${esc(c.id)}" style="flex:1">Bỏ</button>
         <button class="btn" type="button" data-edit="${esc(c.id)}">Sửa</button>` : ""}
         ${ok ? `<button class="btn pri" type="button" data-approve="${esc(c.id)}" style="flex:2">Duyệt</button>` : ""}
       </div>
-    </div>` : ""}`;
+    </div>` : draftVoiceFoot(c)}`;
 }
 
 // Video đã dựng từ bài: bài nhớ mã job (mọi đường dựng: web, Claude, lịch tự động, bản tin tự dựng khi duyệt);
@@ -944,7 +998,7 @@ function storyRead(s, wins) {
       ${link || s.views ? `<div class="small">${link}${link && s.views ? " · " : ""}${s.views ? `<span class="muted">${esc(s.views)}</span>` : ""}</div>` : ""}
       ${s.why ? `<div class="small"><span class="muted">Vì sao win:</span> ${esc(s.why)}</div>` : ""}
       <div class="read-script">${paras.map((l) => `<p>${esc(l)}</p>`).join("")}</div>
-      <p class="small muted" style="margin:0">${s.builtin ? "Mục có sẵn của hệ thống" : "Mục do người khác thêm"}: chỉ người thêm hoặc admin / manager sửa, xoá được. Bạn vẫn chọn được mục này ở ô Tham khảo khi AI viết.</p>
+      <p class="small muted" style="margin:0">${s.builtin ? "Mục có sẵn của hệ thống" : "Mục do người khác thêm"}: chỉ người thêm hoặc admin / manager sửa, xoá được.</p>
     </div>
     <div class="dt-foot"><button class="btn" type="button" data-st-cancel>Đóng</button></div>`;
 }
@@ -967,10 +1021,17 @@ export async function render(view, ctx) {
   contentOnly = roles.includes("editor") && !roles.includes("admin") && !roles.includes("manager");
   if (kho.consumeDraft()) tab = "collect";
   const el = document.createElement("div");
-  el.style.cssText = "display:flex;flex-direction:column;min-height:100vh";
+  el.className = "fscreen";
   view.replaceChildren(el);
   DR.wire(el, (_, r) => { f.dr = r; paint(); });
+  const dropCombos = () => {
+    el.querySelectorAll(".combo").forEach((box) => {
+      box._comboClose?.();
+      box._comboPop?.remove();
+    });
+  };
   const paint = () => {
+    dropCombos();
     if (tab === "collect" || tab === "team") {
       kho.capture(el);
       el.innerHTML = header() + kho.view(tab);
@@ -980,7 +1041,10 @@ export async function render(view, ctx) {
     if (!data) return;
     el.innerHTML = header() + (tab === "scripts" ? scriptsView() : tab === "stories" ? storiesView() : topicsView());
     if (reviewOpen) el.querySelector(".ct-rev-dlg")?.focus();
-    if (tab === "scripts") void syncVideos();
+    if (tab === "scripts") {
+      combo(el.querySelector("#g-sku"), { alwaysBelow: true, search: true });
+      void syncVideos();
+    }
   };
   const applyLoaded = (c, st) => {
     data = c;
@@ -1193,9 +1257,9 @@ export async function render(view, ctx) {
       const mainSel = el.querySelector("#g-main");
       if (mainSel) mainSel.innerHTML = mainSelectHtml(gsel.fam, gsel.topic, "");
     }
-    if (e.target.id === "g-main") gsel.main = e.target.value;
+    // if (e.target.id === "g-main") gsel.main = e.target.value;
     if (e.target.id === "g-lang") gsel.lang = e.target.value;
-    if (e.target.id === "g-story") gsel.story = e.target.value;
+    // if (e.target.id === "g-story") gsel.story = e.target.value;
     if (e.target.id === "g-sku") gsel.sku = e.target.value;
     if (e.target.id === "c-src") { f.source = e.target.value; paint(); }
     if (e.target.id === "g-team") { try { localStorage.setItem(GEN_TEAM_KEY, e.target.value); } catch { /* ignore */ } }
@@ -1347,6 +1411,22 @@ export async function render(view, ctx) {
           : done?.auto_video ? "Đã duyệt · đang tự dựng video HD" : nextDraft ? "Đã duyệt · sang bài tiếp" : "Đã duyệt kịch bản");
         return;
       }
+      if (t.dataset.voicePreview) {
+        t.disabled = true; t.textContent = "Đang tạo…";
+        const code = t.dataset.voicePreview;
+        voicePick = el.querySelector("#d-omni")?.value || voicePick;
+        const chosen = el.querySelector(`[data-vsel="${code}"]`)?.value || voicePicks[code] || ((data.voice || data.minimax)?.active ? "" : voicePick);
+        try {
+          const out = await api.contentVoicePreview(openId, code, chosen);
+          voicePreview[openId] = { ...out, lang: code };
+          paintDetail();
+          toast("Đã tạo voice nghe thử");
+        } catch (err) {
+          toast(err.message || "Không tạo được voice", true);
+          paintDetail();
+        }
+        return;
+      }
       if (t.dataset.voice) {
         t.disabled = true; t.textContent = "Đang tạo…";
         const code = t.dataset.voice;
@@ -1482,15 +1562,17 @@ export async function render(view, ctx) {
       if (t.dataset.stDel) { if (!confirmDelete(t)) return; await api.storyDelete(t.dataset.stDel); storyEdit = null; await reload(); toast("Đã xoá"); return; }
       if (t.id === "g-run") {
         if (generationTask?.id) return;
-        const reference = el.querySelector("#g-story").value;
-        const autoMaterial = reference === AUTO_MATERIAL;
-        const ownRef = reference.startsWith(OWN_REF) ? reference.slice(OWN_REF.length) : "";
+        // const reference = el.querySelector("#g-story").value;
+        // const autoMaterial = reference === AUTO_MATERIAL;
+        // const ownRef = reference.startsWith(OWN_REF) ? reference.slice(OWN_REF.length) : "";
         const body = { family: el.querySelector("#g-fam").value, topic: el.querySelector("#g-topic").value, sku: el.querySelector("#g-sku").value,
           brief: el.querySelector("#g-brief").value, count: genCount,
-          story_id: autoMaterial || ownRef ? "" : reference, auto_material: autoMaterial, collect_id: ownRef,
+          story_id: "", auto_material: false, collect_id: "",
+          // story_id: autoMaterial || ownRef ? "" : reference, auto_material: autoMaterial, collect_id: ownRef,
           team: el.querySelector("#g-team")?.value || "",
           research: true,                               // luôn nghiên cứu + tìm góc mới trước khi viết
-          main_topic_id: el.querySelector("#g-main")?.value || "",
+          main_topic_id: "",   // ô Main topic trên thanh viết đã ẩn: AI tự chọn
+          // main_topic_id: el.querySelector("#g-main")?.value || "",
           language: el.querySelector("#g-lang")?.value || "vi" };
         t.disabled = true; t.textContent = "Đang khởi tạo lượt viết…";
         const requestId = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`;
@@ -1513,8 +1595,8 @@ export async function render(view, ctx) {
   document.addEventListener("keydown", onKey);
   kho.load().then(() => {
     if (tab === "collect" || tab === "team") { paint(); return; }
-    const sel = el.querySelector("#g-story");             // thanh viết đang mở: chỉ thêm nhóm "Bài của tôi", không vẽ lại
-    if (sel && !sel.querySelector("[data-own-refs]")) sel.insertAdjacentHTML("beforeend", ownRefsGroup());
+    // const sel = el.querySelector("#g-story");             // thanh viết đang mở: chỉ thêm nhóm "Bài của tôi", không vẽ lại
+    // if (sel && !sel.querySelector("[data-own-refs]")) sel.insertAdjacentHTML("beforeend", ownRefsGroup());
   }).catch(() => {});
   ctx.setShow?.(() => {
     if (kho.consumeDraft()) { tab = "collect"; kho.load().then(paint).catch(() => paint()); return; }

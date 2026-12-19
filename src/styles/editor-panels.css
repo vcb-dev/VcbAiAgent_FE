@@ -32,9 +32,9 @@
 .combo-pop { position: fixed; z-index: 80; display: flex; flex-direction: column; overflow: hidden;
   background: var(--pane); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); }
 .combo-pop[hidden] { display: none; }
-.combo-q { width: 100%; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 10px 12px; background: var(--pane); box-shadow: none; }
+.combo-q { width: 100%; flex: none; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 10px 12px; background: var(--pane); box-shadow: none; }
 .combo-q:focus { outline: none; }
-.combo-list { overflow: auto; padding: 6px; }
+.combo-list { overflow: auto; flex: 1; min-height: 0; padding: 6px; }
 .combo-grp { font: 600 10px var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); padding: 8px 8px 4px; }
 .combo-opt { width: 100%; display: flex; align-items: baseline; gap: 8px; border: 0; background: transparent; border-radius: 8px;
   padding: 7px 8px; cursor: pointer; text-align: left; color: var(--ink); }

@@ -532,7 +532,7 @@ export async function render(view, ctx) {
     paint();
   });
   const paint = () => {
-    el.innerHTML = `<header class="ph-bar"><h1>Job · tự động</h1><div class="sp"></div>
+    el.innerHTML = `<header class="ph-bar"><h1>Job · tự động</h1><a class="btn" href="#/video-projects">Video A2 (Claude)</a><div class="sp"></div>
         <button class="btn" type="button" id="sel-mode" aria-pressed="${selecting}">${selecting ? "Bỏ chọn" : "Chọn nhiều"}</button>
         <a class="btn pri" href="/">+ Video mới</a></header>
       <div class="page">${autostrip(auto)}<div id="progress">${progress(auto)}</div><div id="bulk">${bulkbar()}</div><div id="board">${board(jobs)}</div></div>
