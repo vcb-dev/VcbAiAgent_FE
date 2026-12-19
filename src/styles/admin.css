@@ -159,6 +159,8 @@ button.stepchip:disabled { cursor: default; opacity: .55; }
 .genbar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; padding: 14px; }
 .genbar label { display: flex; flex-direction: column; gap: 5px; font-size: 11px; font-weight: 600; color: var(--muted); }
 .genbar select, .genbar input { height: 36px; border-radius: 8px; border: 1px solid var(--line); background: var(--field); color: var(--ink); padding: 0 8px; font-size: 13px; }
+.genbar .combo { min-width: 220px; max-width: 280px; width: 280px; }
+.genbar .combo-btn { height: 36px; min-height: 36px; border-radius: 8px; padding: 0 8px; }
 .stepper { height: 36px; display: inline-flex; align-items: center; border-radius: 8px; border: 1px solid var(--line); background: var(--field); }
 .stepper button { width: 34px; height: 34px; border: 0; background: transparent; color: var(--muted); font-size: 16px; cursor: pointer; }
 .stepper span { width: 26px; text-align: center; font: 13px var(--mono); }
