@@ -795,6 +795,7 @@ function craftBoard(lib) {
     const editing = cm.kind === "edit" && Number(cm.idx) === Number(row.rawIdx) && cm.label === row.label;
     const deleting = cm.kind === "del" && Number(cm.idx) === Number(row.rawIdx) && cm.label === row.label;
     const locked = row.label === "Chưa xếp";
+    const pickedHere = locked ? 0 : row.clips.filter((c) => st.checked.has(c.id)).length;
     const title = editing
       ? `<form id="f-step-form" class="fedit" data-step-kind="edit">
           <label class="sr-only" for="f-step-name">Tên công đoạn</label>
@@ -813,7 +814,8 @@ function craftBoard(lib) {
            <button type="button" class="btn sm" data-step-cancel="1">Hủy</button>`
         : `<button type="button" class="btn sm" data-check-row="${esc(row.label)}" data-step-idx="${row.rawIdx}">${row.clips.length && row.clips.every((c) => st.checked.has(c.id)) ? "Bỏ chọn" : "Chọn hết"}</button>
            <button type="button" class="btn sm" data-step-edit="${esc(row.label)}" data-step-idx="${row.rawIdx}">Sửa</button>
-           ${locked ? "" : `<button type="button" class="btn sm" data-step-del="${esc(row.label)}" data-step-idx="${row.rawIdx}">Xóa</button>`}`;
+           ${pickedHere ? `<button type="button" class="btn sm pri" data-step-clips-del="${esc(row.label)}" data-step-idx="${row.rawIdx}" title="Clip đã chọn chuyển về Chưa xếp, bấm Lưu để giữ">Xóa ${pickedHere} clip đã chọn</button>` : ""}
+           ${locked ? "" : `<button type="button" class="btn sm" data-step-del="${esc(row.label)}" data-step-idx="${row.rawIdx}">Xóa mục</button>`}`;
     const handle = locked
       ? `<span class="fstep-handle is-off" aria-hidden="true"></span>`
       : `<span class="fstep-handle" data-step-handle="1" draggable="false" title="Giữ rồi kéo để đổi thứ tự" role="button" aria-label="Kéo đổi thứ tự ${esc(row.label)}">
@@ -1643,6 +1645,26 @@ export async function render(view, ctx) {
     const num = el.querySelector("#f-picked-n");
     if (bar) bar.hidden = !st.checked.size;
     if (num) num.textContent = String(st.checked.size);
+    // Mỗi công đoạn có clip được tick: hiện nút "Xóa N clip đã chọn" (nút "Xóa mục" vẫn là xóa cả công đoạn).
+    el.querySelectorAll(".fstep:not([data-step-locked])").forEach((sec) => {
+      const act = sec.querySelector(".fstep-act");
+      const ref = act?.querySelector("[data-step-edit]");
+      if (!act || !ref) return;
+      const n = st.checked.size ? folderClips(Number(sec.dataset.dropIdx), sec.dataset.dropLabel).filter((c) => st.checked.has(c.id)).length : 0;
+      let btn = act.querySelector("[data-step-clips-del]");
+      if (!n) { btn?.remove(); return; }
+      if (!btn) {
+        btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "btn sm pri";
+        btn.dataset.stepClipsDel = sec.dataset.dropLabel;
+        btn.dataset.stepIdx = sec.dataset.dropIdx;
+        btn.title = "Clip đã chọn chuyển về Chưa xếp, bấm Lưu để giữ";
+        ref.after(btn);
+      }
+      btn.dataset.armed = "";
+      btn.textContent = `Xóa ${n} clip đã chọn`;
+    });
   };
   let io = null;
   const watchMore = () => {
@@ -2506,6 +2528,22 @@ export async function render(view, ctx) {
       if (t.dataset.stepDel === "Chưa xếp") return;
       st.composer = { kind: "del", idx: Number(t.dataset.stepIdx), label: t.dataset.stepDel };
       st.boardErr = "";
+      paint();
+      return;
+    }
+    if (t.dataset.stepClipsDel !== undefined) {
+      const label = t.dataset.stepClipsDel;
+      if (label === "Chưa xếp") return;
+      const picked = folderClips(Number(t.dataset.stepIdx), label).filter((c) => st.checked.has(c.id));
+      if (!picked.length) return;
+      if (t.dataset.armed !== "1") { t.dataset.armed = "1"; t.textContent = `Chắc chắn xóa ${picked.length} clip?`; return; }
+      for (const c of picked) {
+        c.craft_step = "__unsorted";
+        c.step_label = "Chưa xếp";
+        c.step_index = 999;
+        st.checked.delete(c.id);
+      }
+      markDirty();
       paint();
       return;
     }
