@@ -12,7 +12,7 @@ const st = { kho: "footage", collectOnly: false, roleAdmin: false, watchUser: ""
   folder: "", teamPath: [], folderEd: null, linkEd: null,
   edit: null,     // khung Sửa: { id, from: "card" | "drawer", vals: { title, note, url, summary, source_url, copyright } }
   menu: null,     // id mục đang mở menu ⋯ trên thẻ
-  hideStill: false, composer: null, boardErr: "", checked: new Set(), lastTick: "", expand: new Set(),
+  hideStill: false, shoot: "", shootNow: "", composer: null, boardErr: "", checked: new Set(), lastTick: "", expand: new Set(),
   dirty: false, saving: false };
 const clearTicks = () => { st.checked = new Set(); st.lastTick = ""; };
 const batchIds = (id) => {
@@ -762,8 +762,39 @@ function stepBoards(clips) {
     return next;
   });
 }
+/** Lần quay = 6 số đầu tên file (YYMMDD): "260917_CTX_B0049_..._Do-bac_DTA01_1.mp4" → "260917". Mỗi ngày quay gộp vào một mục. */
+const shootDate = (c) => {
+  const m = String(c.name || "").match(/^(\d{6})[_-]/)
+    || String(c.source_rel || c.file || "").replace(/\\/g, "/").match(/(?:^|\/)(\d{6})[_-]/);   // tên file, không có thì thư mục quay
+  return m ? m[1] : "";
+};
+const shootCam = (c) => (String(c.name || "").match(/_(DTA\d+)_/i) || [])[1]?.toUpperCase() || "";
+/** Các lần quay của danh sách clip, mới nhất trước: [{ date, n, cams }]. */
+function shootList(clips) {
+  const by = new Map();
+  for (const c of clips) {
+    const d = shootDate(c);
+    if (!d) continue;
+    const g = by.get(d) || { date: d, n: 0, cams: new Set() };
+    g.n++;
+    const cam = shootCam(c);
+    if (cam) g.cams.add(cam);
+    by.set(d, g);
+  }
+  return [...by.values()].sort((a, b) => b.date.localeCompare(a.date));
+}
+/** Clip của hàng công đoạn trong lần quay đang xem (st.shootNow rỗng = tất cả). Chỉ lọc khi hiển thị. */
+const inShoot = (list) => (st.shootNow ? list.filter((c) => shootDate(c) === st.shootNow) : list);
+function shootBar(shoots) {
+  if (!shoots.length) return "";
+  const chip = (val, label) => `<button type="button" class="pill" data-shoot="${esc(val)}" aria-pressed="${st.shootNow === val}">${esc(label)}</button>`;
+  return `<div class="ftools fshoots"><span class="muted small">Lần quay:</span>
+    ${chip("", "Tất cả")}
+    ${shoots.map((g) => chip(g.date, `${g.date}${g.cams.size ? ` · ${[...g.cams].join(", ")}` : ""} · ${g.n} clip`)).join("")}
+    <span class="muted small">Mỗi video chỉ lấy source của 1 lần quay, không trộn.</span></div>`;
+}
 function stripHtml(row) {
-  const list = row.clips || [];
+  const list = inShoot(row.clips || []);
   if (!list.length) return `<span class="muted small">Kéo clip vào đây</span>`;
   const open = st.expand.has(row.label);
   const shown = open ? list : list.slice(0, STRIP);
@@ -771,9 +802,12 @@ function stripHtml(row) {
   return `${shown.map((c) => card(c, LB(c))).join("")}${rest ? `<button type="button" class="pill fmore-strip" data-strip-more="${esc(row.label)}">+${rest}</button>` : ""}`;
 }
 function craftBoard(lib) {
+  const shoots = shootList(boardClips(lib));
+  // Mặc định xem lần quay mới nhất; chọn "Tất cả" thì st.shoot = "all". Lần quay không còn ở mã này thì quay về mới nhất.
+  st.shootNow = !shoots.length || st.shoot === "all" ? "" : (shoots.some((g) => g.date === st.shoot) ? st.shoot : shoots[0].date);
   const rows = stepBoards(boardClips(lib));
   const cm = st.composer || {};
-  const tools = `<div class="ftools">
+  const tools = `${shootBar(shoots)}<div class="ftools">
       <button type="button" class="pill" data-still aria-pressed="${st.hideStill}">Ẩn clip tĩnh</button>
       <div class="sp"></div>
       <button type="button" class="btn" data-step-add="1">${cm.kind === "add" ? "Thêm" : "Thêm công đoạn"}</button>
@@ -795,6 +829,7 @@ function craftBoard(lib) {
     const editing = cm.kind === "edit" && Number(cm.idx) === Number(row.rawIdx) && cm.label === row.label;
     const deleting = cm.kind === "del" && Number(cm.idx) === Number(row.rawIdx) && cm.label === row.label;
     const locked = row.label === "Chưa xếp";
+    const pickedHere = locked ? 0 : row.clips.filter((c) => st.checked.has(c.id)).length;
     const title = editing
       ? `<form id="f-step-form" class="fedit" data-step-kind="edit">
           <label class="sr-only" for="f-step-name">Tên công đoạn</label>
@@ -802,7 +837,7 @@ function craftBoard(lib) {
           ${cm.err ? `<p class="ferr">${esc(cm.err)}</p>` : ""}
         </form>`
       : `<span class="fstep-t"><b>${esc(row.label)}</b>
-          <span class="muted small">${row.clips.length} clip${deleting ? " · clip sẽ chuyển về Chưa xếp" : ""}</span>
+          <span class="muted small">${inShoot(row.clips).length} clip${st.shootNow && inShoot(row.clips).length !== row.clips.length ? ` (cả mã ${row.clips.length})` : ""}${deleting ? " · clip sẽ chuyển về Chưa xếp" : ""}</span>
           ${cm.err && deleting ? `<p class="ferr">${esc(cm.err)}</p>` : ""}
         </span>`;
     const act = deleting
@@ -813,7 +848,8 @@ function craftBoard(lib) {
            <button type="button" class="btn sm" data-step-cancel="1">Hủy</button>`
         : `<button type="button" class="btn sm" data-check-row="${esc(row.label)}" data-step-idx="${row.rawIdx}">${row.clips.length && row.clips.every((c) => st.checked.has(c.id)) ? "Bỏ chọn" : "Chọn hết"}</button>
            <button type="button" class="btn sm" data-step-edit="${esc(row.label)}" data-step-idx="${row.rawIdx}">Sửa</button>
-           ${locked ? "" : `<button type="button" class="btn sm" data-step-del="${esc(row.label)}" data-step-idx="${row.rawIdx}">Xóa</button>`}`;
+           ${pickedHere ? `<button type="button" class="btn sm pri" data-step-clips-del="${esc(row.label)}" data-step-idx="${row.rawIdx}" title="Clip đã chọn chuyển về Chưa xếp, bấm Lưu để giữ">Xóa ${pickedHere} clip đã chọn</button>` : ""}
+           ${locked ? "" : `<button type="button" class="btn sm" data-step-del="${esc(row.label)}" data-step-idx="${row.rawIdx}">Xóa mục</button>`}`;
     const handle = locked
       ? `<span class="fstep-handle is-off" aria-hidden="true"></span>`
       : `<span class="fstep-handle" data-step-handle="1" draggable="false" title="Giữ rồi kéo để đổi thứ tự" role="button" aria-label="Kéo đổi thứ tự ${esc(row.label)}">
@@ -1403,7 +1439,7 @@ export async function render(view, ctx) {
       folderMemo.set(boardKey(), extraFolders.slice());
       try { localStorage.setItem(`vcb-craft:${boardKey()}`, JSON.stringify(extraFolders)); } catch { /* quota */ }
     }
-    const jobs = [];
+    const groups = [];
     for (const r of ordered) {
       const unsorted = r.label === "Chưa xếp";
       const craft = unsorted ? "__unsorted" : (NEW_SET.has(r.drop) ? r.drop : (NEW_SET.has(r.tag) ? r.tag : "__folder"));
@@ -1414,14 +1450,25 @@ export async function render(view, ctx) {
         if (craft) c.craft_step = craft;
         return c.id;
       });
-      if (ids.length) jobs.push(api.setClipsFolder(ids, { step_index: idx, step_label: r.label, craft_step: craft }));
+      if (ids.length) groups.push({ ids, step_index: idx, step_label: r.label, craft_step: craft });
     }
+    // Một request cho cả bảng (trước: một request mỗi hàng, mỗi request server lại đẩy BE/R2 từng cái → rất chậm).
+    // Server cũ chưa có /api/clips/folders thì quay về cách cũ.
+    const saveGroups = async () => {
+      if (!groups.length) return { missing: [] };
+      try {
+        return await api.setClipsFolders(groups);
+      } catch (err) {
+        if (!/404|not found/i.test(String(err?.message || err))) throw err;
+        const all = await Promise.all(groups.map((g) => api.setClipsFolder(g.ids, g)));
+        return { missing: all.flatMap((r) => r.missing || []) };
+      }
+    };
     st.saving = true;
     syncSaveBtn();
     try {
-      await persistFolders(ordered);
-      const results = await Promise.all(jobs);
-      const missing = results.flatMap((r) => r.missing || []);
+      const [, saved] = await Promise.all([persistFolders(ordered), saveGroups()]);
+      const missing = saved.missing || [];
       pools.delete(viewKey());
       poolDrop(viewKey());
       dirtyAt.delete(boardKey());
@@ -1448,7 +1495,7 @@ export async function render(view, ctx) {
     if (!label || step == null || step === "") return null;
     return { el: node, step, idx, label };
   };
-  const boardIds = () => stepBoards(boardClips(lib)).flatMap((r) => r.clips.map((c) => c.id));
+  const boardIds = () => stepBoards(boardClips(lib)).flatMap((r) => inShoot(r.clips).map((c) => c.id));
   const toggleTick = (id, ev) => {
     if (ev?.shiftKey && st.lastTick) {
       const ids = boardIds();
@@ -1643,6 +1690,26 @@ export async function render(view, ctx) {
     const num = el.querySelector("#f-picked-n");
     if (bar) bar.hidden = !st.checked.size;
     if (num) num.textContent = String(st.checked.size);
+    // Mỗi công đoạn có clip được tick: hiện nút "Xóa N clip đã chọn" (nút "Xóa mục" vẫn là xóa cả công đoạn).
+    el.querySelectorAll(".fstep:not([data-step-locked])").forEach((sec) => {
+      const act = sec.querySelector(".fstep-act");
+      const ref = act?.querySelector("[data-step-edit]");
+      if (!act || !ref) return;
+      const n = st.checked.size ? folderClips(Number(sec.dataset.dropIdx), sec.dataset.dropLabel).filter((c) => st.checked.has(c.id)).length : 0;
+      let btn = act.querySelector("[data-step-clips-del]");
+      if (!n) { btn?.remove(); return; }
+      if (!btn) {
+        btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "btn sm pri";
+        btn.dataset.stepClipsDel = sec.dataset.dropLabel;
+        btn.dataset.stepIdx = sec.dataset.dropIdx;
+        btn.title = "Clip đã chọn chuyển về Chưa xếp, bấm Lưu để giữ";
+        ref.after(btn);
+      }
+      btn.dataset.armed = "";
+      btn.textContent = `Xóa ${n} clip đã chọn`;
+    });
   };
   let io = null;
   const watchMore = () => {
@@ -2475,6 +2542,12 @@ export async function render(view, ctx) {
       paintList();
       return;
     }
+    if (t.dataset.shoot !== undefined) {
+      st.shoot = t.dataset.shoot || "all";
+      clearTicks();
+      paint();
+      return;
+    }
     if (t.hasAttribute("data-still")) { st.hideStill = !st.hideStill; paint(); return; }
     if (t.hasAttribute("data-step-save")) {
       await saveCraftBoard();
@@ -2506,6 +2579,22 @@ export async function render(view, ctx) {
       if (t.dataset.stepDel === "Chưa xếp") return;
       st.composer = { kind: "del", idx: Number(t.dataset.stepIdx), label: t.dataset.stepDel };
       st.boardErr = "";
+      paint();
+      return;
+    }
+    if (t.dataset.stepClipsDel !== undefined) {
+      const label = t.dataset.stepClipsDel;
+      if (label === "Chưa xếp") return;
+      const picked = folderClips(Number(t.dataset.stepIdx), label).filter((c) => st.checked.has(c.id));
+      if (!picked.length) return;
+      if (t.dataset.armed !== "1") { t.dataset.armed = "1"; t.textContent = `Chắc chắn xóa ${picked.length} clip?`; return; }
+      for (const c of picked) {
+        c.craft_step = "__unsorted";
+        c.step_label = "Chưa xếp";
+        c.step_index = 999;
+        st.checked.delete(c.id);
+      }
+      markDirty();
       paint();
       return;
     }
