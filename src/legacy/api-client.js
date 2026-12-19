@@ -138,7 +138,16 @@ export const api = {
   music: (refresh = false) => call(refresh ? "/api/music?refresh=1" : "/api/music"),
   outros: () => call("/api/outros"),
   setOutro: (id, clipId) => call(`${job(id)}/outro`, { method: "PUT", body: JSON.stringify({ clip_id: clipId }) }),
-  content: () => call("/api/content"),
+  content: (q = {}) => {
+    const p = new URLSearchParams();
+    Object.entries(q).forEach(([k, v]) => {
+      if (v === undefined || v === "" || v === false || v === null) return;
+      p.set(k, String(v));
+    });
+    const s = p.toString();
+    return call("/api/content" + (s ? `?${s}` : ""));
+  },
+  contentOne: (id) => call(`/api/content/${encodeURIComponent(id)}`),
   contentTopicAdd: (name, family) => call("/api/content/topics", { method: "POST", body: JSON.stringify({ name, family }) }),
   contentTeams: () => call("/api/content/teams"),
   contentTranslation: (id, lang) => call(`/api/content/${encodeURIComponent(id)}/translation?lang=${encodeURIComponent(lang)}`),

@@ -1264,7 +1264,7 @@ export async function initScriptPanel(signal) {
       preview: true, web_search: line === "A1", ai_images: st.content?.format === "ban_tin" ? null : false });
   });
   paintScriptAudio();
-  api.content().then((lib) => {
+  api.content({ take: 500, lite: false }).then((lib) => {
     st.items = lib.items || [];
     contentOptions();
     const want = new URLSearchParams(location.search).get("content");
