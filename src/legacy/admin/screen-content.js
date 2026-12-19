@@ -32,6 +32,7 @@ let btOpen = false;                // A1 · Bản tin bar shown
 let btInfo = null;                 // GET /api/a1-ban-tin (recent news, models, seconds)
 const videoCache = {};             // content id -> { at, list, error }: GET /api/content/{id}/videos
 const videoLoading = new Set();
+const voicePreview = {};           // content id -> { audio, duration, lang } — nghe thử, không lưu bài
 let btRun = null;                  // the run being followed
 let btTimer = null;
 let plan = null;                   // tab Chủ đề: GET /api/content/plan (chủ đề kèm định hướng, main topic, số bài theo tuyến)
@@ -546,6 +547,55 @@ function reviewModal() {
   </div>`;
 }
 
+function voiceSelectHtml(code) {
+  const hv = data?.voice || data?.minimax;
+  const mm = hv?.active ? hv : null;
+  if (!mm) {
+    return data?.omni?.ready ? `<select id="d-omni" class="in" style="width:auto;min-height:30px;font-size:12.5px" aria-label="Giọng mẫu">${(data.omni.voices || []).map((v) => `<option ${v === voicePick ? "selected" : ""}>${esc(v)}</option>`).join("")}</select>` : "";
+  }
+  const own = mm.voices.filter((v) => v.lang === code || v.multi);
+  const list = own.length ? own : mm.voices.filter((v) => v.lang === "vi");
+  const pick = voicePicks[code] || mm.by_lang[code] || list[0]?.id;
+  return `<select class="in" data-vsel="${code}" style="width:150px;min-height:30px;font-size:12.5px" aria-label="Giọng ${esc(code)}" title="${own.length ? "Giọng HuyK cho tiếng này" : "Chưa có giọng HuyK riêng — dùng giọng Việt"}">
+    ${list.map((v) => `<option value="${esc(v.id)}" ${v.id === pick ? "selected" : ""}>${esc(v.label)}${own.length ? "" : " (Việt)"}</option>`).join("")}</select>`;
+}
+
+/** Nghe thử nháp: luôn Cartesia (clone HuyK), không MiniMax / OmniVoice. */
+function cartesiaVoiceSelectHtml(code) {
+  const ct = data?.voice?.cartesia;
+  const list = ct?.voices?.length ? ct.voices : [];
+  if (!list.length) return "";
+  const pick = voicePicks[code] || data?.voice?.by_lang?.[code] || list[0]?.id;
+  return `<select class="in" data-vsel="${code}" style="width:150px;min-height:30px;font-size:12.5px" aria-label="Giọng Cartesia" title="Giọng HuyK trên Cartesia">
+    ${list.map((v) => `<option value="${esc(v.id)}" ${v.id === pick ? "selected" : ""}>${esc(v.label)}</option>`).join("")}</select>`;
+}
+
+/** Nháp: tạo voice nghe thử / tải — không ghi vào kho (duyệt xong mới lưu voice chính thức). */
+function draftVoiceFoot(c) {
+  const ctReady = data?.voice?.cartesia?.ready;
+  if (!ctReady) {
+    const why = data?.voice?.cartesia?.reason === "no_key" ? "Chưa có khoá Cartesia — Cài đặt › Khoá kết nối."
+      : (data?.voice?.cartesia?.error || "Chưa cấu hình giọng Cartesia.");
+    return `<div class="small muted" style="padding-bottom:10px;border-bottom:1px solid var(--line);margin-bottom:10px">${esc(why)}</div>`;
+  }
+  const code = itemLang(c);
+  const name = data.languages[code] || code.toUpperCase();
+  const blocked = pend(c).length > 0;
+  const vOff = blocked ? `disabled title="${PEND_TIP}"` : "";
+  const prev = voicePreview[c.id];
+  const has = prev?.audio && (!prev.lang || prev.lang === code);
+  return `<div style="display:flex;flex-direction:column;gap:8px;padding-bottom:12px;border-bottom:1px solid var(--line);margin-bottom:10px">
+    <span class="eyebrow">Voice theo ngôn ngữ · Cartesia</span>
+    <p class="muted small" style="margin:0">Giọng HuyK clone trên Cartesia — nghe thử / tải về, không lưu vào bài.</p>
+    <div class="audio-row" style="flex-wrap:wrap"><strong class="small" style="width:72px">${esc(name)}</strong>
+      ${has ? `<audio controls preload="none" src="${esc(media(prev.audio))}"></audio><span class="mono small muted">${(prev.duration || 0).toFixed(0)}s</span>`
+        : '<span class="muted small" style="flex:1">chưa có voice</span>'}
+      ${cartesiaVoiceSelectHtml(code)}
+      <button class="btn sm" type="button" data-voice-preview="${esc(code)}" ${vOff}>${has ? "Tạo lại" : "Tạo"}</button>
+      ${has ? `<a class="btn sm" href="${esc(media(prev.audio))}" download="huyk-${esc(c.id)}-${esc(code)}.mp3">Tải xuống</a>` : ""}
+    </div></div>`;
+}
+
 function reviewDetail(c) {
   const lang = itemLang(c);
   const ok = can(c, "approve");
@@ -564,12 +614,13 @@ function reviewDetail(c) {
       ${c.caption ? `<details><summary class="small muted">Caption</summary><div class="small" style="white-space:pre-line;margin-top:6px">${esc(c.caption)}</div></details>` : ""}
     </div>
     ${can(c, "edit") || ok ? `<div class="dt-foot">
+      ${draftVoiceFoot(c)}
       <div style="display:flex;gap:8px">
         ${can(c, "edit") ? `<button class="btn" type="button" data-delete="${esc(c.id)}" style="flex:1">Bỏ</button>
         <button class="btn" type="button" data-edit="${esc(c.id)}">Sửa</button>` : ""}
         ${ok ? `<button class="btn pri" type="button" data-approve="${esc(c.id)}" style="flex:2">Duyệt</button>` : ""}
       </div>
-    </div>` : ""}`;
+    </div>` : draftVoiceFoot(c)}`;
 }
 
 // Video đã dựng từ bài: bài nhớ mã job (mọi đường dựng: web, Claude, lịch tự động, bản tin tự dựng khi duyệt);
@@ -970,7 +1021,7 @@ export async function render(view, ctx) {
   contentOnly = roles.includes("editor") && !roles.includes("admin") && !roles.includes("manager");
   if (kho.consumeDraft()) tab = "collect";
   const el = document.createElement("div");
-  el.style.cssText = "display:flex;flex-direction:column;min-height:100vh";
+  el.className = "fscreen";
   view.replaceChildren(el);
   DR.wire(el, (_, r) => { f.dr = r; paint(); });
   const dropCombos = () => {
@@ -1358,6 +1409,22 @@ export async function render(view, ctx) {
         const old = done?.retired;
         toast(old?.archived ? "Đã duyệt · bài cũ chuyển lưu trữ" : old ? `Đã duyệt · bài cũ để nguyên: ${old.why || ""}`
           : done?.auto_video ? "Đã duyệt · đang tự dựng video HD" : nextDraft ? "Đã duyệt · sang bài tiếp" : "Đã duyệt kịch bản");
+        return;
+      }
+      if (t.dataset.voicePreview) {
+        t.disabled = true; t.textContent = "Đang tạo…";
+        const code = t.dataset.voicePreview;
+        voicePick = el.querySelector("#d-omni")?.value || voicePick;
+        const chosen = el.querySelector(`[data-vsel="${code}"]`)?.value || voicePicks[code] || ((data.voice || data.minimax)?.active ? "" : voicePick);
+        try {
+          const out = await api.contentVoicePreview(openId, code, chosen);
+          voicePreview[openId] = { ...out, lang: code };
+          paintDetail();
+          toast("Đã tạo voice nghe thử");
+        } catch (err) {
+          toast(err.message || "Không tạo được voice", true);
+          paintDetail();
+        }
         return;
       }
       if (t.dataset.voice) {
