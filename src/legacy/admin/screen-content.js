@@ -5,6 +5,7 @@ import * as kho from "./content-kho.js";
 import { openClaudeKeys } from "./claude-keys.js";
 import * as DR from "./date-range.js";
 import { t } from "../i18n.js";
+import { combo } from "../combo.js";
 
 const f = { family: "", lang: "", topic: "", q: "", source: "", pending: false, dr: DR.load("content", "all") };
 const COUNTRY_FALLBACK = { vi: "Việt Nam", en: "Anh · Mỹ", ja: "Nhật Bản", th: "Thái Lan", id: "Indonesia", zh: "Đài Loan", es: "Tây Ban Nha" };
@@ -359,7 +360,11 @@ function genbar() {
       ${group("Content win", wins)}${group("Chất liệu thật", material)}${ownRefsGroup()}
     </select></label>
     ${teamField()}
-    <label>Sản phẩm<select id="g-sku" style="min-width:130px"><option value="">Không gắn</option>${(data.products || []).map((p) => `<option value="${esc(p.sku)}" ${p.sku === gsel.sku ? "selected" : ""}>${esc(p.sku)}</option>`).join("")}</select></label>
+    <label>Sản phẩm<select id="g-sku" style="min-width:220px;max-width:280px"><option value="">Không gắn</option>${(data.products || []).map((p) => {
+      const name = (p.name || "").trim();
+      const label = name && name !== p.sku ? `${name} · ${p.sku}` : p.sku;
+      return `<option value="${esc(p.sku)}" ${p.sku === gsel.sku ? "selected" : ""}>${esc(label)}</option>`;
+    }).join("")}</select></label>
     <div><span class="f">Số bài</span><div class="stepper" role="group" aria-label="Số bài"><button type="button" data-cnt="-1" aria-label="Bớt">−</button><span id="g-count">${genCount}</span><button type="button" data-cnt="1" aria-label="Thêm">+</button></div></div>
     <label style="flex:1;min-width:140px">Ý tưởng thêm<input id="g-brief" type="text" placeholder="tuỳ chọn" value="${esc(gsel.brief)}"></label>
     ${data.ai_available ? "" : '<span class="chip bad">Chưa có khoá AI</span>'}
@@ -970,7 +975,14 @@ export async function render(view, ctx) {
   el.style.cssText = "display:flex;flex-direction:column;min-height:100vh";
   view.replaceChildren(el);
   DR.wire(el, (_, r) => { f.dr = r; paint(); });
+  const dropCombos = () => {
+    el.querySelectorAll(".combo").forEach((box) => {
+      box._comboClose?.();
+      box._comboPop?.remove();
+    });
+  };
   const paint = () => {
+    dropCombos();
     if (tab === "collect" || tab === "team") {
       kho.capture(el);
       el.innerHTML = header() + kho.view(tab);
@@ -980,7 +992,10 @@ export async function render(view, ctx) {
     if (!data) return;
     el.innerHTML = header() + (tab === "scripts" ? scriptsView() : tab === "stories" ? storiesView() : topicsView());
     if (reviewOpen) el.querySelector(".ct-rev-dlg")?.focus();
-    if (tab === "scripts") void syncVideos();
+    if (tab === "scripts") {
+      combo(el.querySelector("#g-sku"), { alwaysBelow: true, search: true });
+      void syncVideos();
+    }
   };
   const applyLoaded = (c, st) => {
     data = c;

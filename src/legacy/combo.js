@@ -53,10 +53,12 @@ export const FavoritesStore = {
   },
 };
 
-function splitLabel(text) {
+function splitLabel(text, value) {
   const m = String(text || "").match(/^([^·]+?)\s·\s(.+?)(?:\s\((\d+)\s*clip\))?$/i);
   if (!m) return { name: text || "" };
-  return { sku: m[1].trim(), name: m[2].trim(), clips: m[3] || "" };
+  const a = m[1].trim(), b = m[2].trim(), clips = m[3] || "";
+  if (value && b === value) return { sku: b, name: a, clips };
+  return { sku: a, name: b, clips };
 }
 
 function rowsOf(select) {
@@ -71,14 +73,14 @@ function rowsOf(select) {
   return rows;
 }
 
-function place(box, pop, btn) {
+function place(box, pop, btn, alwaysBelow) {
   const r = btn.getBoundingClientRect();
   const width = Math.max(r.width, box.classList.contains("compact") ? 240 : 300);
   const left = Math.max(8, Math.min(r.left, window.innerWidth - width - 8));
   const below = window.innerHeight - r.bottom;
   pop.style.width = `${width}px`;
   pop.style.left = `${left}px`;
-  if (below < 200 && r.top > below) {
+  if (!alwaysBelow && below < 200 && r.top > below) {
     pop.style.top = "auto";
     pop.style.bottom = `${window.innerHeight - r.top + 6}px`;
     pop.style.maxHeight = `${Math.max(160, r.top - 12)}px`;
@@ -89,7 +91,7 @@ function place(box, pop, btn) {
   }
 }
 
-export function combo(select, { compact = false, favoritesKey = null, favoritesUrl = null } = {}) {
+export function combo(select, { compact = false, favoritesKey = null, favoritesUrl = null, alwaysBelow = false, search = null } = {}) {
   if (!select) return;
   if (select.dataset.combo === "1") {
     select._comboPaint?.();
@@ -117,6 +119,7 @@ export function combo(select, { compact = false, favoritesKey = null, favoritesU
   pop.innerHTML = `<input class="combo-q" type="search" placeholder="Tìm tên hoặc mã…" aria-label="Tìm trong danh sách" autocomplete="off">
     <div class="combo-list"></div>`;
   document.body.append(pop);
+  box._comboPop = pop;
   const query = pop.querySelector(".combo-q");
   const list = pop.querySelector(".combo-list");
   let active = 0;
@@ -145,7 +148,7 @@ export function combo(select, { compact = false, favoritesKey = null, favoritesU
     // Thêm nhóm "Yêu thích" đầu khi user có SKU tick và không đang filter theo query.
     const favs = favSet();
     if (!favs.size || q) return all;
-    const favRows = all.filter((r) => r.value && favs.has(splitLabel(r.text).sku || r.value))
+    const favRows = all.filter((r) => r.value && favs.has(splitLabel(r.text, r.value).sku || r.value))
                         .map((r) => ({ ...r, group: "Yêu thích", _favRow: true }));
     return [...favRows, ...all];
   };
@@ -153,7 +156,7 @@ export function combo(select, { compact = false, favoritesKey = null, favoritesU
   const paintList = () => {
     shown = filtered();
     const many = rowsOf(select).filter((row) => row.value).length > 8;
-    query.hidden = !many;
+    query.hidden = search == null ? !many : !search;
     if (active >= shown.length) active = 0;
     if (!shown.length) {
       list.innerHTML = `<div class="combo-empty">Không thấy mục nào</div>`;
@@ -166,7 +169,7 @@ export function combo(select, { compact = false, favoritesKey = null, favoritesU
     list.innerHTML = shown.map((row, i) => {
       const head = !q && row.group && row.group !== group ? `<div class="combo-grp">${esc(row.group)}</div>` : "";
       if (row.group) group = row.group;
-      const bits = splitLabel(row.text);
+      const bits = splitLabel(row.text, row.value);
       const bodySku = bits.sku || row.value;
       const starOn = favKey && bodySku && favs.has(bodySku);
       const star = favKey ? `<span class="combo-fav${starOn ? " on" : ""}" data-fav="${esc(bodySku)}" role="button" aria-pressed="${starOn ? "true" : "false"}" title="${starOn ? "Bỏ yêu thích" : "Thêm yêu thích"}">${starOn ? "★" : "☆"}</span>` : "";
@@ -195,7 +198,7 @@ export function combo(select, { compact = false, favoritesKey = null, favoritesU
     pop.hidden = false;
     box.classList.add("open");
     open.add(entry);
-    place(box, pop, btn);
+    place(box, pop, btn, alwaysBelow);
     paintList();
     if (!query.hidden) query.focus();
   };
@@ -243,8 +246,8 @@ export function combo(select, { compact = false, favoritesKey = null, favoritesU
     set(v) { desc.set.call(this, v); paint(); },
   });
   new MutationObserver(paint).observe(select, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled"] });
-  window.addEventListener("resize", () => { if (!pop.hidden) place(box, pop, btn); });
-  document.addEventListener("scroll", () => { if (!pop.hidden) place(box, pop, btn); }, true);
+  window.addEventListener("resize", () => { if (!pop.hidden) place(box, pop, btn, alwaysBelow); });
+  document.addEventListener("scroll", () => { if (!pop.hidden) place(box, pop, btn, alwaysBelow); }, true);
   paint();
 }
 
