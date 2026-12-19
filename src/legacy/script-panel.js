@@ -475,7 +475,7 @@ function paintA1(root, tpl) {
 function slotsFromTemplate(seq) {
   return (seq || []).map((b) => {
     const base = BLOCK_SLOT[b.role] || { from: "stock" };
-    return b.role === "craft" ? { ...base, step_sec: Number(b.step_sec) || 1 } : { ...base };
+    return { ...base };      // không còn "giây / công đoạn": thời lượng ô chia theo voice, công đoạn chia theo quy tắc A4 (server)
   });
 }
 
@@ -484,7 +484,7 @@ function withSlotIndex(slots) {
   return (slots || A4_SLOTS).map((s) => {
     if (s.from === "craft") {
       const at = count.craft++;
-      return { ...s, at, role: `Chế tác ${at + 1}`, seconds: s.seconds || 3, step_sec: Number(s.step_sec) || 1 };
+      return { ...s, at, role: `Chế tác ${at + 1}`, seconds: s.seconds || 3 };
     }
     if (s.from === "huyk") {
       const at = count.huyk++;
@@ -581,8 +581,7 @@ function enableCraftSeq(draft, p, at, on) {
   const origin = draft.craftOrigin;
   const ordered = stepsFor(p, draft);
   const step = ordered[0];
-  const stepSec = Number(draft.craft[at]?.step_sec) || 1;
-  draft.craft[at] = { at, sequential: true, origin, step: step?.step, name: step?.label, step_sec: stepSec };
+  draft.craft[at] = { at, sequential: true, origin, step: step?.step, name: step?.label };
 }
 
 function voiceBudget() {
@@ -643,18 +642,25 @@ function seedCraft(slots, p, prev, origin) {
   const craft = [];
   let at = 0;
   let seqCursor = 0;
+  // Tổng giây các ô chế tác: dùng để chia đều công đoạn theo độ dài voice của từng ô (thay cho "N giây / công đoạn").
+  const craftTotalSec = withSlotIndex(slots).reduce((sum, x) => sum + (x.from === "craft" ? Number(x.seconds) || 0 : 0), 0);
+  const craftCount = withSlotIndex(slots).filter((x) => x.from === "craft").length || 1;
   for (const s of withSlotIndex(slots)) {
     if (s.from !== "craft") continue;
     const old = prev?.[at] || {};
     const sequential = old.sequential !== false;
-    const step_sec = Number(s.step_sec || old.step_sec) || 1;
-    const row = { at, sequential, step_sec, origin: origin || null };
+    const row = { at, sequential, origin: origin || null };
     let step = ordered.find((x) => x.step === old.step) || null;
     if (sequential && ordered.length) {
-      step = ordered[Math.min(seqCursor, ordered.length - 1)];
-      const dur = Number(s.seconds) || step_sec;
-      const consumed = Math.max(1, Math.floor(dur / step_sec));
-      seqCursor += consumed;
+      step = ordered[Math.min(Math.floor(seqCursor), ordered.length - 1)];
+      // TẠM TẮT: logic cũ "bao nhiêu giây / công đoạn" (mỗi công đoạn step_sec giây, ô nhận floor(giây ÷ step_sec) công đoạn).
+      // const dur = Number(s.seconds) || step_sec;
+      // const consumed = Math.max(1, Math.floor(dur / step_sec));
+      // seqCursor += consumed;
+      // Mới: chia đều công đoạn theo thời lượng voice của ô (khớp với server: chạy hết công đoạn rồi chia giây theo voice).
+      const dur = Number(s.seconds) || 0;
+      const share = craftTotalSec > 0 ? (ordered.length * dur) / craftTotalSec : ordered.length / craftCount;
+      seqCursor += Math.max(1, share);
     }
     if (step) Object.assign(row, { step: step.step, name: step.label });
     else if (!sequential && old.step && ordered.some((x) => x.step === old.step)) Object.assign(row, { step: old.step, name: old.name });
@@ -754,7 +760,7 @@ function a4Payload() {
   const slots = withSlotIndex(draft.slots).filter((s) => st.lang === "vi" || s.from !== "outro");
   return {
     slots: slots.map((s) => ({ kind: s.from, variant: s.variant || null, seconds: s.seconds, at: s.at ?? null })),
-    craft: (draft.craft || []).filter(Boolean).map((c) => ({ step: c.step, name: c.name, at: c.at, origin: c.origin || null, sequential: !!c.sequential, ...(c.sequential ? { step_sec: Number(c.step_sec) || craftStepSec() } : {}) })),
+    craft: (draft.craft || []).filter(Boolean).map((c) => ({ step: c.step, name: c.name, at: c.at, origin: c.origin || null, sequential: !!c.sequential })),
     huyk: [],
     craft_origin: draft.craftOrigin && draft.craftOrigin !== "legacy" ? draft.craftOrigin : null,
   };
@@ -816,7 +822,9 @@ function paintA4() {
           src = `<span class="muted">Ngẫu nhiên</span>`;
         }
       }
-      const stepNote = s.from === "craft" && current?.sequential ? `<span class="muted">· ${Number(current.step_sec) || Number(s.step_sec) || 1}s/công đoạn</span>` : "";
+      // TẠM TẮT: nhãn "Ns/công đoạn" (giây cố định cho mỗi công đoạn). Giờ thời lượng voice chia đều ra các công đoạn.
+      // const stepNote = s.from === "craft" && current?.sequential ? `<span class="muted">· ${Number(current.step_sec) || Number(s.step_sec) || 1}s/công đoạn</span>` : "";
+      const stepNote = "";
       return `<div class="a4-slot"><div class="a4-slot-head"><span class="a4-kind">${esc(s.role)}</span>${secBox}<span class="slot-src">${src}${stepNote}</span></div></div>`;
     }).join("")}`;
   root.querySelectorAll("select.a4-craft-pick").forEach((el) => combo(el, { compact: true }));
