@@ -251,6 +251,7 @@ export const api = {
   contentGenerateStart: (body) => call("/api/content/generate/start", { method: "POST", body: JSON.stringify(body) }),
   contentGenerateStatus: (id) => call(`/api/content/generate/tasks/${encodeURIComponent(id)}`),
   contentVoice: (id, lang, voice = "") => call(`/api/content/${encodeURIComponent(id)}/voice`, { method: "POST", body: JSON.stringify({ lang, voice }) }),
+  contentVoicePreview: (id, lang, voice = "") => call(`/api/content/${encodeURIComponent(id)}/voice-preview`, { method: "POST", body: JSON.stringify({ lang, voice }) }),
   voiceStatus: () => call("/api/voice/status"),
   exports: () => call("/api/exports"),
   social: () => call("/api/social"),
