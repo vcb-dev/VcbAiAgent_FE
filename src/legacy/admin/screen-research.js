@@ -77,9 +77,9 @@ function listView(d) {
     ${!tk.configured ? '<div class="cost-alert">Chưa có TikHub API key. Điền <b>TIKHUB_API_KEY</b> ở <a href="#/ai">Cài đặt › Khoá kết nối</a>.</div>' : tk.balance != null && +tk.balance < 1 ? `<div class="cost-alert">Số dư TikHub còn $${(+tk.balance).toFixed(2).replace(".", ",")} · nạp thêm để crawl tiếp.</div>` : ""}
     <div class="rs-wrap"><aside class="rs-side">
       <form class="box pad rs-add" id="rs-add"><b>Thêm kênh / page để crawl</b>
-        <label class="small muted">Link kênh hoặc @tên<input class="in" name="link" id="rs-link" required placeholder="https://www.tiktok.com/@ten-kenh" autocomplete="off" value="${esc(st.link)}"></label>
+        <label class="small muted">Link kênh hoặc @tên<input class="in" name="link" id="rs-link" required minlength="2" maxlength="600" placeholder="https://www.tiktok.com/@ten-kenh" autocomplete="off" value="${esc(st.link)}"></label>
         <div class="rs-pfs" id="rs-pfs">${Object.entries(PF).map(([p, x]) => `<span class="rs-pfchip" data-p="${p}"><i style="background:${x[1]}"></i>${x[2]}</span>`).join("")}</div>
-        <label class="small muted">Số video mới nhất cần lấy<span class="rs-num"><input class="in" type="number" name="limit" min="5" max="300" step="5" value="${esc(st.limit ?? d.settings.per_channel)}" inputmode="numeric">
+        <label class="small muted">Số video mới nhất cần lấy<span class="rs-num"><input class="in" type="number" name="limit" min="5" max="300" step="1" value="${esc(st.limit ?? d.settings.per_channel)}" inputmode="numeric">
           ${[30, 60, 120].map((n) => `<button type="button" class="btn sm" data-rlim="${n}">${n}</button>`).join("")}</span></label>
         <span class="small muted">AI tự gắn nhãn kênh <b>Sản phẩm</b> hoặc <b>Content</b> sau khi crawl.</span>
         <button class="btn pri" type="submit">Thêm &amp; crawl ngay</button>
@@ -93,7 +93,7 @@ function listView(d) {
         <label class="small muted">Lịch tự crawl<select class="in" data-rsched>${[["off", "Tắt"], ["i6", "Mỗi 6 giờ"], ["i12", "Mỗi 12 giờ"], ["i24", "Mỗi 24 giờ"], ["daily", "Hàng ngày theo giờ"]].map(([v, l]) => `<option value="${v}" ${schedVal(d.settings) === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
         ${d.settings.mode === "daily" ? `<label class="small muted">Giờ crawl (cách nhau dấu phẩy)<span class="rs-num"><input class="in" id="rs-times" value="${esc(st.times ?? (d.settings.times || []).join(", "))}" placeholder="07:00, 19:00"><button class="btn sm" type="button" data-rtimes>Lưu</button></span></label>` : ""}
         ${d.next_run ? `<span class="small muted">Đang chạy: ${esc(d.next_run)}</span>` : '<span class="small muted">Tự crawl đang tắt · bấm crawl tay ở từng kênh</span>'}
-        <label class="small muted">Mặc định mỗi kênh lấy<span class="rs-num"><input class="in" type="number" min="5" max="300" step="5" data-rset="per_channel" value="${esc(st.perCh ?? d.settings.per_channel)}"><span>video</span></span></label></details>
+        <label class="small muted">Mặc định mỗi kênh lấy<span class="rs-num"><input class="in" type="number" min="5" max="300" step="1" data-rset="per_channel" value="${esc(st.perCh ?? d.settings.per_channel)}"><span>video</span></span></label></details>
     </aside>
     <main class="rs-main">
       <section class="kpis">${kpi("Kênh theo dõi", chs.length, `${new Set(chs.map((c) => c.platform)).size} nền tảng · ${chs.filter((c) => c.label === "Sản phẩm").length} sản phẩm · ${chs.filter((c) => c.label === "Content").length} content`)}
@@ -149,7 +149,7 @@ function designPanel(v) {
         <label class="small muted">Kim loại<select class="in" data-dx="dmetal">${METAL_OPT.map(([k2, l]) => `<option value="${k2}" ${(st.dmetal || "auto") === k2 ? "selected" : ""}>${l}</option>`).join("")}</select></label>
         <label class="small muted">Ảnh render<select class="in" data-dx="dbg">${BG_OPT.map(([k2, l]) => `<option value="${k2}" ${(st.dbg || "marble") === k2 ? "selected" : ""}>${l}</option>`).join("")}</select></label>
         <label class="small muted">Kiểu bản vẽ<select class="in" data-dx="dstyle"><option value="tech" ${(st.dstyle || "tech") === "tech" ? "selected" : ""}>Bản vẽ kỹ thuật 3 hình chiếu</option><option value="watercolor" ${st.dstyle === "watercolor" ? "selected" : ""}>Phác thảo màu nước</option></select></label></div>
-      <label class="small muted">${base ? "Biến tấu theo HuyK (bắt buộc)" : "Biến tấu theo HuyK (tuỳ chọn)"}<textarea class="in" id="rs-dnotes" rows="2" placeholder="vd: đổi đá chủ sang moissanite 8 li, thêm họa tiết rồng, làm bản nam bản rộng 6 li">${esc(st.dnotes || "")}</textarea></label>
+      <label class="small muted">${base ? "Biến tấu theo HuyK (bắt buộc)" : "Biến tấu theo HuyK (tuỳ chọn)"}<textarea class="in" id="rs-dnotes" rows="2" maxlength="600" placeholder="vd: đổi đá chủ sang moissanite 8 li, thêm họa tiết rồng, làm bản nam bản rộng 6 li">${esc(st.dnotes || "")}</textarea></label>
       <div class="rs-foot"><span class="small muted">${busy ? `${esc(j.step || "Đang chờ")}…` : j.state === "error" ? `<span style="color:var(--bad)">Lỗi: ${esc(j.error || "")}</span>` : "Bản vẽ → ảnh render → nguyên vật liệu · khoảng 1 phút · ≈ 0,3 USD"}</span><div style="flex:1"></div>
         <button class="btn pri" type="button" data-rdesign ${busy || (!base && !fr.length && !v.thumb) ? "disabled" : ""}>${busy ? "AI đang vẽ…" : base ? "Vẽ bản biến tấu" : "Vẽ thiết kế + tính nguyên liệu"}</button></div></div>`;
   const card = (e) => {
@@ -262,9 +262,9 @@ export async function render(view, ctx) {
   view.replaceChildren(el);
   DR.wire(el, (_, r) => { st.dr = r; st.shown = 48; paint(); });
   let d = await swr("research", () => api.research(), (fresh) => {
-    if (!el.isConnected || st.key || ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) return;
+    if (!el.isConnected || st.key) return;
     d = fresh;
-    paint();
+    if (typing()) watch(); else paint();                             // đang gõ: vẽ bản mới ngay khi rời ô
   });
   let v = null, poll = null;
   const products = (ctx.boot?.products || []).slice().sort((a, b) => a.sku.localeCompare(b.sku));
@@ -421,7 +421,8 @@ export async function render(view, ctx) {
       if (t.hasAttribute("data-rdesign")) {
         st.dnotes = el.querySelector("#rs-dnotes")?.value || "";
         if (st.dbase && !st.dnotes.trim()) { toast("Gõ yêu cầu biến tấu trước", true); return; }
-        await api.researchDesign(st.key, { frames: [...(st.fsel || [])], metal: st.dmetal || "auto", bg: st.dbg || "marble", style: st.dstyle || "tech", notes: st.dnotes, base: st.dbase || "", mode: st.dmode || "copy" });
+        t.disabled = true;                                             // bấm đúp: chỉ gửi một lần
+        await api.researchDesign(st.key, { frames: [...(st.fsel || [])], metal: st.dmetal || "auto", bg: st.dbg || "marble", style: st.dstyle || "tech", notes: st.dnotes, base: st.dbase || "", mode: st.dmode || "copy" }).catch((err) => { t.disabled = false; throw err; });
         toast("AI đang vẽ · khoảng 1 phút"); await loadV(); paint(); watch(); return;
       }
       if (t.dataset.ropt !== undefined) { st.opt = +t.dataset.ropt; paint(); return; }
