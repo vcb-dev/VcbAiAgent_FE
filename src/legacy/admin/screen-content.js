@@ -20,6 +20,8 @@ let tab = "scripts";
 let contentOnly = false;
 let openId = null;
 let editing = false;            // true = editor in the side panel (new when openId is null)
+let contentSaving = false;      // đang POST/PUT kịch bản — chặn bấm Thêm vào kho / Lưu nhiều lần
+let contentDeleting = null;     // id đang DELETE — chặn bấm Bỏ / Xoá nhiều lần
 let storyEdit = null;           // story id, "new" or null
 let stFilter = "";              // Content win tab: filter by type
 let voicePick = "";
@@ -487,8 +489,8 @@ function editor(c) {
       <div><label class="f" for="e-script">Lời HuyK · mỗi dòng một nhịp</label><textarea id="e-script" class="in" rows="12">${esc(c.script)}</textarea></div>
       <div><label class="f" for="e-cap">Caption</label><textarea id="e-cap" class="in" rows="3">${esc(c.caption || "")}</textarea></div>
     </div>
-    <div class="dt-foot"><div style="display:flex;gap:8px"><button class="btn" type="button" data-cancel style="flex:1">Huỷ</button>
-      <button class="btn pri" type="button" data-save="${isNew ? "" : esc(c.id)}" style="flex:2">${isNew ? "Thêm vào kho" : "Lưu"}</button></div></div>`;
+    <div class="dt-foot"><div style="display:flex;gap:8px"><button class="btn" type="button" data-cancel style="flex:1" ${contentSaving ? "disabled" : ""}>Huỷ</button>
+      <button class="btn pri" type="button" data-save="${isNew ? "" : esc(c.id)}" style="flex:2" ${contentSaving ? "disabled" : ""}>${contentSaving ? (isNew ? "Đang thêm…" : "Đang lưu…") : (isNew ? "Thêm vào kho" : "Lưu")}</button></div></div>`;
 }
 
 function readScript(c) {
@@ -1347,25 +1349,65 @@ export async function render(view, ctx) {
         btFollow(); paint(); return;
       }
       if (t.id === "new-manual") { openId = null; editing = true; reviewOpen = false; paintDetail(); return; }
-      if (t.hasAttribute("data-cancel")) { editing = false; paintDetail(); return; }
+      if (t.hasAttribute("data-cancel")) {
+        if (contentSaving) return;
+        editing = false; paintDetail(); return;
+      }
       if (t.dataset.edit) { editing = true; reviewOpen = false; paint(); return; }
       if (t.dataset.save !== undefined) {
+        if (contentSaving) return;
         const body = { title: el.querySelector("#e-title").value, family: el.querySelector("#e-fam").value, topic: el.querySelector("#e-topic").value,
           sku: el.querySelector("#e-sku").value, script: el.querySelector("#e-script").value, caption: el.querySelector("#e-cap").value,
           language: el.querySelector("#e-lang")?.value || "vi" };
-        const saved = t.dataset.save ? await api.contentUpdate(t.dataset.save, body) : await api.contentCreate(body);
-        openId = saved.id; editing = false; await reload(); toast("Đã lưu kịch bản"); return;
+        const isNew = !t.dataset.save;
+        const saveBtn = t;
+        const cancelBtn = saveBtn.closest(".dt-foot")?.querySelector("[data-cancel]");
+        contentSaving = true;
+        saveBtn.disabled = true;
+        saveBtn.textContent = isNew ? "Đang thêm…" : "Đang lưu…";
+        if (cancelBtn) cancelBtn.disabled = true;
+        try {
+          const saved = t.dataset.save ? await api.contentUpdate(t.dataset.save, body) : await api.contentCreate(body);
+          openId = saved.id; editing = false;
+          await reload();
+          toast(isNew ? "Đã thêm vào kho" : "Đã lưu kịch bản");
+        } catch (err) {
+          toast(err.message || "Không lưu được kịch bản", true);
+          saveBtn.disabled = false;
+          saveBtn.textContent = isNew ? "Thêm vào kho" : "Lưu";
+          if (cancelBtn) cancelBtn.disabled = false;
+        } finally {
+          contentSaving = false;
+        }
+        return;
       }
       if (t.dataset.delete) {
+        if (contentDeleting) return;
         if (!confirmDelete(t)) return;
         const did = t.dataset.delete;
-        await api.contentDelete(did);
-        reviewQueue = reviewQueue.filter((id) => id !== did);
-        const next = reviewIds()[0] || null;
-        openId = next;
-        if (!next) reviewOpen = false;
-        await reload();
-        toast("Đã xoá");
+        const btn = t;
+        const wasIcon = btn.classList.contains("icon");
+        const label = wasIcon ? "" : btn.textContent;
+        contentDeleting = did;
+        btn.disabled = true;
+        if (wasIcon) btn.setAttribute("aria-busy", "true");
+        else btn.textContent = "Đang xoá…";
+        try {
+          await api.contentDelete(did);
+          reviewQueue = reviewQueue.filter((id) => id !== did);
+          const next = reviewIds()[0] || null;
+          openId = next;
+          if (!next) reviewOpen = false;
+          await reload();
+          toast("Đã xoá");
+        } catch (err) {
+          toast(err.message || "Không xoá được", true);
+          btn.disabled = false;
+          if (wasIcon) btn.removeAttribute("aria-busy");
+          else btn.textContent = label || "Bỏ";
+        } finally {
+          contentDeleting = null;
+        }
         return;
       }
       if (t.dataset.fbSend || t.dataset.fbClear) {
@@ -1559,7 +1601,25 @@ export async function render(view, ctx) {
       }
       if (t.dataset.tpDel) { const r = await api.storyTypeDelete(t.dataset.tpDel); data.storyTypes = r.types; toast("Đã xoá loại"); paint(); return;
       }
-      if (t.dataset.stDel) { if (!confirmDelete(t)) return; await api.storyDelete(t.dataset.stDel); storyEdit = null; await reload(); toast("Đã xoá"); return; }
+      if (t.dataset.stDel) {
+        if (contentDeleting) return;
+        if (!confirmDelete(t)) return;
+        const btn = t;
+        contentDeleting = t.dataset.stDel;
+        btn.disabled = true;
+        try {
+          await api.storyDelete(t.dataset.stDel);
+          storyEdit = null;
+          await reload();
+          toast("Đã xoá");
+        } catch (err) {
+          toast(err.message || "Không xoá được", true);
+          btn.disabled = false;
+        } finally {
+          contentDeleting = null;
+        }
+        return;
+      }
       if (t.id === "g-run") {
         if (generationTask?.id) return;
         // const reference = el.querySelector("#g-story").value;
