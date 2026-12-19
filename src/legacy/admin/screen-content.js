@@ -311,7 +311,7 @@ function header() {
     <div class="sp"></div>
     ${tab === "scripts" ? `<label class="search" style="width:260px">${IC.search}<span class="sr">Tìm kịch bản</span><input id="c-q" type="search" placeholder="Tìm kịch bản" value="${esc(f.q)}"></label>
       <button class="btn${btOpen ? " pri" : ""}" type="button" id="bt-toggle" aria-pressed="${btOpen}" title="Cào tin vàng, trang sức hôm nay rồi AI viết bản tin A1, máy kiểm và chấm PAAST">A1 · Bản tin</button>
-      <button class="btn" type="button" id="new-manual">+ Viết tay</button>` : ""}
+      <button class="btn" type="button" id="new-manual">+ Thêm kịch bản</button>` : ""}
     ${tab === "stories" ? '<button class="btn" type="button" data-st-new>+ Thêm content win</button>' : ""}
     <button class="btn" type="button" id="claude-keys" title="Tạo khoá để Claude (MCP) viết, sửa bài và dựng video thay bạn">Kết nối Claude</button>
   </header>`;
