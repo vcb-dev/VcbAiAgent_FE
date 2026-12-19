@@ -210,29 +210,30 @@ function paintVoice() {
       <input type="radio" name="voice-pick" value="${esc(lang)}" ${st.voice?.audio === v.audio ? "checked" : ""}>
       Voice có sẵn · ${esc(lang.toUpperCase())} · ${(v.duration || 0).toFixed(1)}s · ${v.uploaded ? "file tải lên" : esc((v.provider || "").split(":")[0])}</label>`).join("")
     : st.voice ? "" : '<div class="hint">Kịch bản này chưa có voice — chọn giọng HuyK rồi bấm "Tạo voice".</div>';
-  // Gộp voices từ cả Cartesia + MiniMax (voices_all có engine tag). Nếu BE chưa trả voices_all,
-  // fallback về list cũ. KHÔNG lọc theo lang nữa — hiện hết để user chọn tự do; tag lang nằm
-  // trong title/label để phân biệt. Sắp voice khớp lang hiện tại lên đầu.
-  const allVoices = st.hv?.voices_all?.length ? st.hv.voices_all
-                                              : (st.hv?.voices?.length ? st.hv.voices : [{ id: "", label: "Giọng HuyK mặc định", multi: true }]);
-  const voices = [...allVoices].sort((a, b) => {
+  // Studio chỉ cho chọn giọng Cartesia (19/12/2026: bỏ nhóm MiniMax). MiniMax vẫn là giọng dự phòng phía server, không
+  // chọn tay ở đây. Nếu BE chưa trả voices_all, fallback về list cũ. KHÔNG lọc theo lang — hiện hết để user chọn tự do;
+  // tag lang nằm trong title/label để phân biệt. Sắp voice khớp lang hiện tại lên đầu.
+  const listed = (st.hv?.voices_all?.length ? st.hv.voices_all : st.hv?.voices || []).filter((v) => v.engine !== "minimax");
+  const voices = (listed.length ? listed : [{ id: "", label: "Giọng HuyK mặc định", multi: true }]).sort((a, b) => {
     const am = a.multi || a.lang === st.lang ? 0 : 1;
     const bm = b.multi || b.lang === st.lang ? 0 : 1;
     return am - bm;
   });
   const byLang = st.hv?.by_lang || {};
   const sel = $("omni-voice");
-  const preferred = byLang[st.lang] || byLang.vi || voices[0]?.id;
+  // by_lang có thể là mã giọng MiniMax (khi server đang đọc bằng MiniMax): chỉ lấy mã có trong danh sách; không có thì lấy
+  // bản HuyK đúng ngôn ngữ, rồi bản tiếng Việt (bản đầu danh sách có thể là HuyK tiếng Thái).
+  const cloneOf = (lang) => voices.find((v) => v.lang === lang)?.id;
+  const preferred = [byLang[st.lang], byLang.vi].find((id) => voices.some((v) => v.id === id))
+    ?? cloneOf(st.lang) ?? cloneOf("vi") ?? voices[0].id;
   const pick = voices.some((v) => v.id === sel.value) ? sel.value : preferred;
-  const engTag = (v) => (v.engine ? ` · ${v.engine === "minimax" ? "MiniMax" : "Cartesia"}` : "");
+  const engTag = (v) => (v.engine ? " · Cartesia" : "");
   const tag = (v) => `${v.multi ? "mọi ngôn ngữ" : (v.lang || "").toUpperCase()}${engTag(v)}`;
   sel.innerHTML = voices.map((v) => `<option value="${esc(v.id)}" ${v.id === pick ? "selected" : ""}>${esc(v.label)} · ${tag(v)}</option>`).join("");
   sel.disabled = false;
   const chips = $("huyk-voices");
   if (chips) {
     const chipOf = (v) => `<button type="button" class="small-btn ${v.id === pick ? "on" : ""}" data-huyk-voice="${esc(v.id)}" title="${esc(tag(v))}">${esc(v.label)}</button>`;
-    const ctList = voices.filter((v) => (v.engine || "cartesia") === "cartesia");
-    const mmList = voices.filter((v) => v.engine === "minimax");
     const section = (title, list) => list.length
       ? `<div class="hint" style="font-size:11px;letter-spacing:.04em;opacity:.7;margin:6px 0 4px">${title}</div>
          <div class="chips" style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px">${list.map(chipOf).join("")}</div>`
@@ -243,7 +244,7 @@ function paintVoice() {
     // left the section empty, or showed an old list while every read failed.
     const ct = st.hv?.cartesia;
     const ctReason = ct && !ct.ready ? ct.reason : ct?.error ? "key_error" : "";
-    const ctWhy = ct && ((!ctList.length && !ct.ready) || ct.error) ? ({
+    const ctWhy = ct && ((!listed.length && !ct.ready) || ct.error) ? ({
       no_key: "Server chưa có khoá CARTESIA_API_KEY. Đặt khoá trong Railway Variables của server AI: khoá nhập ở Khoá kết nối mất sau mỗi lần deploy.",
       key_error: `Cartesia từ chối khoá hoặc không gọi được${ct.error ? `: ${ct.error}` : ""}. Kiểm tra CARTESIA_API_KEY trong Railway Variables.`,
       no_voice: "Tài khoản Cartesia chưa có giọng HuyK: nhân bản giọng trên Cartesia hoặc điền CARTESIA_VOICE_ID.",
@@ -251,15 +252,15 @@ function paintVoice() {
     const ctPart = ctWhy
       ? `<div class="hint" style="font-size:11px;letter-spacing:.04em;opacity:.7;margin:6px 0 4px">CARTESIA</div>
          <div class="hint" style="color:var(--warn);margin-bottom:6px">${esc(ctWhy)}</div>
-         ${ctList.length ? `<div class="chips" style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px">${ctList.map(chipOf).join("")}</div>` : ""}`
-      : section("CARTESIA", ctList);
-    chips.innerHTML = `${ctPart}${section("MINIMAX", mmList)}`;
+         <div class="chips" style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px">${voices.map(chipOf).join("")}</div>`
+      : section("CARTESIA", voices);
+    chips.innerHTML = ctPart;
   }
   // Nhãn engine theo voice đang chọn (không phải engine mặc định của hệ thống).
   const head = $("voice-engine");
   if (head) {
     const pickedVoice = voices.find((v) => v.id === pick);
-    const eng = pickedVoice?.engine === "minimax" ? "MiniMax" : pickedVoice?.engine === "cartesia" ? "Cartesia" : engineLabel();
+    const eng = pickedVoice?.engine === "cartesia" ? "Cartesia" : engineLabel();
     head.textContent = `Giọng HuyK · ${eng}`;
   }
   const v = st.voice;
@@ -375,6 +376,10 @@ function paintLine() {
   const box = $("a2-opts");
   box.classList.toggle("hidden", !a2);
   if (!a2) { box.innerHTML = ""; return; }
+  if (st.a2status?.video_mode === "claude") {
+    box.innerHTML = '<p class="hint"><b>A2 dựng bằng Claude qua MCP.</b> Mở Claude để chọn hình, dựng và nộp video. <a href="#/video-projects">Xem dự án A2</a></p>';
+    return;
+  }
   const off = st.a2status && !st.a2status.vcbi?.enabled;
   const cap = st.a2status?.vcbi_max_dl;
   box.innerHTML = `<div class="hint"><b>Tuyến A2 · Chuyên gia</b> — không cần chọn template hay mã sản phẩm: mỗi cảnh tự lấy hình khớp câu thoại.

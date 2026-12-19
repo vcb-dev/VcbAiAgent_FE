@@ -456,7 +456,7 @@ async function openIllusMenu(job, partId) {
   d.store = a2?.store || [];
   const f = a2?.footage || {};
   const running = a2?.crawl?.state === "running";
-  const a2Html = a2 ? `<div class="ill-sec"><div class="ill-a2">
+  const a2Html = a2 && store.boot?.a2_video_mode !== "claude" ? `<div class="ill-sec"><div class="ill-a2">
       <span>${esc(A2_ST[f.status] || "Footage theo nội dung")}${f.best ? ` · khớp <b>${f.best}%</b>` : ""}${f.tier ? ` · ${esc(A2_TIER[f.tier] || f.tier)}` : ""}</span>
       <input id="a2-kw" class="ill-in" aria-label="Từ khoá cào thêm trên VCBI" value="${esc((a2.kw?.vi || [])[0] || "")}" placeholder="Từ khoá cào (tiếng Việt)">
       <button type="button" class="export-btn" data-a2crawl ${a2.vcbi && !running ? "" : "disabled"}
