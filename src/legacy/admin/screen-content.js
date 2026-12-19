@@ -311,7 +311,7 @@ function header() {
     <div class="sp"></div>
     ${tab === "scripts" ? `<label class="search" style="width:260px">${IC.search}<span class="sr">Tìm kịch bản</span><input id="c-q" type="search" placeholder="Tìm kịch bản" value="${esc(f.q)}"></label>
       <button class="btn${btOpen ? " pri" : ""}" type="button" id="bt-toggle" aria-pressed="${btOpen}" title="Cào tin vàng, trang sức hôm nay rồi AI viết bản tin A1, máy kiểm và chấm PAAST">A1 · Bản tin</button>
-      <button class="btn" type="button" id="new-manual">+ Viết tay</button>` : ""}
+      <button class="btn" type="button" id="new-manual">+ Thêm kịch bản</button>` : ""}
     ${tab === "stories" ? '<button class="btn" type="button" data-st-new>+ Thêm content win</button>' : ""}
     <button class="btn" type="button" id="claude-keys" title="Tạo khoá để Claude (MCP) viết, sửa bài và dựng video thay bạn">Kết nối Claude</button>
   </header>`;
@@ -1093,6 +1093,26 @@ export async function render(view, ctx) {
     }
   }
   const reload = async () => { await load(); paint(); ctx.refreshBadges(); };
+  const applySavedToList = (saved) => {
+    if (!data?.items || !saved?.id) return;
+    const i = data.items.findIndex((x) => x.id === saved.id);
+    if (i >= 0) data.items[i] = { ...data.items[i], ...saved };
+    else data.items.unshift(saved);
+    writeContentCache({ c: data, st: { items: data.stories, types: data.storyTypes, win: data.storyWin, wins: data.storyWins } });
+  };
+  /** Vừa thêm/sửa xong: hiện thẻ bên trái + panel chi tiết ngay, không chờ GET /api/content cả kho. */
+  const showSavedInList = (saved) => {
+    applySavedToList(saved);
+    f.family = saved.family || f.family;
+    if (f.lang && itemLang(saved) !== f.lang) f.lang = "";
+    if (f.topic && saved.topic !== f.topic) f.topic = "";
+    if (f.source && saved.source !== f.source) f.source = "";
+    if (f.pending) f.pending = false;
+    openId = saved.id;
+    editing = false;
+    paint();
+    requestAnimationFrame(() => el.querySelector(`[data-open="${CSS.escape(saved.id)}"]`)?.scrollIntoView({ block: "nearest" }));
+  };
   // A1 · Bản tin: poll the background run, repaint only its status line, open the script when it lands
   const btFollow = () => {
     clearInterval(btTimer);
@@ -1368,9 +1388,9 @@ export async function render(view, ctx) {
         if (cancelBtn) cancelBtn.disabled = true;
         try {
           const saved = t.dataset.save ? await api.contentUpdate(t.dataset.save, body) : await api.contentCreate(body);
-          openId = saved.id; editing = false;
-          await reload();
+          showSavedInList(saved);
           toast(isNew ? "Đã thêm vào kho" : "Đã lưu kịch bản");
+          void reload().catch(() => {});
         } catch (err) {
           toast(err.message || "Không lưu được kịch bản", true);
           saveBtn.disabled = false;
