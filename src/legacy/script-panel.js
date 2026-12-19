@@ -475,7 +475,7 @@ function paintA1(root, tpl) {
 function slotsFromTemplate(seq) {
   return (seq || []).map((b) => {
     const base = BLOCK_SLOT[b.role] || { from: "stock" };
-    return b.role === "craft" ? { ...base, step_sec: Number(b.step_sec) || 1 } : { ...base };
+    return { ...base };      // không còn "giây / công đoạn": thời lượng ô chia theo voice, công đoạn chia theo quy tắc A4 (server)
   });
 }
 
@@ -484,7 +484,7 @@ function withSlotIndex(slots) {
   return (slots || A4_SLOTS).map((s) => {
     if (s.from === "craft") {
       const at = count.craft++;
-      return { ...s, at, role: `Chế tác ${at + 1}`, seconds: s.seconds || 3, step_sec: Number(s.step_sec) || 1 };
+      return { ...s, at, role: `Chế tác ${at + 1}`, seconds: s.seconds || 3 };
     }
     if (s.from === "huyk") {
       const at = count.huyk++;
@@ -581,8 +581,7 @@ function enableCraftSeq(draft, p, at, on) {
   const origin = draft.craftOrigin;
   const ordered = stepsFor(p, draft);
   const step = ordered[0];
-  const stepSec = Number(draft.craft[at]?.step_sec) || 1;
-  draft.craft[at] = { at, sequential: true, origin, step: step?.step, name: step?.label, step_sec: stepSec };
+  draft.craft[at] = { at, sequential: true, origin, step: step?.step, name: step?.label };
 }
 
 function voiceBudget() {
@@ -650,8 +649,7 @@ function seedCraft(slots, p, prev, origin) {
     if (s.from !== "craft") continue;
     const old = prev?.[at] || {};
     const sequential = old.sequential !== false;
-    const step_sec = Number(s.step_sec || old.step_sec) || 1;
-    const row = { at, sequential, step_sec, origin: origin || null };
+    const row = { at, sequential, origin: origin || null };
     let step = ordered.find((x) => x.step === old.step) || null;
     if (sequential && ordered.length) {
       step = ordered[Math.min(Math.floor(seqCursor), ordered.length - 1)];
@@ -762,7 +760,7 @@ function a4Payload() {
   const slots = withSlotIndex(draft.slots).filter((s) => st.lang === "vi" || s.from !== "outro");
   return {
     slots: slots.map((s) => ({ kind: s.from, variant: s.variant || null, seconds: s.seconds, at: s.at ?? null })),
-    craft: (draft.craft || []).filter(Boolean).map((c) => ({ step: c.step, name: c.name, at: c.at, origin: c.origin || null, sequential: !!c.sequential, ...(c.sequential ? { step_sec: Number(c.step_sec) || craftStepSec() } : {}) })),
+    craft: (draft.craft || []).filter(Boolean).map((c) => ({ step: c.step, name: c.name, at: c.at, origin: c.origin || null, sequential: !!c.sequential })),
     huyk: [],
     craft_origin: draft.craftOrigin && draft.craftOrigin !== "legacy" ? draft.craftOrigin : null,
   };
