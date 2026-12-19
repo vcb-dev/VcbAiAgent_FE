@@ -1098,7 +1098,7 @@ export async function render(view, ctx) {
     const i = data.items.findIndex((x) => x.id === saved.id);
     if (i >= 0) data.items[i] = { ...data.items[i], ...saved };
     else data.items.unshift(saved);
-    writeContentCache({ c: data, st: { items: data.stories, types: data.storyTypes, win: data.storyWin, wins: data.storyWins } });
+    stashContentCache();
   };
   /** Vừa thêm/sửa xong: hiện thẻ bên trái + panel chi tiết ngay, không chờ GET /api/content cả kho. */
   const showSavedInList = (saved) => {
@@ -1112,6 +1112,20 @@ export async function render(view, ctx) {
     editing = false;
     paint();
     requestAnimationFrame(() => el.querySelector(`[data-open="${CSS.escape(saved.id)}"]`)?.scrollIntoView({ block: "nearest" }));
+  };
+  const stashContentCache = () => {
+    writeContentCache({ c: data, st: { items: data.stories, types: data.storyTypes, win: data.storyWin, wins: data.storyWins } });
+  };
+  const showDeletedFromList = (id) => {
+    if (data?.items) {
+      data.items = data.items.filter((x) => x.id !== id);
+      stashContentCache();
+    }
+    reviewQueue = reviewQueue.filter((x) => x !== id);
+    const next = reviewIds()[0] || null;
+    openId = next;
+    if (!next) reviewOpen = false;
+    paint();
   };
   // A1 · Bản tin: poll the background run, repaint only its status line, open the script when it lands
   const btFollow = () => {
@@ -1414,12 +1428,9 @@ export async function render(view, ctx) {
         else btn.textContent = "Đang xoá…";
         try {
           await api.contentDelete(did);
-          reviewQueue = reviewQueue.filter((id) => id !== did);
-          const next = reviewIds()[0] || null;
-          openId = next;
-          if (!next) reviewOpen = false;
-          await reload();
+          showDeletedFromList(did);
           toast("Đã xoá");
+          void reload().catch(() => {});
         } catch (err) {
           toast(err.message || "Không xoá được", true);
           btn.disabled = false;
