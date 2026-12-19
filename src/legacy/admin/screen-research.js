@@ -3,12 +3,12 @@
 // File này giữ trạng thái, thao tác và trang làm việc của một video; phần vẽ các tab ở research-views.js.
 import { api, esc, swr, toast, topicName, topicsForFamily } from "./admin-api.js";
 import * as DR from "./date-range.js";
-import { chips, FAMN, I, PF, TABS, ago, askBox, channelsView, cov, discoverView, dur, formulaView, img, k, markBox, peekView, pfc, results, rows, times,
+import { chips, FAMN, I, PF, TABS, ago, askBox, channelsView, cov, discoverView, dur, formulaView, img, k, lessonsView, markBox, peekView, pfc, results, rows, times,
   todayView, videosView, working } from "./research-views.js";
 
 const ROLE = { HOOK: "a5", HUYK: "a3", CHE_TAC: "a4", MONTAGE: "a4", HOAN_THIEN: "a2", NOI_DUNG: "a1", CHIA_DOI: "a3", OUTRO: "a1" };
 const FILTERS = { ch: "", pf: "", fam: "", topic0: "", fresh: false, q: "" };
-const st = { ...FILTERS, tab: "", seg: "win", sort: "x", ffam: "", chLabel: "", chSort: "", dr: DR.load("research", "30d"), shown: 48, key: null, peek: null, busy: "", fbusy: "",
+const st = { ...FILTERS, tab: "", seg: "win", sort: "x", ffam: "", lfam: "", lform: null, lbusy: "", chLabel: "", chSort: "", dr: DR.load("research", "30d"), shown: 48, key: null, peek: null, busy: "", fbusy: "",
   link: "", limit: null, times: null, adding: "", note: null, open: new Set(), find: { pf: "tiktok", word: "", days: 30, busy: false, res: null, err: "" } };
 // video đã mở xem trên máy này: hết nhãn "Mới"
 const SEEN = "rs-seen";
@@ -165,6 +165,7 @@ function remixView(v, d, products) {
         ${ask.length ? `<div class="rs-need"><b>${ask.length} chỗ cần xác nhận trước khi quay</b><ul>${ask.map((x) => `<li>${esc(x.replace(/^\[CẦN XÁC NHẬN:?\s*/, "").replace(/\]$/, "") || "chưa ghi rõ")}</li>`).join("")}</ul></div>` : ""}
         <div class="pad rs-lines">${(cur.storyboard || []).filter((l) => l.vo || l.role !== "OUTRO").map((l) => `<div class="rs-line"><span class="rs-role ${ROLE[l.role] || ""}">${esc(ROLE_VI[l.role] || l.role.replace("_", " "))}</span><span>${esc(l.vo || "(outro)")}</span></div>`).join("")}</div>
         <details class="pad rs-sec" data-k="hooks"><summary class="small"><b>3 phương án hook · caption</b></summary>${(cur.hooks || []).map((h) => `<div class="rs-why"><i></i><span>${esc(h)}</span></div>`).join("")}<p class="small muted" style="white-space:pre-wrap">${esc(cur.caption || "")}</p></details>
+        ${(r.lessons || []).length ? `<details class="pad rs-sec" data-k="used"><summary class="small"><b>Đã áp dụng ${r.lessons.length} bài học</b> <span class="muted">từ sổ bài học</span></summary>${r.lessons.map((l) => `<div class="rs-why"><i></i><span>${esc(l.text)}</span></div>`).join("")}<a class="small" href="#/research/lessons">Mở sổ bài học</a></details>` : ""}
         <div class="rs-note small">${(cur.purpose || r.params?.purpose) === "idea"
           ? "<b>Bài mới từ ý tưởng:</b> chỉ học câu hỏi và cơ chế giữ người xem của video gốc; không dùng nhân vật, tình tiết, lời của họ."
           : "<b>Bám câu chuyện gốc:</b> HuyK kể lại, nêu quan điểm, hoặc chuyển cốt truyện sang nghề kim hoàn; lời viết mới, không dịch nguyên văn."} Hình lấy từ Kho footage. Chỗ ghi [CẦN XÁC NHẬN] là dữ kiện cần anh kiểm tra.</div>
@@ -203,12 +204,12 @@ export async function render(view, ctx) {
   if (!st.kling) api.klingStatus().then((x) => { st.kling = x; if (st.key) paint(); }).catch(() => {});
   if (st.key) await loadV();
   const head = () => {
-    const last = d.channels.map((c) => c.last_crawl).filter(Boolean).sort().at(-1), tk = d.tikhub || {}, n = { videos: d.videos.length, channels: d.channels.length };
+    const last = d.channels.map((c) => c.last_crawl).filter(Boolean).sort().at(-1), tk = d.tikhub || {}, n = { videos: d.videos.length, channels: d.channels.length, lessons: (d.lessons?.items || []).filter((l) => l.state === "new").length };
     return `<header class="ph-bar rs-top"><h1>Nghiên cứu đối thủ</h1><nav class="seg" aria-label="Mục con">${TABS.map(([x, l]) => `<a href="#/research${x ? "/" + x : ""}" ${!st.key && st.tab === x ? 'aria-current="page" class="on"' : ""}>${l}${n[x] ? `<span class="mono n">${n[x]}</span>` : ""}</a>`).join("")}</nav><div class="sp"></div>
       <span class="small muted hide-m">${d.queue ? `${d.queue} việc đang chờ · ` : ""}${last ? `crawl ${ago(last)}` : ""}${tk.balance != null ? ` · TikHub $${(+tk.balance).toFixed(2).replace(".", ",")}` : ""}</span>
       ${!st.key && st.tab !== "channels" && d.channels.length ? `<a class="btn" href="#/research/channels" data-addch>Thêm kênh</a>` : ""}</header>`;
   };
-  const VIEW = { "": () => todayView(d, st), videos: () => videosView(d, st, seen), formula: () => formulaView(d, st), discover: () => discoverView(d, st), channels: () => channelsView(d, st) };
+  const VIEW = { "": () => todayView(d, st), videos: () => videosView(d, st, seen), formula: () => formulaView(d, st), lessons: () => lessonsView(d, st), discover: () => discoverView(d, st), channels: () => channelsView(d, st) };
   const list = () => st.list || order();                              // danh sách lúc mở ngăn: bấm Bỏ qua xong vẫn đi tiếp được
   const order = () => (st.tab === "videos" ? rows(d, st).r : st.tab === "" ? (d.today || []) : []).map((x) => x.key);
   const detect = () => {
@@ -338,6 +339,7 @@ export async function render(view, ctx) {
     else if (t.id === "rs-q") { st.q = t.value; st.shown = 48; clearTimeout(typed); typed = setTimeout(refill, 150); }
     else if (t.id === "rs-word") st.find.word = t.value;
     else if (t.id === "rs-note") { if (st.note == null) st.was = v?.mark_note || ""; st.note = t.value; }
+    else if (t.dataset.lf && st.lform) st.lform[t.dataset.lf] = t.value;
     else if (t.id === "rs-dnotes") st.dnotes = t.value;
     else if (t.id === "rs-times") st.times = t.value;
     else if (t.name === "limit") st.limit = t.value;
@@ -346,6 +348,12 @@ export async function render(view, ctx) {
   });
   el.addEventListener("submit", async (e) => {
     if (e.target.id === "rs-find") { e.preventDefault(); find(); return; }
+    if (e.target.hasAttribute("data-lform")) {
+      e.preventDefault();
+      const { id, ...x } = st.lform;
+      await lesson(id, () => api.lessonEdit(id, x), id === "new" ? "Đã thêm, AI sẽ áp dụng từ bài viết tới" : "Đã lưu bài học", () => { st.lform = null; });
+      return;
+    }
     if (e.target.id !== "rs-add") return;
     e.preventDefault();
     const f = new FormData(e.target);
@@ -360,6 +368,11 @@ export async function render(view, ctx) {
       go("videos"); watch();
     } catch (err) { oops(err); b.disabled = false; }
   });
+  const lesson = async (id, act, done, then) => {                     // một thao tác trên sổ bài học; lỗi thì giữ nguyên chữ đang gõ
+    if (st.lbusy) return;
+    st.lbusy = id; document.activeElement?.blur?.(); paint();
+    try { await act(); then?.(); d = await api.research(); toast(done); } catch (err) { oops(err); if (err.status === 404) d = await api.research().catch(() => d); } finally { st.lbusy = ""; paint(); }
+  };
   const find = async () => {
     const f = st.find, word = f.word.trim(), ask = `${f.pf}|${word}|${f.days}`;
     if (word.length < 2) { toast("Gõ từ khoá ít nhất 2 chữ", true); return; }
@@ -403,7 +416,7 @@ export async function render(view, ctx) {
     if (p && !e.target.closest("[data-make],[data-mark]")) {
       if (p.tagName === "A" && (e.ctrlKey || e.metaKey || e.shiftKey || e.button)) return;      // mở thẻ mới: để trình duyệt làm
       e.preventDefault();
-      const box = st.tab === "" && p.closest("section");               // Hôm nay: đi tiếp trong đúng nhóm vừa bấm
+      const box = st.tab === "" ? p.closest("section") : st.tab === "lessons" ? p.closest("article") : null;   // đi tiếp trong đúng nhóm vừa bấm
       peek(p.dataset.peek, p.closest(".rs-peek") ? undefined : box ? [...new Set([...box.querySelectorAll("[data-peek]")].map((x) => x.dataset.peek))] : order()).catch((err) => oops(err)); return;
     }
     if (st.peek && e.target.closest("[data-close]")) { closePeek(); return; }
@@ -413,6 +426,20 @@ export async function render(view, ctx) {
       if (t.dataset.step) { const o = list(), n1 = o.indexOf(st.peek), n2 = n1 < 0 ? null : o[n1 + +t.dataset.step]; if (n2) await peek(n2); return; }
       if (t.dataset.clear) { if (t.dataset.clear === "all") Object.assign(st, FILTERS, { dr: { p: "all", from: "", to: "" } }); else st[t.dataset.clear] = FILTERS[t.dataset.clear]; st.shown = 48; paint(); return; }
       if (t.dataset.ffam !== undefined) { st.ffam = t.dataset.ffam; paint(); return; }
+      if (t.dataset.lfam !== undefined) { st.lfam = t.dataset.lfam; paint(); return; }
+      if (t.dataset.ledit) {
+        const id = t.dataset.ledit, l = d.lessons.items.find((x) => x.id === id) || { text: "", how: "", family: st.lfam, area: "hook" };
+        if (st.lform && (st.lform.id !== id || id === "new") && st.lform.text.trim() && st.lform.text !== (d.lessons.items.find((x) => x.id === st.lform.id)?.text || "") && !confirm("Bài học đang gõ dở chưa lưu. Bỏ phần đang gõ?")) return;
+        st.lform = { id, text: l.text, how: l.how || "", family: l.family || "", area: l.area }; paint(); el.querySelector("#rs-ltext")?.focus(); return;
+      }
+      if (t.hasAttribute("data-lcancel")) { const id = st.lform?.id; st.lform = null; paint(); el.querySelector(`[data-ledit="${id}"]`)?.focus({ preventScroll: true }); return; }
+      if (t.dataset.lstate) { if (e.detail > 1) return; const on = t.dataset.lstate === "on"; await lesson(t.dataset.id, () => api.lessonEdit(t.dataset.id, { state: t.dataset.lstate }), on ? "Đã duyệt, AI sẽ áp dụng từ bài viết tới" : "AI không dùng bài học này nữa"); return; }
+      if (t.dataset.ldel) { if (confirm("Xoá hẳn bài học này? Sau này AI có thể đề xuất lại điều tương tự.")) await lesson(t.dataset.ldel, () => api.lessonRemove(t.dataset.ldel), "Đã xoá bài học"); return; }
+      if (t.dataset.llearn || t.dataset.lread) {
+        t.disabled = true;
+        const x = t.dataset.llearn ? await api.lessonLearn(t.dataset.llearn) : await api.lessonRead(t.dataset.lread);
+        toast(t.dataset.llearn ? "AI đang so các video win, khoảng một phút" : `Đang đọc ${x.queued} kịch bản`); d = await api.research(); paint(); watch(); return;
+      }
       if (t.dataset.topic) { Object.assign(st, FILTERS, { topic0: t.dataset.topic, fam: t.dataset.fam || "", seg: "all", sort: "x", shown: 48 }); go("videos"); return; }
       if (t.dataset.chv) { Object.assign(st, FILTERS, { ch: t.dataset.chv, seg: "all", shown: 48 }); go("videos"); return; }
       if (t.dataset.fpf) { Object.assign(st.find, { pf: t.dataset.fpf, word: "", err: "", res: null, busy: false, ask: "" }); paint(); return; }
