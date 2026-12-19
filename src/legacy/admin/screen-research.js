@@ -16,7 +16,7 @@ const seen = new Set((() => { try { return JSON.parse(localStorage.getItem(SEEN)
 const sawIt = (key) => { if (seen.has(key)) return; seen.add(key); try { localStorage.setItem(SEEN, JSON.stringify([...seen].slice(-1500))); } catch { /* chế độ riêng tư */ } };
 // lựa chọn riêng của từng video: mở video khác là về mặc định (null = theo lượt viết trước của video đó)
 // lỗi của trình duyệt là tiếng Anh: nói lại cho dễ hiểu
-const vi = (err) => (/failed to fetch|networkerror|load failed/i.test(err.message) ? "Mất kết nối với máy chủ, kiểm tra mạng rồi thử lại" : err.name === "NotAllowedError" ? "Trình duyệt chưa cho phép chép, hãy bôi đen rồi chép tay" : err.message);
+const vi = (err) => (/failed to fetch|networkerror|load failed/i.test(err.message) ? "Mất kết nối với máy chủ, kiểm tra mạng rồi thử lại" : /^(bad gateway|service unavailable|gateway time-?out|internal server error)$/i.test((err.message || "").trim()) ? "Máy chủ đang bận hoặc vừa khởi động lại, thử lại sau ít phút" : err.name === "NotAllowedError" ? "Trình duyệt chưa cho phép chép, hãy bôi đen rồi chép tay" : err.message);
 const oops = (err) => toast(vi(err), true);
 let keepNote = () => {};                                           // ghi chú gõ dở: lưu trước khi rời video
 const resetVideo = () => keepNote() || Object.assign(st, { opt: 0, rtab: null, fam2: "", topic: "", sku: null, secs: null, purpose: "", fsel: null, dbase: "", dnotes: "", note: null, miss: false });
@@ -350,8 +350,9 @@ export async function render(view, ctx) {
     if (e.target.id === "rs-find") { e.preventDefault(); find(); return; }
     if (e.target.hasAttribute("data-lform")) {
       e.preventDefault();
-      const { id, ...x } = st.lform;
-      await lesson(id, () => api.lessonEdit(id, x), id === "new" ? "Đã thêm, AI sẽ áp dụng từ bài viết tới" : "Đã lưu bài học", () => { st.lform = null; });
+      const { id, was, ...x } = st.lform, diff = Object.fromEntries(Object.entries(x).filter(([f, y]) => id === "new" || y !== was[f]));
+      if (!Object.keys(diff).length) { st.lform = null; paint(); return; }
+      await lesson(id, () => api.lessonEdit(id, { ...diff, was }), id === "new" ? "Đã thêm, AI sẽ áp dụng từ bài viết tới" : "Đã lưu bài học", true);
       return;
     }
     if (e.target.id !== "rs-add") return;
@@ -368,11 +369,21 @@ export async function render(view, ctx) {
       go("videos"); watch();
     } catch (err) { oops(err); b.disabled = false; }
   });
-  const lesson = async (id, act, done, then) => {                     // một thao tác trên sổ bài học; lỗi thì giữ nguyên chữ đang gõ
+  const lesson = async (id, act, done, form) => {                     // một thao tác trên sổ bài học; lỗi thì giữ nguyên chữ đang gõ
     if (st.lbusy) return;
-    st.lbusy = id; document.activeElement?.blur?.(); paint();
-    try { await act(); then?.(); d = await api.research(); toast(done); } catch (err) { oops(err); if (err.status === 404) d = await api.research().catch(() => d); } finally { st.lbusy = ""; paint(); }
+    const at = [...el.querySelectorAll(".rs-ls")].findIndex((x) => x.contains(document.activeElement));
+    st.lbusy = id; paint();
+    let saved = false;
+    try { await act(); saved = true; toast(done); if (form && st.lform?.id === id) st.lform = null; } catch (err) {
+      if (err.status === 404 && form && st.lform) { Object.assign(st.lform, { id: "new", was: {} }); toast("Bài này vừa bị người khác xoá. Bấm “Thêm và áp dụng” nếu vẫn muốn giữ", true); } else oops(err);
+    }
+    d = await api.research().catch(() => d);                           // đã lưu mà tải lại lỗi: không báo là chưa lưu
+    st.lbusy = ""; paint();
+    if (document.activeElement !== document.body && el.contains(document.activeElement)) return;
+    const cards = [...el.querySelectorAll(".rs-ls")].filter((x) => x.getClientRects().length);
+    (form ? (saved ? el.querySelector(`[data-ledit="${CSS.escape(id)}"]`) : el.querySelector("#rs-ltext")) : (cards[at] || cards.at(-1))?.querySelector("[data-lstate]"))?.focus({ preventScroll: true });
   };
+  const lessonDirty = () => !!st.lform && ["text", "how", "family", "area"].some((f) => st.lform[f] !== (st.lform.was[f] ?? ""));
   const find = async () => {
     const f = st.find, word = f.word.trim(), ask = `${f.pf}|${word}|${f.days}`;
     if (word.length < 2) { toast("Gõ từ khoá ít nhất 2 chữ", true); return; }
@@ -429,11 +440,12 @@ export async function render(view, ctx) {
       if (t.dataset.lfam !== undefined) { st.lfam = t.dataset.lfam; paint(); return; }
       if (t.dataset.ledit) {
         const id = t.dataset.ledit, l = d.lessons.items.find((x) => x.id === id) || { text: "", how: "", family: st.lfam, area: "hook" };
-        if (st.lform && (st.lform.id !== id || id === "new") && st.lform.text.trim() && st.lform.text !== (d.lessons.items.find((x) => x.id === st.lform.id)?.text || "") && !confirm("Bài học đang gõ dở chưa lưu. Bỏ phần đang gõ?")) return;
-        st.lform = { id, text: l.text, how: l.how || "", family: l.family || "", area: l.area }; paint(); el.querySelector("#rs-ltext")?.focus(); return;
+        if (lessonDirty() && !confirm("Bài học đang gõ dở chưa lưu. Bỏ phần đang gõ?")) return;
+        const was = { text: l.text, how: l.how || "", family: l.family || "", area: l.area };
+        st.lform = { id, ...was, was }; paint(); el.querySelector("#rs-ltext")?.focus(); return;
       }
-      if (t.hasAttribute("data-lcancel")) { const id = st.lform?.id; st.lform = null; paint(); el.querySelector(`[data-ledit="${id}"]`)?.focus({ preventScroll: true }); return; }
-      if (t.dataset.lstate) { if (e.detail > 1) return; const on = t.dataset.lstate === "on"; await lesson(t.dataset.id, () => api.lessonEdit(t.dataset.id, { state: t.dataset.lstate }), on ? "Đã duyệt, AI sẽ áp dụng từ bài viết tới" : "AI không dùng bài học này nữa"); return; }
+      if (t.hasAttribute("data-lcancel")) { if (lessonDirty() && !confirm("Bỏ phần đang gõ?")) return; const id = st.lform?.id; st.lform = null; paint(); el.querySelector(`[data-ledit="${id}"]`)?.focus({ preventScroll: true }); return; }
+      if (t.dataset.lstate) { if (e.detail > 1) return; const on = t.dataset.lstate === "on"; await lesson(t.dataset.id, () => api.lessonEdit(t.dataset.id, { state: t.dataset.lstate, was: { state: d.lessons.items.find((x) => x.id === t.dataset.id)?.state || "" } }), on ? "Đã duyệt, AI sẽ áp dụng từ bài viết tới" : "AI không dùng bài học này nữa"); return; }
       if (t.dataset.ldel) { if (confirm("Xoá hẳn bài học này? Sau này AI có thể đề xuất lại điều tương tự.")) await lesson(t.dataset.ldel, () => api.lessonRemove(t.dataset.ldel), "Đã xoá bài học"); return; }
       if (t.dataset.llearn || t.dataset.lread) {
         t.disabled = true;
@@ -547,7 +559,7 @@ export async function render(view, ctx) {
   };
   window.addEventListener("popstate", onBack);
   const dirty = () => !!v && st.note != null && st.note.trim() !== (v.mark_note || "");
-  const leaving = (e) => { if (dirty()) { keepNote(); e.preventDefault(); } };
+  const leaving = (e) => { if (dirty()) { keepNote(); e.preventDefault(); } else if (lessonDirty()) e.preventDefault(); };
   window.addEventListener("beforeunload", leaving);
   // quay lại cửa sổ này, hoặc mỗi 30 giây: lấy dấu, ghi chú, bài viết người khác vừa đổi
   const sync = async () => {
@@ -570,6 +582,7 @@ export async function render(view, ctx) {
       if (to >= 0) { e.preventDefault(); box[to]?.focus(); }
       return;
     }
+    if (e.key === "Escape" && !st.peek && st.lform && st.tab === "lessons" && el.getClientRects().length) { el.querySelector("[data-lcancel]")?.click(); return; }
     if (!st.peek || !el.getClientRects().length || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === "Escape") { if (typing()) document.activeElement.blur(); else closePeek(); return; }
     const by = typing() ? 0 : { ArrowLeft: -1, ArrowRight: 1 }[e.key];

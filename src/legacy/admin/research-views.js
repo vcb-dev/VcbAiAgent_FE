@@ -270,44 +270,46 @@ export function formulaView(d, st) {
 
 const LST = [["new", "Chờ duyệt"], ["on", "AI đang áp dụng"], ["off", "Đã bỏ"]];
 function lessonForm(L, f, busy) {
-  return `<form class="box rs-lf" data-lform><label>Bài học<textarea class="in" id="rs-ltext" data-lf="text" rows="2" maxlength="240" required minlength="10" placeholder="vd: Nên cho xem món đồ hỏng trước khi nói cách sửa">${esc(f.text)}</textarea></label>
-    <label><span>Cách làm cho HuyK <span class="muted">(không bắt buộc)</span></span><textarea class="in" id="rs-lhow" data-lf="how" rows="2" maxlength="240" placeholder="vd: Cầm chiếc nhẫn gãy sát ống kính ngay câu đầu">${esc(f.how)}</textarea></label>
-    <div class="rs-foot"><label>Áp dụng cho<select class="in" data-lf="family">${[["", "Mọi tuyến"], ...Object.keys(L.families).map((x) => [x, `${x} · ${FAMN[x]}`])].map(([v, l]) => `<option value="${v}" ${f.family === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>
-      <label>Nói về<select class="in" data-lf="area">${Object.entries(L.areas).map(([v, l]) => `<option value="${v}" ${f.area === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label><span class="sp"></span>
-      <button class="btn" type="button" data-lcancel>Huỷ</button><button class="btn pri" type="submit" ${busy ? "disabled" : ""}>${busy ? "Đang lưu…" : f.id === "new" ? "Thêm và áp dụng" : "Lưu"}</button></div></form>`;
+  const lock = busy ? "readonly" : "", off = busy ? "disabled" : "";
+  return `<form class="box rs-lf" data-lform><label>Bài học<textarea class="in" id="rs-ltext" data-lf="text" ${lock} rows="2" maxlength="240" required minlength="10" placeholder="vd: Nên cho xem món đồ hỏng trước khi nói cách sửa">${esc(f.text)}</textarea></label>
+    <label><span>Cách làm cho HuyK <span class="muted">(không bắt buộc)</span></span><textarea class="in" id="rs-lhow" data-lf="how" ${lock} rows="2" maxlength="240" placeholder="vd: Cầm chiếc nhẫn gãy sát ống kính ngay câu đầu">${esc(f.how)}</textarea></label>
+    <div class="rs-foot"><label>Áp dụng cho<select class="in" data-lf="family" ${off}>${[["", "Mọi tuyến, trừ A4"], ...Object.keys(L.families).map((x) => [x, `${x} · ${FAMN[x]}`])].map(([v, l]) => `<option value="${v}" ${f.family === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>
+      <label>Nói về<select class="in" data-lf="area" ${off}>${Object.entries(L.areas).map(([v, l]) => `<option value="${v}" ${f.area === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label><span class="sp"></span>
+      <button class="btn" type="button" data-lcancel ${off}>Huỷ</button><button class="btn pri" type="submit" ${busy ? "disabled" : ""}>${busy === f.id ? "Đang lưu…" : f.id === "new" ? "Thêm và áp dụng" : "Lưu"}</button></div></form>`;
 }
 function lessonCard(d, l, st, first) {
-  if (st.lform?.id === l.id) return lessonForm(d.lessons, st.lform, st.lbusy === l.id);
-  const vs = l.videos.map((key) => d.videos.find((v) => v.key === key)).filter(Boolean), off = st.lbusy === l.id ? "disabled" : "";
+  if (st.lform?.id === l.id) return l.state === "off" ? "" : lessonForm(d.lessons, st.lform, st.lbusy);
+  const vs = l.videos.map((key) => d.videos.find((v) => v.key === key)).filter(Boolean), off = st.lbusy ? "disabled" : "";
   const b = (s, label, cls = "") => `<button class="btn ${cls}" type="button" data-lstate="${s}" data-id="${esc(l.id)}" ${off}>${label}</button>`;
   const edit = `<button class="btn" type="button" data-ledit="${esc(l.id)}" ${off}>Sửa</button>`;
   return `<article class="box rs-ls ${l.state}"><div class="rs-lb"><div class="rs-tags">${l.family ? fam(l.family) : '<span class="rs-tag">Mọi tuyến</span>'}<span class="rs-tag">${esc(d.lessons.areas[l.area] || "")}</span>${l.manual ? '<span class="rs-tag">Đội tự thêm</span>' : ""}</div>
       <h3>${esc(l.text)}</h3>${l.how ? `<p class="small"><span class="muted">Cách làm:</span> ${esc(l.how)}</p>` : ""}
-      <span class="small muted">${[l.n ? `Thấy ở ${l.n} video win của ${l.channels} kênh${l.channels < 2 ? ", chưa thấy ở kênh khác" : ""}` : "", l.used ? `${l.n ? "đã" : "Đã"} áp dụng vào ${l.used} lượt viết` : "", l.by ? `${l.by} cập nhật ${ago(l.edited)}` : ""].filter(Boolean).map(esc).join(" · ")}</span></div>
+      <span class="small muted">${[l.n ? `Thấy ở ${l.n} video win của ${l.channels} kênh${l.channels < 2 ? ", chưa thấy ở kênh khác" : ""}${vs.length < l.n ? `, ${vs.length ? `còn xem được ${vs.length}` : "nay không còn xem được"} vì kênh đã bỏ theo dõi` : ""}` : "", l.used ? `${l.n ? "đang" : "Đang"} có trong ${l.used} bài ở “Làm bài này”` : "", l.by ? `${l.by} cập nhật ${ago(l.edited)}` : ""].filter(Boolean).map(esc).join(" · ")}</span>${l.idle ? `<span class="small rs-idle">Chưa tới lượt dùng: mỗi bài viết chỉ nhận tối đa ${d.lessons.max} bài học, ưu tiên bài đội tự thêm rồi tới bài có nhiều bằng chứng. Ngừng dùng bớt bài khác nếu bạn muốn dùng bài này.</span>` : ""}</div>
     ${vs.length ? `<div class="rs-lv" role="group" aria-label="Video làm bằng chứng">${vs.slice(0, 5).map((v) => `<button type="button" class="rs-mth" data-peek="${esc(v.key)}" title="${esc(hookOf(v))}" aria-label="Xem: ${esc(hookOf(v))}">${cov(v)}</button>`).join("")}${vs.length > 5 ? `<span class="small muted">+${vs.length - 5}</span>` : ""}</div>` : ""}
     <div class="rs-foot">${l.state === "new" ? b("on", "Duyệt, cho AI dùng", first ? "pri" : "") + edit + b("off", "Bỏ", "ghost") : l.state === "on" ? edit + b("off", "Ngừng dùng", "ghost")
       : b("on", "Dùng lại") + `<button class="btn ghost" type="button" data-ldel="${esc(l.id)}" ${off}>Xoá hẳn</button>`}</div></article>`;
 }
 export function lessonsView(d, st) {
   const L = d.lessons;
-  if (!L) return '<div class="page rs"><div class="box rs-none"><b>Chưa mở được sổ bài học</b><span class="muted">Máy chủ AI chưa có phần này. Tải lại trang sau khi cập nhật.</span></div></div>';
-  const jobs = d.jobs || {}, fams = Object.entries(L.families), show = L.items.filter((l) => !st.lfam || !l.family || l.family === st.lfam);
+  if (!L) return '<div class="page rs"><div class="box rs-none"><b>Chưa mở được sổ bài học</b><span class="muted">Tải lại trang sau ít phút. Nếu vẫn vậy, báo người phụ trách kỹ thuật.</span></div></div>';
+  const jobs = d.jobs || {}, fams = Object.entries(L.families), show = L.items.filter((l) => !st.lfam || !l.family || l.family === st.lfam), f = st.lform,
+    loose = f && !show.some((l) => l.id === f.id && l.state !== "off");                // form không có chỗ trong danh sách đang hiện: đưa lên đầu, đừng để mất hút
   const row = ([f, x]) => {
-    const j = jobs["lesson:" + f] || {}, run = working(j), reading = d.videos.filter((v) => v.win && v.tags?.family === f && v.tags?.kind === "content" && working(jobs[v.key])).length;
-    const left = x.win - x.read, ready = x.read >= L.min, go = ready && (x.fresh > 0 || !x.at);
+    const j = jobs["lesson:" + f] || {}, run = working(j), vs = d.videos.filter((v) => v.win && v.tags?.family === f && v.tags?.kind === "content"), reading = vs.filter((v) => working(jobs[v.key])).length;
+    const bad = vs.filter((v) => !v.script && !v.read && (jobs[v.key] || {}).kind === "script" && jobs[v.key].state === "error").length, left = x.unread, ready = x.read >= L.min, go = ready && (x.fresh > 0 || !x.at);
     const say = run ? `<span class="run">${esc(j.step || "Đang chờ")}…</span>` : reading ? `<span class="run">Đang đọc ${reading} kịch bản…</span>`
       : j.state === "error" ? `<span style="color:var(--bad)">Lỗi: ${esc(j.error || "")}</span>`
         : !x.win ? "Chưa có video win nào ở tuyến này" : !ready ? `Cần đọc ít nhất ${L.min} kịch bản win để thấy điều chung`
           : !x.at ? "Đủ để rút bài học" : `${j.step && j.state === "done" ? `${esc(j.step)} · rút` : "Rút"} ${esc(ago(x.at))}${x.fresh ? `, có thêm ${x.fresh} kịch bản mới` : ", chưa có kịch bản mới"}`;
-    return `<div class="rs-lr"><span class="rs-ln">${fam(f)} <b>${esc(FAMN[f])}</b></span><span class="small">Đã đọc <b class="mono">${x.read}/${x.win}</b> video win${x.read ? ` · ${x.channels} kênh` : ""}</span><span class="small muted rs-lsay">${say}</span>
+    return `<div class="rs-lr"><span class="rs-ln">${fam(f)} <b>${esc(FAMN[f])}</b></span><span class="small">Đã đọc <b class="mono">${x.read}/${x.win}</b> video win${x.read ? ` · ${x.channels} kênh` : ""}${bad ? `<span style="color:var(--bad)"> · ${bad} video đọc lỗi</span>` : ""}</span><span class="small muted rs-lsay">${say}</span>
       <span class="rs-foot">${left > 0 ? `<button class="btn sm" type="button" data-lread="${f}" ${run || reading ? "disabled" : ""}>Đọc thêm ${Math.min(left, L.batch)} kịch bản</button>` : ""}
         <button class="btn sm ${go ? "pri" : ""}" type="button" data-llearn="${f}" ${!ready || run || reading ? "disabled" : ""} ${ready ? "" : `title="Cần ít nhất ${L.min} kịch bản win"`}>${x.at ? "Rút lại" : "Rút bài học"}</button></span></div>`;
   };
-  return `<div class="page rs">${alerts(d)}<p class="rs-lead">AI so các video win với nhau để tìm cách làm lặp lại. <b>Bài học chỉ được dùng sau khi bạn duyệt</b>, khi đó AI áp dụng ở “Làm bài này” và ở Kho content.</p>
-    <section class="box rs-lsrc"><h2>Rút bài học theo tuyến</h2>${fams.map(row).join("")}<p class="small muted">Đọc kịch bản và rút bài học đều dùng AI, có tính phí; chỉ chạy khi bạn bấm. Tuyến A4 không dùng sổ này. Bài A2 viết từ Kho content theo tư liệu riêng nên cũng chưa dùng; A2 ở “Làm bài này” thì có.</p></section>
+  return `<div class="page rs">${alerts(d)}${L.stale ? '<div class="rs-al">Chưa kết nối được nơi lưu sổ bài học. Đang xem bản gần nhất, tạm thời chưa sửa được.</div>' : ""}<p class="rs-lead">AI so các video win (video vượt hẳn mức thường của chính kênh đó) để tìm cách làm lặp lại. <b>Bài học chỉ được dùng sau khi bạn duyệt</b>, khi đó AI áp dụng ở “Làm bài này” và ở Kho content.</p>
+    <section class="box rs-lsrc"><h2>Rút bài học theo tuyến</h2>${fams.map(row).join("")}<p class="small muted">Đọc kịch bản và rút bài học đều dùng AI, có tính phí; chỉ chạy khi bạn bấm. Sổ này không áp dụng cho tuyến A4. Với tuyến A2, sổ áp dụng ở “Làm bài này”, còn Kho content thường không dùng.</p></section>
     <section class="rs-bar"><div class="seg" role="group" aria-label="Tuyến">${[["", "Mọi tuyến"], ...fams.map(([f]) => [f, f])].map(([v, l]) => `<button type="button" aria-pressed="${st.lfam === v}" data-lfam="${v}">${l}</button>`).join("")}</div>
-      <span class="sp"></span><button class="btn" type="button" data-ledit="new">Thêm bài học của đội</button></section>
-    ${st.lform?.id === "new" ? lessonForm(L, st.lform, st.lbusy === "new") : ""}
+      <span class="sp"></span><button class="btn" type="button" data-ledit="new" ${st.lbusy ? "disabled" : ""}>Thêm bài học của đội</button></section>
+    ${loose ? lessonForm(L, f, st.lbusy) : ""}
     ${show.length ? LST.map(([s, label]) => {
       const ls = show.filter((l) => l.state === s), cards = ls.map((l, i) => lessonCard(d, l, st, i === 0)).join("");
       return !ls.length ? "" : s === "off" ? `<details class="rs-lg" data-k="loff"><summary>${label} <span class="mono muted">${ls.length}</span></summary><p class="small muted">AI không dùng và cũng không đề xuất lại những bài này.</p>${cards}</details>`
