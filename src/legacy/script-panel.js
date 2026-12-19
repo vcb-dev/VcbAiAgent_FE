@@ -643,6 +643,9 @@ function seedCraft(slots, p, prev, origin) {
   const craft = [];
   let at = 0;
   let seqCursor = 0;
+  // Tổng giây các ô chế tác: dùng để chia đều công đoạn theo độ dài voice của từng ô (thay cho "N giây / công đoạn").
+  const craftTotalSec = withSlotIndex(slots).reduce((sum, x) => sum + (x.from === "craft" ? Number(x.seconds) || 0 : 0), 0);
+  const craftCount = withSlotIndex(slots).filter((x) => x.from === "craft").length || 1;
   for (const s of withSlotIndex(slots)) {
     if (s.from !== "craft") continue;
     const old = prev?.[at] || {};
@@ -651,10 +654,15 @@ function seedCraft(slots, p, prev, origin) {
     const row = { at, sequential, step_sec, origin: origin || null };
     let step = ordered.find((x) => x.step === old.step) || null;
     if (sequential && ordered.length) {
-      step = ordered[Math.min(seqCursor, ordered.length - 1)];
-      const dur = Number(s.seconds) || step_sec;
-      const consumed = Math.max(1, Math.floor(dur / step_sec));
-      seqCursor += consumed;
+      step = ordered[Math.min(Math.floor(seqCursor), ordered.length - 1)];
+      // TẠM TẮT: logic cũ "bao nhiêu giây / công đoạn" (mỗi công đoạn step_sec giây, ô nhận floor(giây ÷ step_sec) công đoạn).
+      // const dur = Number(s.seconds) || step_sec;
+      // const consumed = Math.max(1, Math.floor(dur / step_sec));
+      // seqCursor += consumed;
+      // Mới: chia đều công đoạn theo thời lượng voice của ô (khớp với server: chạy hết công đoạn rồi chia giây theo voice).
+      const dur = Number(s.seconds) || 0;
+      const share = craftTotalSec > 0 ? (ordered.length * dur) / craftTotalSec : ordered.length / craftCount;
+      seqCursor += Math.max(1, share);
     }
     if (step) Object.assign(row, { step: step.step, name: step.label });
     else if (!sequential && old.step && ordered.some((x) => x.step === old.step)) Object.assign(row, { step: old.step, name: old.name });
@@ -816,7 +824,9 @@ function paintA4() {
           src = `<span class="muted">Ngẫu nhiên</span>`;
         }
       }
-      const stepNote = s.from === "craft" && current?.sequential ? `<span class="muted">· ${Number(current.step_sec) || Number(s.step_sec) || 1}s/công đoạn</span>` : "";
+      // TẠM TẮT: nhãn "Ns/công đoạn" (giây cố định cho mỗi công đoạn). Giờ thời lượng voice chia đều ra các công đoạn.
+      // const stepNote = s.from === "craft" && current?.sequential ? `<span class="muted">· ${Number(current.step_sec) || Number(s.step_sec) || 1}s/công đoạn</span>` : "";
+      const stepNote = "";
       return `<div class="a4-slot"><div class="a4-slot-head"><span class="a4-kind">${esc(s.role)}</span>${secBox}<span class="slot-src">${src}${stepNote}</span></div></div>`;
     }).join("")}`;
   root.querySelectorAll("select.a4-craft-pick").forEach((el) => combo(el, { compact: true }));
