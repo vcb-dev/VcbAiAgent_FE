@@ -149,7 +149,8 @@ button.stepchip:disabled { cursor: default; opacity: .55; }
 .stepchip.pick { border-color: var(--accent); color: var(--accent); background: var(--active-bg); }
 
 /* content */
-.ct-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+.ct-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; align-content: start; }
+.ct-pager { display: flex; gap: 8px; align-items: center; justify-content: flex-end; flex: none; z-index: 2; padding: 10px 0 4px; background: var(--bg); border-top: 1px solid var(--line); }
 .ct-card { text-align: left; display: flex; flex-direction: column; gap: 8px; padding: 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--pane); color: var(--ink); cursor: pointer; }
 .ct-card:hover { border-color: var(--line-2); } .ct-card.sel { border-color: var(--accent); }
 .ct-card .ttl { font-weight: 600; font-size: 14px; line-height: 1.35; }
@@ -1134,7 +1135,8 @@ button.witem:hover { border-color: var(--accent); } .witem.sel { outline: 2px so
 .fscreen .fhead-t p { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
 .fscreen .fchips { display: flex; gap: 6px; flex-wrap: wrap; }
 .fscreen > .split > .side-l { padding: 8px; }
-.fscreen > .split > .list { padding: 16px 20px 24px; gap: 14px; }
+.fscreen > .split > .list { padding: 16px 20px 8px; gap: 14px; overflow: hidden; }
+.fscreen > .split > .list > .ct-grid { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .fscreen .sku-grid { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
 .fscreen .fsrc {
   display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 12px; align-items: center;
@@ -1356,8 +1358,10 @@ summary.rs-h { cursor: pointer; }
   .fscreen .kcol { overflow-y: auto; overscroll-behavior: contain; padding-bottom: 16px; }
   .fscreen > .split { flex: 1 1 auto; min-height: 0; height: auto; overflow: hidden; flex-wrap: nowrap; align-items: stretch; gap: 0; }
   .fscreen > .split > .side-l, .fscreen > .split > .list {
-    height: auto; min-height: 0; flex: 1 1 auto; overflow: auto; overscroll-behavior: contain;
+    height: auto; min-height: 0; flex: 1 1 auto; overscroll-behavior: contain;
   }
+  .fscreen > .split > .side-l { overflow: auto; }
+  .fscreen > .split > .list { overflow: hidden; }
 }
 @media (max-width: 1000px) { .fscreen > .split > .side-l { max-height: 42vh; overflow: auto; overscroll-behavior: contain; } }
 /* times a clip was used in videos, bottom-left of the thumbnail (duration is bottom-right) */

@@ -7,7 +7,11 @@ import * as DR from "./date-range.js";
 import { t } from "../i18n.js";
 import { combo } from "../combo.js";
 
+const PAGE = 40;
 const f = { family: "", lang: "", topic: "", q: "", source: "", pending: false, dr: DR.load("content", "all") };
+let pageSkip = 0;
+let qTimer = 0;
+let topicHist = {};
 const COUNTRY_FALLBACK = { vi: "Việt Nam", en: "Anh · Mỹ", ja: "Nhật Bản", th: "Thái Lan", id: "Indonesia", zh: "Đài Loan", es: "Tây Ban Nha" };
 const countriesOf = () => data?.countries || COUNTRY_FALLBACK;
 const itemLang = (c) => (c?.language && countriesOf()[c.language] ? c.language : "vi");
@@ -290,12 +294,14 @@ function flagsBox(c) {
     <span>${fl.map((x) => `<span class="chip warn" title="${esc(x.label)} · dòng ${x.line + 1}">${esc(x.phrase)}</span>`).join(" ")}</span></div>`;
 }
 
+function contentQuery() {
+  const [from, to] = DR.resolve(f.dr);
+  return { skip: pageSkip, take: PAGE, lite: true, family: f.family, lang: f.lang, topic: f.topic, q: f.q.trim(),
+    source: f.source, pending: f.pending ? 1 : "", date_from: from, date_to: to };
+}
+
 function filtered() {
-  const q = f.q.trim().toLowerCase();
-  return data.items.filter((c) => c.status !== "archived" && (!f.family || c.family === f.family) && (!f.lang || itemLang(c) === f.lang)
-    && (!f.pending || pend(c).length)
-    && (!f.topic || c.topic === f.topic) && (!f.source || c.source === f.source) && DR.inRange(c.created_at, DR.resolve(f.dr))
-    && (!q || `${c.title} ${c.script} ${c.sku}`.toLowerCase().includes(q)));
+  return data.items || [];
 }
 
 function header() {
@@ -305,7 +311,7 @@ function header() {
     return `<header class="ph-bar"><h1>Kho content</h1><div class="seg" role="tablist" aria-label="Mục">${mine}</div><div class="sp"></div>
       <button class="btn" type="button" id="claude-keys" title="Tạo khoá để Claude (MCP) viết, sửa bài và dựng video thay bạn">Kết nối Claude</button></header>`;
   }
-  const n = data.items.filter((c) => c.status !== "archived").length;
+  const n = data.counts?.live ?? data.total ?? (data.items || []).filter((c) => c.status !== "archived").length;
   return `<header class="ph-bar"><h1>Kho content</h1>
     <div class="seg" role="tablist" aria-label="Mục">${t("scripts", `Kịch bản · ${n}`)}${t("stories", `Content win · ${data.stories.length}`)}${t("topics", `Chủ đề · ${data.topics.length}`)}${mine}</div>
     <div class="sp"></div>
@@ -446,21 +452,19 @@ function card(c) {
     <span style="display:flex;align-items:center;gap:8px;width:100%">${famTag(c.family)}<span class="chip mono" title="${esc(countriesOf()[lang] || lang)}">${esc(lang.toUpperCase())}</span><span class="muted small" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(c.topic)}${mainLabel(c) ? ` › ${esc(mainLabel(c))}` : ""}">${topicPath(c)}</span>
       <span style="flex:1"></span>${c.gop_y?.note ? `<span class="chip warn" title="${esc(c.gop_y.note)}">Cần sửa</span>` : ""}${pend(c).length ? `<span class="chip bad" title="${PEND_TIP}">Cần xác minh · ${pend(c).length}</span>` : ""}${c.dup_check?.verdict === "warn" ? '<span class="chip warn" title="Bài còn gần nội dung có sẵn: xem mục Kiểm tra trùng">gần bài cũ</span>' : ""}<span class="dot ${c.status === "draft" ? "warn" : "ok"}" title="${c.status === "draft" ? "Nháp" : "Đã duyệt"}"></span></span>
     <span class="ttl">${esc(c.title)}</span>
-    <span class="ex">${esc(c.script)}</span>
+    <span class="ex">${esc(c.excerpt || c.script || "")}</span>
     <span class="ft"><span>${IC.mic}${v ? `${Math.round(v.duration || 0)}s` : voices.length ? voices.map((l) => l.toUpperCase()).join(" ") : "—"}</span>
       <span>${IC.film}${c.used_in_jobs || 0} video</span><span>${esc(SRC[c.source] || c.source)}</span></span>
   </button>`;
 }
 
 function filters() {
-  const live = data.items.filter((c) => c.status !== "archived");
-  const by = {};
-  live.forEach((c) => { by[c.family] = (by[c.family] || 0) + 1; });
-  const byLang = {};
-  live.forEach((c) => { const k = itemLang(c); byLang[k] = (byLang[k] || 0) + 1; });
-  const total = live.length;
+  const counts = data.counts || {};
+  const by = counts.family || {};
+  const byLang = counts.language || {};
+  const total = counts.live ?? data.total ?? 0;
   const pill = (k, label, n) => `<button type="button" class="pill" data-fam="${k}" aria-pressed="${f.family === k}">${label}<span class="n">${n}</span></button>`;
-  const nPend = live.filter((c) => pend(c).length).length;
+  const nPend = counts.pending || 0;
   const pendPill = nPend || f.pending ? `<button type="button" class="pill" data-pend aria-pressed="${f.pending}" title="${PEND_TIP}">Cần xác minh<span class="n">${nPend}</span></button>` : "";
   const countries = countriesOf();
   return `<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">${pill("", "Tất cả tuyến", total)}${Object.keys(data.families).map((k) => pill(k, k, by[k] || 0)).join("")}${pendPill}
@@ -758,11 +762,24 @@ function detail(c) {
     </div>`;
 }
 
+function pager() {
+  const total = data.total || 0;
+  const take = data.take || PAGE;
+  const skip = data.skip || 0;
+  const page = Math.floor(skip / take) + 1;
+  const pages = Math.max(1, Math.ceil(total / take) || 1);
+  return `<div class="ct-pager">
+    <button type="button" class="btn sm" data-page="-1" ${skip <= 0 ? "disabled" : ""}>Trước</button>
+    <span class="small muted">Trang ${page}/${pages} · ${total} kịch bản</span>
+    <button type="button" class="btn sm" data-page="1" ${skip + take >= total ? "disabled" : ""}>Sau</button></div>`;
+}
+
 function scriptsView() {
   const list = filtered();
   return `<div class="split">
     <section class="list">${btBar()}${genbar()}${filters()}
-      <div class="ct-grid">${list.length ? list.map(card).join("") : '<div class="empty">Chưa có kịch bản phù hợp.</div>'}</div></section>
+      <div class="ct-grid">${list.length ? list.map(card).join("") : '<div class="empty">Chưa có kịch bản phù hợp.</div>'}</div>
+      ${pager()}</section>
     <aside class="side-r" aria-label="Chi tiết kịch bản" id="detail">${detail(openId ? data.items.find((c) => c.id === openId) : null)}</aside></div>${reviewModal()}`;
 }
 
@@ -868,8 +885,7 @@ function tpMainRow(m, mains, editable) {
 /** Lịch sử góc: kịch bản đã viết trong chủ đề (mới nhất trước), để biết hướng nào đã khai thác. */
 function tpHistory(t) {
   const mains = Object.fromEntries((t.main_topics || []).map((m) => [m.id, m.name]));
-  const rows = (data.items || []).filter((c) => c.status !== "archived" && (c.topic_id ? c.topic_id === t.id : c.topic === t.name && (!t.family || c.family === t.family)))
-    .sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
+  const rows = (topicHist[t.id] || []).filter((c) => c.status !== "archived");
   if (!rows.length) return "";
   const ST = { approved: "Đã duyệt", draft: "Nháp" };
   return `<div class="tp-mt"><span class="f" style="margin:0">Kịch bản đã viết · ${rows.length}</span>
@@ -1007,7 +1023,7 @@ function storyRead(s, wins) {
 
 const fileB64 = (file) => new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = bad; r.readAsDataURL(file); });
 
-const CACHE_KEY = "vcb-cache-content-v1";
+const CACHE_KEY = "vcb-cache-content-v2";
 function readContentCache() {
   try {
     const raw = sessionStorage.getItem(CACHE_KEY);
@@ -1025,7 +1041,8 @@ export async function render(view, ctx) {
   const el = document.createElement("div");
   el.className = "fscreen";
   view.replaceChildren(el);
-  DR.wire(el, (_, r) => { f.dr = r; paint(); });
+  let onFilter = () => {};
+  DR.wire(el, (_, r) => { f.dr = r; onFilter(); });
   const dropCombos = () => {
     el.querySelectorAll(".combo").forEach((box) => {
       box._comboClose?.();
@@ -1047,6 +1064,7 @@ export async function render(view, ctx) {
       combo(el.querySelector("#g-sku"), { alwaysBelow: true, search: true });
       void syncVideos();
     }
+    if (tab === "topics" && tpSel && topicHist[tpSel] == null) void loadTopicHist(tpSel);
   };
   const applyLoaded = (c, st) => {
     data = c;
@@ -1058,12 +1076,39 @@ export async function render(view, ctx) {
     writeContentCache({ c, st });
   };
   const load = async () => {
-    const [cRes, stRes, tmRes] = await Promise.allSettled([api.content(), api.stories(), api.contentTeams()]);
+    const [cRes, stRes, tmRes] = await Promise.allSettled([api.content(contentQuery()), api.stories(), api.contentTeams()]);
     if (cRes.status !== "fulfilled") throw cRes.reason;
     teamInfo = tmRes.status === "fulfilled" ? tmRes.value : teamInfo;
     const c = cRes.value;
     const st = stRes.status === "fulfilled" ? stRes.value : { items: data?.stories || [], types: data?.storyTypes || {}, win: data?.storyWin || "content_win" };
     applyLoaded(c, st);
+  };
+  const filterReload = async () => {
+    pageSkip = 0;
+    await load();
+    paint();
+  };
+  onFilter = () => { filterReload().catch((err) => toast(err.message, true)); };
+  const ensureFull = async (id) => {
+    const cur = data?.items?.find((x) => x.id === id);
+    if (cur && !cur.lite) return cur;
+    try {
+      const full = await api.contentOne(id);
+      applySavedToList(full);
+      return full;
+    } catch (err) {
+      toast(err.message || "Không mở được kịch bản", true);
+      return cur;
+    }
+  };
+  const loadTopicHist = async (id) => {
+    const t = (plan?.topics || []).find((x) => x.id === id);
+    if (!t) return;
+    try {
+      const r = await api.content({ topic: t.name, take: 8, lite: true });
+      topicHist[id] = r.items || [];
+      if (el.isConnected && tab === "topics" && tpSel === id) paint();
+    } catch { /* lịch sử chủ đề: thiếu thì thôi */ }
   };
   const showError = (err) => {
     el.innerHTML = `<div class="page"><div class="box pad"><h2>Không tải được Kho content</h2><p class="muted">${esc(err?.message || "Lỗi kết nối")}</p><button type="button" class="btn pri" id="ct-retry">Thử lại</button></div></div>`;
@@ -1092,7 +1137,12 @@ export async function render(view, ctx) {
       showError(err);
     }
   }
-  const reload = async () => { await load(); paint(); ctx.refreshBadges(); };
+  const reload = async () => {
+    await load();
+    if (openId) await ensureFull(openId);
+    paint();
+    ctx.refreshBadges();
+  };
   const applySavedToList = (saved) => {
     if (!data?.items || !saved?.id) return;
     const i = data.items.findIndex((x) => x.id === saved.id);
@@ -1110,6 +1160,7 @@ export async function render(view, ctx) {
     if (f.pending) f.pending = false;
     openId = saved.id;
     editing = false;
+    pageSkip = 0;
     paint();
     requestAnimationFrame(() => el.querySelector(`[data-open="${CSS.escape(saved.id)}"]`)?.scrollIntoView({ block: "nearest" }));
   };
@@ -1244,8 +1295,9 @@ export async function render(view, ctx) {
     }
     if (e.target.id === "g-brief") { gsel.brief = e.target.value; return; }
     if (e.target.id === "c-q") {
-      f.q = e.target.value; const pos = e.target.selectionStart; paint();
-      const q = el.querySelector("#c-q"); q.focus(); q.setSelectionRange(pos, pos);
+      f.q = e.target.value;
+      clearTimeout(qTimer);
+      qTimer = setTimeout(() => { filterReload().catch(() => {}); }, 350);
     }
   });
   el.addEventListener("change", async (e) => {
@@ -1273,8 +1325,8 @@ export async function render(view, ctx) {
     const khoChange = kho.onChange(e.target, el);
     if (khoChange === true) { paint(); return; }
     if (khoChange) return;
-    if (e.target.id === "c-lang") { f.lang = e.target.value; paint(); }
-    if (e.target.id === "c-topic") { f.topic = e.target.value; paint(); }
+    if (e.target.id === "c-lang") { f.lang = e.target.value; onFilter(); }
+    if (e.target.id === "c-topic") { f.topic = e.target.value; onFilter(); }
     if (e.target.id === "e-fam") {
       const sel = el.querySelector("#e-topic");
       if (sel) { const cur = sel.value; refillTopicSelect(sel, e.target.value, cur); }
@@ -1297,7 +1349,7 @@ export async function render(view, ctx) {
     if (e.target.id === "g-lang") gsel.lang = e.target.value;
     // if (e.target.id === "g-story") gsel.story = e.target.value;
     if (e.target.id === "g-sku") gsel.sku = e.target.value;
-    if (e.target.id === "c-src") { f.source = e.target.value; paint(); }
+    if (e.target.id === "c-src") { f.source = e.target.value; onFilter(); }
     if (e.target.id === "g-team") { try { localStorage.setItem(GEN_TEAM_KEY, e.target.value); } catch { /* ignore */ } }
     if (e.target.id === "d-omni") voicePick = e.target.value;
     if (e.target.dataset?.vsel) voicePicks[e.target.dataset.vsel] = e.target.value;
@@ -1346,8 +1398,15 @@ export async function render(view, ctx) {
       if (khoHit === "paint") { paint(); return; }
       if (khoHit === "stop") return;
       if (khoHit === "reload") { await kho.load(); paint(); return; }
-      if (t.dataset.fam !== undefined && t.classList.contains("pill")) { f.family = t.dataset.fam; paint(); return; }
-      if (t.hasAttribute("data-pend")) { f.pending = !f.pending; paint(); return; }
+      if (t.dataset.fam !== undefined && t.classList.contains("pill")) { f.family = t.dataset.fam; onFilter(); return; }
+      if (t.hasAttribute("data-pend")) { f.pending = !f.pending; onFilter(); return; }
+      if (t.dataset.page) {
+        const take = data.take || PAGE;
+        const next = pageSkip + Number(t.dataset.page) * take;
+        pageSkip = Math.max(0, next);
+        load().then(paint).catch((err) => toast(err.message, true));
+        return;
+      }
       if (t.dataset.cnt) { genCount = Math.max(1, Math.min(10, genCount + Number(t.dataset.cnt))); el.querySelector("#g-count").textContent = genCount; el.querySelector("#g-run").innerHTML = `${IC.pen}Viết ${genCount} bài`; return; }
       if (t.hasAttribute("data-rev-close")) { reviewOpen = false; paint(); return; }
       if (t.dataset.revStep) {
@@ -1359,7 +1418,13 @@ export async function render(view, ctx) {
         paint();
         return;
       }
-      if (t.dataset.open) { openId = t.dataset.open; editing = false; el.querySelectorAll(".ct-card").forEach((x) => x.classList.toggle("sel", x.dataset.open === openId)); paintDetail(); return; }
+      if (t.dataset.open) {
+        openId = t.dataset.open; editing = false;
+        el.querySelectorAll(".ct-card").forEach((x) => x.classList.toggle("sel", x.dataset.open === openId));
+        paintDetail();
+        void ensureFull(openId).then((full) => { if (full && openId === full.id) paintDetail(); });
+        return;
+      }
       if (t.id === "bt-toggle") {
         btOpen = !btOpen;
         if (btOpen) {
@@ -1535,7 +1600,7 @@ export async function render(view, ctx) {
         return;
       }
       if (t.dataset.tpItem) {
-        const it = data.items.find((c) => c.id === t.dataset.tpItem);
+        const it = data.items.find((c) => c.id === t.dataset.tpItem) || (topicHist[tpSel] || []).find((c) => c.id === t.dataset.tpItem);
         tab = "scripts"; openId = t.dataset.tpItem; editing = false; reviewOpen = false;
         const live = it && data.topics.some((x) => topicName(x) === it.topic);
         f.family = ""; f.topic = live ? it.topic : ""; f.q = ""; f.source = ""; f.lang = "";
@@ -1545,7 +1610,7 @@ export async function render(view, ctx) {
         const dirty = tpDraft && tpDraft.id !== t.dataset.tpOpen && Object.keys(tpDraft).length > 1;
         if (dirty && !confirm("Chủ đề đang sửa chưa lưu. Bỏ các thay đổi đó?")) return;
         if (tpDraft?.id !== t.dataset.tpOpen) tpDraft = null;
-        tpSel = t.dataset.tpOpen; mtEdit = null; paint(); return;
+        tpSel = t.dataset.tpOpen; mtEdit = null; paint(); void loadTopicHist(tpSel); return;
       }
       if (t.hasAttribute("data-tp-retry")) { planError = ""; paint(); await loadPlan(); paint(); return; }
       if (t.hasAttribute("data-tp-save")) {
