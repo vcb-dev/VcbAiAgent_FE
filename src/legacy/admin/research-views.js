@@ -36,8 +36,9 @@ const when = (v) => (v.created ? ago(v.created) : "chưa rõ ngày đăng");
 
 // video đang ở bước nào: quyết định nút chính ở mọi nơi
 export function stepOf(v, jobs) {
-  const j = jobs[v.key], t = v.tags || {};
+  const j = jobs[v.key], t = v.tags || {}, err = j?.state === "error" && (j.kind === "make" || j.kind === "script") ? j.error || "chưa rõ lý do" : "";
   if (working(j)) return { id: "busy", label: `${j.step || "Đang chờ"}…` };
+  if (err && !v.remixed && !v.wrote) return { id: t.kind === "product" ? "product" : v.script ? "read" : "new", label: j.kind === "make" ? "Viết bài bị lỗi" : "Đọc kịch bản bị lỗi", err };
   if (v.remixed) return { id: "saved", label: "Đã có bài" };
   if (v.wrote) return { id: "wrote", label: "Đã viết 3 bản" };
   if (t.kind === "product") return { id: "product", label: v.script ? "Đã đọc" : "" };
@@ -91,7 +92,7 @@ export function todayView(d, st) {
   const doing = live.filter((v) => v.mark_st === "doing" || working(jobs[v.key])), todo = live.filter((v) => v.mark_st === "todo" && !working(jobs[v.key]));
   const up = live.filter((v) => v.up), crawling = d.channels.filter((c) => working(jobs[c.id]));
   const picks = (d.today || []).filter((r) => live.some((v) => v.key === r.key));
-  const say = (v) => { const s = stepOf(v, jobs); return s.id === "busy" ? `<span class="run">${esc(s.label)}</span>` : esc(s.label || "Chưa viết"); };
+  const say = (v) => { const s = stepOf(v, jobs); return s.id === "busy" ? `<span class="run">${esc(s.label)}</span>` : s.err ? `<span style="color:var(--bad)" title="${esc(s.err)}">${esc(s.label)}: ${esc(s.err)}</span>` : esc(s.label || "Chưa viết"); };
   return `<div class="page rs">${alerts(d)}
     <p class="rs-lead"><b>${esc(hour())}.</b> ${fresh.length ? `<a href="#/research/videos" data-go="fresh">${fresh.length} video mới</a> trong hai ngày qua` : "Hai ngày qua đối thủ chưa có video mới"}${up.length ? `, <a href="#/research/videos" data-go="up">${up.length} video đang lên</a>` : ""}.
       ${crawling.length ? `<span class="run">Đang lấy video ${esc(crawling.slice(0, 2).map((c) => c.name || c.handle || "kênh mới").join(", "))}${crawling.length > 2 ? ` và ${crawling.length - 2} kênh nữa` : ""}…</span>` : ""}</p>
@@ -130,7 +131,7 @@ export function card(d, v, seen) {
     <span class="rs-bd"><span class="rs-hook">${esc(hookOf(v))}</span>
       <span class="small muted ell">${esc(c.name || "")} · ${when(v)}</span>
       <span class="rs-tags">${t.kind ? `${fam(t.family)}<span class="rs-tag ${t.kind}">${t.kind === "content" ? "Content" : "Sản phẩm"}</span>` : `<span class="rs-tag">${v.tagging === false ? "Chưa có tag" : "AI đang gắn tag…"}</span>`}${badges(v)}
-        ${s.label ? `<span class="rs-st ${s.id}">${esc(s.label)}</span>` : v.fresh && !seen.has(v.key) ? '<span class="rs-st fresh">Mới</span>' : ""}${v.mark_st ? `<span class="rs-st m-${v.mark_st}">${MARK[v.mark_st]}</span>` : ""}</span></span></a>`;
+        ${s.label ? `<span class="rs-st ${s.err ? "err" : s.id}"${s.err ? ` title="${esc(s.err)}"` : ""}>${esc(s.label)}</span>` : v.fresh && !seen.has(v.key) ? '<span class="rs-st fresh">Mới</span>' : ""}${v.mark_st ? `<span class="rs-st m-${v.mark_st}">${MARK[v.mark_st]}</span>` : ""}</span></span></a>`;
 }
 
 export function results(d, st, seen) {
@@ -141,7 +142,7 @@ export function results(d, st, seen) {
   if (c && c.status === "error") return `<div class="rs-al">Chưa lấy được video của ${esc(c.name || c.handle || "kênh này")}: ${esc(c.error || "")} <button class="btn sm" type="button" data-crawl="${esc(c.id)}">Crawl lại</button></div>`;
   const some = ["all", "win", "up", "mark"].find((x) => counts[x]), label = SEG.find(([x]) => x === st.seg)[1];
   return `<div class="box rs-none"><b>${!d.videos.length ? "Chưa có video nào" : st.seg === "up" && !active(d, st).length ? "Chưa thấy video nào đang lên" : `Không có video ở mục “${label}” với bộ lọc này`}</b>
-    <span class="muted">${!d.videos.length ? "Thêm một kênh để bắt đầu." : st.seg === "up" ? "Cần ít nhất hai lần crawl cách nhau khoảng 4 giờ để biết video nào đang tăng." : some ? `Có ${counts[some]} video ở mục “${SEG.find(([x]) => x === some)[1]}”.` : "Thử nới khoảng ngày hoặc bỏ bớt bộ lọc."}</span>
+    <span class="muted">${!d.videos.length ? "Thêm một kênh để bắt đầu." : st.seg === "up" ? "Phải có ít nhất hai lần crawl cách nhau khoảng 4 giờ mới đo được video nào đang tăng." : some ? `Có ${counts[some]} video ở mục “${SEG.find(([x]) => x === some)[1]}”.` : "Thử nới khoảng ngày hoặc bỏ bớt bộ lọc."}</span>
     <span class="rs-foot">${some && some !== st.seg ? `<button class="btn" type="button" data-rseg="${some}">Xem ${counts[some]} video đó</button>` : ""}${active(d, st).length ? '<button class="btn" type="button" data-clear="all">Bỏ hết bộ lọc</button>' : ""}${!d.videos.length ? '<a class="btn pri" href="#/research/channels">Thêm kênh</a>' : ""}</span></div>`;
 }
 
@@ -157,7 +158,7 @@ export function videosView(d, st, seen) {
   const opt = (list, cur) => list.map(([v, l]) => `<option value="${esc(v)}" ${cur === v ? "selected" : ""}>${esc(l)}</option>`).join("");
   return `<div class="page rs">${alerts(d)}
     <section class="rs-bar"><div class="seg" role="group" aria-label="Nhóm video">${SEG.map(([v, l]) => `<button type="button" aria-pressed="${st.seg === v}" data-rseg="${v}">${l}<span class="mono n" data-n="${v}">${counts[v]}</span></button>`).join("")}</div>
-      <label class="search rs-q">${I.find}<input id="rs-q" type="search" placeholder="Tìm câu mở, chủ đề, kênh" aria-label="Tìm video" autocomplete="off" value="${esc(st.q)}"></label>
+      <label class="search rs-q">${I.find}<input id="rs-q" type="search" placeholder="Tìm câu mở, chủ đề, kênh" aria-label="Tìm video" autocomplete="off" maxlength="120" value="${esc(st.q)}"></label>
       <select class="in" data-rf="sort" aria-label="Xếp theo">${opt([["x", "Vượt mức thường nhất"], ["vel", "Tăng nhanh nhất"], ["metric", "Nhiều lượt xem nhất"], ["new", "Mới đăng nhất"]], st.sort)}</select></section>
     <section class="rs-filters">
       <select class="in" data-rf="ch" aria-label="Kênh">${opt([["", "Mọi kênh"], ...d.channels.map((c) => [c.id, c.name || c.handle || c.ref?.value || "kênh mới"])], st.ch)}</select>
@@ -182,7 +183,7 @@ export function spark(v) {
   if (hi - lo < hi * 0.01) return `<p class="small muted"><b>${k(h.at(-1)[i])}</b> ${unit(v)}, gần như không đổi trong ${span} qua. Video này đã hết đà.</p>`;
   return `<figure class="rs-spark"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Từ ${k(h[0][i])} lên ${k(h.at(-1)[i])} ${unit(v)} trong ${span}"><polyline points="${pt.map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ")}"/>
       ${pt.map((p) => `<g><circle class="hit" cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="14"/><circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="4"/><title>${at(p[2][0])}: ${k(p[2][i])} ${unit(v)}</title></g>`).join("")}</svg>
-    <figcaption class="small muted"><b>${k(h[0][i])} → ${k(h.at(-1)[i])}</b> ${unit(v)} trong ${span}${v.vel ? ` · gần nhất thêm khoảng ${k(v.vel * 24)} mỗi ngày` : " · gần như đã dừng"}</figcaption></figure>`;
+    <figcaption class="small muted"><b>${k(h[0][i])} → ${k(h.at(-1)[i])}</b> ${unit(v)} trong ${span}${v.vel ? ` · gần nhất thêm khoảng ${k(v.vel * 24)} mỗi ngày` : v.vel === 0 ? " · gần như đã dừng" : ""}</figcaption></figure>`;
 }
 
 export function askBox(v) {
@@ -197,7 +198,7 @@ export function askBox(v) {
 
 export function markBox(v, st) {
   return `<div class="rs-mark"><div class="seg sm" role="group" aria-label="Đánh dấu">${Object.entries(MARK).map(([m, l]) => `<button type="button" aria-pressed="${v.mark_st === m}" data-mark="${v.mark_st === m ? "" : m}" data-key="${esc(v.key)}">${l}</button>`).join("")}</div>
-    <textarea class="in" id="rs-note" data-key="${esc(v.key)}" rows="2" maxlength="600" placeholder="Ghi chú cho cả đội, vd: hợp mẫu nhẫn nam, quay cuối tuần" aria-label="Ghi chú">${esc(st.note ?? v.mark_note ?? "")}</textarea>
+    <textarea class="in" id="rs-note" data-key="${esc(v.key)}" rows="2" maxlength="1500" placeholder="Ghi chú cho cả đội, vd: hợp mẫu nhẫn nam, quay cuối tuần" aria-label="Ghi chú">${esc(st.note ?? v.mark_note ?? "")}</textarea>
     ${v.mark_by ? `<span class="small muted">${esc(v.mark_by)} cập nhật ${esc(ago(v.mark_at))}</span>` : ""}</div>`;
 }
 
@@ -217,7 +218,7 @@ export function peekView(d, v, st, order) {
         <div class="rs-met">${[["Lượt xem", v.views], ["Thích", v.likes], ["Bình luận", v.comments], ["Chia sẻ", v.shares]].map(([l, x]) => `<div><small>${l}</small><b class="mono">${k(x)}</b></div>`).join("")}</div>
         ${v.x && v.channel_median ? `<span class="small">Gấp <b>${v.x >= 100 ? "hơn 100" : String(v.x).replace(".", ",")} lần</b> mức thường của kênh (${k(v.channel_median)} ${unit(v)})${v.x_age ? `, gấp <b>${String(v.x_age).replace(".", ",")} lần</b> video cùng độ tuổi` : ""}.${few ? ` <span style="color:var(--warn)">Kênh mới có ${v.base_n || 0} video nên số này chỉ để tham khảo.</span>` : ""}</span>` : ""}</div></section>
       <section class="rs-psec"><h3>Đà tăng</h3>${spark(v)}</section>
-      <section class="rs-psec"><h3>Vì sao video này giữ được người xem</h3>${s ? `<p>${esc(s.mechanism || "")}</p><ul class="rs-whys">${(s.whys || []).map((w) => `<li>${esc(w)}</li>`).join("")}</ul>
+      <section class="rs-psec"><h3>Vì sao video này giữ được người xem</h3>${s && j.kind === "make" && j.state === "error" ? `<p class="small" style="color:var(--bad)">Viết bài bị lỗi: ${esc(j.error || "")} Bấm “Làm bài này” để thử lại.</p>` : ""}${s ? `<p>${esc(s.mechanism || "")}</p><ul class="rs-whys">${(s.whys || []).map((w) => `<li>${esc(w)}</li>`).join("")}</ul>
           <details data-k="beats"><summary>Cấu trúc theo giây</summary>${(s.beats || []).map((b) => `<div class="rs-beat"><span class="mono small muted">${esc(b.t)}</span><span class="rs-role">${esc(b.role)}</span><span>${esc(b.text)}</span></div>`).join("")}</details>`
         : `<p class="small muted">${j.kind === "script" && working(j) ? `${esc(j.step || "Đang chờ")}…` : j.state === "error" ? `<span style="color:var(--bad)">Lỗi: ${esc(j.error || "")}</span>` : "Chưa đọc kịch bản. Bấm “Làm bài này” để đọc rồi viết luôn, hoặc chỉ đọc để xem trước."}</p><span class="rs-foot"><button class="btn sm" type="button" data-read="${esc(v.key)}" ${working(j) ? "disabled" : ""}>Chỉ đọc kịch bản</button></span>`}</section>
       <section class="rs-psec"><h3>Khách hỏi gì dưới video</h3>${askBox(v)}</section>

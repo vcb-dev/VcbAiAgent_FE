@@ -99,7 +99,7 @@ async function openScreen(view, bar, state, pathname, user) {
   }
   const name = ALIAS[parts[0]] || parts[0] || "content";
   const key = SCREENS[name] ? name : "content";
-  const params = parts.slice(1).map(decodeURIComponent);
+  const params = parts.slice(1).map((x) => { try { return decodeURIComponent(x); } catch { return x; } });
   const cached = state.alive.get(key);
   if (cached) {
     let ok = same(cached.params, params);

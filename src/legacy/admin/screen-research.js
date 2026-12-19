@@ -15,7 +15,11 @@ const SEEN = "rs-seen";
 const seen = new Set((() => { try { return JSON.parse(localStorage.getItem(SEEN) || "[]"); } catch { return []; } })());
 const sawIt = (key) => { if (seen.has(key)) return; seen.add(key); try { localStorage.setItem(SEEN, JSON.stringify([...seen].slice(-1500))); } catch { /* chế độ riêng tư */ } };
 // lựa chọn riêng của từng video: mở video khác là về mặc định (null = theo lượt viết trước của video đó)
-const resetVideo = () => Object.assign(st, { opt: 0, rtab: null, fam2: "", topic: "", sku: null, secs: null, purpose: "", fsel: null, dbase: "", dnotes: "", note: null });
+// lỗi của trình duyệt là tiếng Anh: nói lại cho dễ hiểu
+const vi = (err) => (/failed to fetch|networkerror|load failed/i.test(err.message) ? "Mất kết nối với máy chủ, kiểm tra mạng rồi thử lại" : err.name === "NotAllowedError" ? "Trình duyệt chưa cho phép chép, hãy bôi đen rồi chép tay" : err.message);
+const oops = (err) => toast(vi(err), true);
+let keepNote = () => {};                                           // ghi chú gõ dở: lưu trước khi rời video
+const resetVideo = () => keepNote() || Object.assign(st, { opt: 0, rtab: null, fam2: "", topic: "", sku: null, secs: null, purpose: "", fsel: null, dbase: "", dnotes: "", note: null, miss: false });
 resetVideo();
 
 const METAL_OPT = [["auto", "Giữ như ảnh gốc"], ["s925", "Bạc S925"], ["k10", "Vàng 10K"], ["k14", "Vàng 14K"], ["k18", "Vàng 18K"], ["pt950", "Bạch kim PT950"]];
@@ -57,7 +61,7 @@ function designPanel(v) {
         <label class="small muted">Kiểu bản vẽ<select class="in" data-dx="dstyle"><option value="tech" ${(st.dstyle || "tech") === "tech" ? "selected" : ""}>Bản vẽ kỹ thuật 3 hình chiếu</option><option value="watercolor" ${st.dstyle === "watercolor" ? "selected" : ""}>Phác thảo màu nước</option></select></label></div>
       <label class="small muted">${base ? "Biến tấu theo HuyK (bắt buộc)" : "Biến tấu theo HuyK (tuỳ chọn)"}<textarea class="in" id="rs-dnotes" rows="2" maxlength="600" placeholder="vd: đổi đá chủ sang moissanite 8 li, thêm họa tiết rồng, làm bản nam bản rộng 6 li">${esc(st.dnotes || "")}</textarea></label>
       <div class="rs-foot"><span class="small muted">${busy ? `${esc(j.step || "Đang chờ")}…` : j.state === "error" ? `<span style="color:var(--bad)">Lỗi: ${esc(j.error || "")}</span>` : "Bản vẽ → ảnh render → nguyên vật liệu · khoảng 1 phút · ≈ 0,3 USD"}</span><div style="flex:1"></div>
-        <button class="btn pri" type="button" data-rdesign ${busy || (!base && !fr.length && !v.thumb) ? "disabled" : ""}>${busy ? "AI đang vẽ…" : base ? "Vẽ bản biến tấu" : "Vẽ thiết kế + tính nguyên liệu"}</button></div></div>`;
+        <button class="btn pri" type="button" data-rdesign ${busy || (!base && (fr.length ? !st.fsel.size : !v.thumb)) ? "disabled" : ""}>${busy ? "AI đang vẽ…" : base ? "Vẽ bản biến tấu" : "Vẽ thiết kế + tính nguyên liệu"}</button></div></div>`;
   const card = (e) => {
     const b = e.bom || {}, c = e.calc || {};
     const w = (c.weights || []).find((x) => x.chosen) || {};
@@ -107,7 +111,7 @@ function remixView(v, d, products) {
   const vs = r.variants || [];
   const cur = vs[Math.min(st.opt, Math.max(0, vs.length - 1))];
   const { fam, topic, sku, secs, purpose } = pick(v, d, products);
-  const writing = st.busy === v.key;
+  const writing = st.busy === v.key || (j.kind === "make" && j.state === "running" && !!v.script);
   const srcName = { caption: "phụ đề của nền tảng", whisper: "Whisper trên máy", elevenlabs: "ElevenLabs", none: "không có lời thoại · đọc từ caption" };
   const making = j.kind === "make" && working(j), ask = cur ? [...new Set(`${cur.positioning || ""}\n${(cur.storyboard || []).map((l) => l.vo).join("\n")}\n${(cur.hooks || []).join("\n")}`.match(/\[CẦN XÁC NHẬN[^\]]*\]/g) || [])] : [];
   const savedId = cur ? (r.saved || {})[String(st.opt)] : null;
@@ -184,8 +188,9 @@ export async function render(view, ctx) {
   let v = null, poll = null;
   const products = (ctx.boot?.products || []).slice().sort((a, b) => a.sku.localeCompare(b.sku));
   const route = (params) => {
-    const key = params[0] === "v" && params[1] ? decodeURIComponent(params[1]) : null;
+    const key = params[0] === "v" && params[1] ? params[1] : null;
     if (key !== st.key || st.peek) { resetVideo(); v = null; }
+    st.list = null;
     st.key = key; st.peek = null;
     if (key) sawIt(key); else st.tab = TABS.some(([x]) => x === params[0]) ? params[0] : "";
   };
@@ -193,17 +198,18 @@ export async function render(view, ctx) {
   const loadV = async () => {
     const key = st.key || st.peek;
     const x = key ? await api.researchVideo(key).catch((err) => (err.status === 404 ? null : v)) : null;   // mất mạng thoáng qua: giữ video đang xem
-    if (key === (st.key || st.peek)) v = x;                                       // đã chuyển sang video khác thì bỏ câu trả lời cũ
+    if (key === (st.key || st.peek)) { v = x; st.miss = !x; }                                       // đã chuyển sang video khác thì bỏ câu trả lời cũ
   };
   if (!st.kling) api.klingStatus().then((x) => { st.kling = x; if (st.key) paint(); }).catch(() => {});
   if (st.key) await loadV();
   const head = () => {
     const last = d.channels.map((c) => c.last_crawl).filter(Boolean).sort().at(-1), tk = d.tikhub || {}, n = { videos: d.videos.length, channels: d.channels.length };
-    return `<header class="ph-bar"><h1>Nghiên cứu đối thủ</h1><nav class="seg" aria-label="Mục con">${TABS.map(([x, l]) => `<a href="#/research${x ? "/" + x : ""}" ${!st.key && st.tab === x ? 'aria-current="page" class="on"' : ""}>${l}${n[x] ? `<span class="mono n">${n[x]}</span>` : ""}</a>`).join("")}</nav><div class="sp"></div>
+    return `<header class="ph-bar rs-top"><h1>Nghiên cứu đối thủ</h1><nav class="seg" aria-label="Mục con">${TABS.map(([x, l]) => `<a href="#/research${x ? "/" + x : ""}" ${!st.key && st.tab === x ? 'aria-current="page" class="on"' : ""}>${l}${n[x] ? `<span class="mono n">${n[x]}</span>` : ""}</a>`).join("")}</nav><div class="sp"></div>
       <span class="small muted hide-m">${d.queue ? `${d.queue} việc đang chờ · ` : ""}${last ? `crawl ${ago(last)}` : ""}${tk.balance != null ? ` · TikHub $${(+tk.balance).toFixed(2).replace(".", ",")}` : ""}</span>
       ${!st.key && st.tab !== "channels" && d.channels.length ? `<a class="btn" href="#/research/channels" data-addch>Thêm kênh</a>` : ""}</header>`;
   };
   const VIEW = { "": () => todayView(d, st), videos: () => videosView(d, st, seen), formula: () => formulaView(d, st), discover: () => discoverView(d, st), channels: () => channelsView(d, st) };
+  const list = () => st.list || order();                              // danh sách lúc mở ngăn: bấm Bỏ qua xong vẫn đi tiếp được
   const order = () => (st.tab === "videos" ? rows(d, st).r : st.tab === "" ? (d.today || []) : []).map((x) => x.key);
   const detect = () => {
     const x = (el.querySelector("#rs-link")?.value || "").toLowerCase();
@@ -219,20 +225,33 @@ export async function render(view, ctx) {
       io.observe(more);
     }
   };
-  const typing = () => el.contains(document.activeElement) && ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName);
+  // đang gõ, hoặc vừa mở một ô chọn: chưa vẽ lại màn. Chọn xong thì con trỏ vẫn ở ô chọn nhưng không chặn cập nhật nữa
+  let picking = 0;
+  ["pointerdown", "keydown"].forEach((n) => el.addEventListener(n, (e) => { picking = e.target.tagName === "SELECT" ? Date.now() : 0; }, true));
+  el.addEventListener("change", () => { picking = 0; }, true);
+  const typing = () => {
+    const a = document.activeElement;
+    return el.contains(a) && (["INPUT", "TEXTAREA"].includes(a.tagName) || (a.tagName === "SELECT" && Date.now() - picking < 30000));
+  };
   el.addEventListener("toggle", (e) => {                             // mục người xem đã mở thì vẽ lại vẫn mở
     const k2 = e.target.dataset?.k;
     if (k2 && e.target.isConnected) st.open[e.target.open ? "add" : "delete"](k2);
   }, true);
   const paint = () => {
+    if (st.ch && !d.channels.some((c) => c.id === st.ch)) st.ch = "";   // kênh đang lọc vừa bị bỏ theo dõi ở nơi khác
+    const a = document.activeElement, sel = el.contains(a) && (a.tagName === "TEXTAREA" || ["text", "search"].includes(a.type)) ? [a.selectionStart, a.selectionEnd] : null;
+    painting = true;
     const was = el.querySelector(".rs-pscroll")?.scrollTop || 0, side = [...el.querySelectorAll(".rs-scroll")].map((x) => x.scrollLeft), at = focusOf();
     el.innerHTML = head() + (st.key ? (v ? remixView(v, d, products) : '<div class="empty">Không tìm thấy video.</div>')
-      : VIEW[st.tab]() + (st.peek ? (v ? peekView(d, v, st, order()) : '<div class="scrim" data-close></div><aside class="drawer rs rs-peek" aria-busy="true"><div class="empty">Đang mở video…</div></aside>') : ""));
+      : VIEW[st.tab]() + (st.peek ? (v ? peekView(d, v, st, list()) : `<div class="scrim" data-close></div><aside class="drawer rs rs-peek" role="dialog" aria-modal="true" aria-label="Xem nhanh video" ${st.miss ? "" : 'aria-busy="true"'}><header class="rs-phd"><span class="sp"></span><button class="btn icon sm" type="button" data-close aria-label="Đóng">${I.x}</button></header>${st.miss ? `<div class="empty">Chưa mở được video này: mất kết nối, hoặc video đã bị bỏ.<br><button class="btn sm" type="button" data-peek="${esc(st.peek)}" style="margin-top:12px">Thử lại</button></div>` : '<div class="empty">Đang mở video…</div>'}</aside>`) : ""));
     el.querySelectorAll("details[data-k]").forEach((x) => { x.open = st.open.has(x.dataset.k); });
     const box = el.querySelector(".rs-pscroll"); if (box && st.same === st.peek) box.scrollTop = was;
     st.same = st.peek;
     el.querySelectorAll(".rs-scroll").forEach((x, i) => { x.scrollLeft = side[i] || 0; });
-    if (at) el.querySelector(at)?.focus({ preventScroll: true });
+    const to = at ? el.querySelector(at) : null;
+    to?.focus({ preventScroll: true });
+    if (sel && to?.setSelectionRange) to.setSelectionRange(...sel);
+    painting = false;
     const nav = el.querySelector(".ph-bar nav"), on = nav?.querySelector(".on");
     if (on && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = on.offsetLeft - (nav.clientWidth - on.offsetWidth) / 2;   // điện thoại: mục đang mở luôn nằm trong tầm nhìn
     detect(); wire();
@@ -255,25 +274,37 @@ export async function render(view, ctx) {
     el.querySelectorAll("[data-n]").forEach((x) => { x.textContent = counts[x.dataset.n]; });
     wire();
   };
-  const peek = async (key) => {
-    resetVideo(); v = null; st.peek = key; sawIt(key); paint();
+  const peek = async (key, from) => {
+    const on = !!st.peek;
+    resetVideo(); v = null; if (from !== undefined) st.list = from; st.peek = key;
+    if (history.state?.rsPeek !== key) history[on ? "replaceState" : "pushState"]({ ...history.state, rsPeek: key }, ""); sawIt(key); paint();
     await loadV(); paint();
     if (st.peek === key) el.querySelector(".rs-peek [data-close]")?.focus({ preventScroll: true });
     if (busyNow()) watch();
   };
-  const closePeek = () => {
+  const closePeek = (back) => {
     const key = st.peek;
-    st.peek = null; v = null; resetVideo(); paint();
+    if (!back && history.state?.rsPeek) history.back();
+    resetVideo(); st.peek = null; st.list = null; v = null; paint();
     el.querySelector(`[data-peek="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
   };
-  const saveNote = async (t) => {                                    // ghi chú lưu khi rời ô
-    const key = t.dataset.key, text = t.value;
-    if (!v || v.key !== key || text.trim() === (v.mark_note || "")) return;
-    const m = await api.researchMark(key, { note: text });
-    if (v && v.key === key) { Object.assign(v, { mark_note: "", ...m }); if (st.note === text) st.note = null; }
-    d = { ...d, videos: d.videos.map((x) => (x.key === key ? { ...x, ...m, mark_note: m.mark_note || "" } : x)) };
-    toast("Đã lưu ghi chú");
+  // ghi chú lưu khi rời ô, và khi đóng ngăn / sang video khác. was: ghi chú lúc bắt đầu sửa, để không đè ghi chú người khác vừa lưu
+  let painting = false, sending = "";
+  const saveNote = async (key, text) => {
+    if (!v || v.key !== key || text.trim() === (v.mark_note || "") || sending === key + text) return;
+    const was = st.was ?? (v.mark_note || "");
+    sending = key + text; st.was = text.trim();                      // gõ tiếp trong lúc đang lưu: mốc so là chính bản vừa gửi
+    try {
+      const m = await api.researchMark(key, { note: text, was });
+      if (v && v.key === key) { Object.assign(v, { mark_note: "", ...m }); if (st.note === text) { st.note = null; st.was = null; } else st.was = m.mark_note || ""; }
+      d = { ...d, videos: d.videos.map((x) => (x.key === key ? { ...x, ...m, mark_note: m.mark_note || "" } : x)) };
+      const both = (m.mark_note || "") !== text.trim();
+      if (both && st.note == null) { const box = el.querySelector("#rs-note"); if (box?.dataset.key === key) box.value = m.mark_note || ""; }
+      toast(both ? "Vừa có người sửa ghi chú này, đã giữ cả hai" : "Đã lưu ghi chú");
+    } catch (err) { if (v?.key === key) st.was = was; throw err; } finally { sending = ""; }
   };
+  keepNote = () => { if (v && st.note != null) saveNote(v.key, st.note).catch((err) => toast(`Chưa lưu được ghi chú: ${vi(err)}`, true)); st.was = null; };
+  el.addEventListener("focusout", (e) => { if (e.target.id === "rs-note" && !painting) saveNote(e.target.dataset.key, e.target.value).catch((err) => toast(`Chưa lưu được ghi chú: ${vi(err)}`, true)); });
   const go = (tab) => { const to = `#/research${tab ? "/" + tab : ""}`; if (location.hash !== to) location.hash = to; else paint(); };
   const addChannel = async (link, limit) => {
     const c = await api.researchAdd({ link, ...(limit ? { limit } : {}) });
@@ -299,13 +330,14 @@ export async function render(view, ctx) {
   };
   paint();
   if (busyNow()) watch();
+  if (!st.key && history.state?.rsPeek) peek(history.state.rsPeek).catch(() => {});
   let typed = null;
   el.addEventListener("input", (e) => {                              // giữ chữ đang gõ qua các lần vẽ lại màn
     const t = e.target;
     if (t.id === "rs-link") { st.link = t.value; detect(); }
     else if (t.id === "rs-q") { st.q = t.value; st.shown = 48; clearTimeout(typed); typed = setTimeout(refill, 150); }
     else if (t.id === "rs-word") st.find.word = t.value;
-    else if (t.id === "rs-note") st.note = t.value;
+    else if (t.id === "rs-note") { if (st.note == null) st.was = v?.mark_note || ""; st.note = t.value; }
     else if (t.id === "rs-dnotes") st.dnotes = t.value;
     else if (t.id === "rs-times") st.times = t.value;
     else if (t.name === "limit") st.limit = t.value;
@@ -320,28 +352,36 @@ export async function render(view, ctx) {
     const b = e.target.querySelector("button[type=submit]");
     b.disabled = true;
     try {
-      const c = await addChannel(f.get("link"), Math.max(5, Math.min(300, +f.get("limit") || 0)));
+      const many = +f.get("limit") || 0;                                // để trống: lấy theo mức mặc định của cài đặt
+      const c = await addChannel(f.get("link"), many && Math.max(5, Math.min(300, many)));
       toast("Đã theo dõi kênh, đang lấy video");
       st.link = ""; st.limit = null;
       Object.assign(st, FILTERS, { ch: c.id, seg: "all", shown: 48 });   // về đúng video của kênh vừa thêm, không rơi vào mục "win" còn trống
       go("videos"); watch();
-    } catch (err) { toast(err.message, true); b.disabled = false; }
+    } catch (err) { oops(err); b.disabled = false; }
   });
   const find = async () => {
-    const f = st.find, word = f.word.trim();
-    if (word.length < 2 || f.busy) return;
-    f.busy = true; f.err = ""; paint();
-    try { f.res = await api.researchDiscover({ platform: f.pf, keyword: word, days: f.days }); } catch (err) { f.res = null; f.err = err.message; } finally { f.busy = false; if (!st.key && st.tab === "discover") paint(); }
+    const f = st.find, word = f.word.trim(), ask = `${f.pf}|${word}|${f.days}`;
+    if (word.length < 2) { toast("Gõ từ khoá ít nhất 2 chữ", true); return; }
+    if (f.busy && f.ask === ask) return;
+    f.ask = ask; f.busy = true; f.err = ""; paint();
+    try {
+      const res = await api.researchDiscover({ platform: f.pf, keyword: word, days: f.days });
+      if (f.ask === ask) f.res = res;                                  // đã đổi nền tảng hay từ khoá thì bỏ kết quả cũ
+    } catch (err) { if (f.ask === ask) { f.res = null; f.err = vi(err); } } finally {
+      if (f.ask === ask) { f.busy = false; f.ask = ""; if (!st.key && st.tab === "discover") paint(); }
+    }
   };
   el.addEventListener("change", async (e) => {
     const t = e.target;
     try {
-      if (t.id === "rs-note") { await saveNote(t); return; }
+      if (t.id === "rs-note") return;
       if (t.hasAttribute("data-fdays")) { st.find.days = +t.value; return; }
       if (t.dataset.rf) { st[t.dataset.rf] = t.value; st.shown = 48; paint(); return; }
       if (t.dataset.dx) { st[t.dataset.dx] = t.value; if (t.dataset.dx === "vres" || t.dataset.dx === "vmot") paint(); else t.blur(); return; }
       if (t.dataset.rx) {
         st[t.dataset.rx] = t.dataset.rx === "secs" ? (t.value === "" ? "" : Math.min(900, Math.max(0, Math.round(+t.value)))) : t.value;
+        if (t.dataset.rx === "secs") t.value = st.secs;             // ô hiện đúng số sẽ gửi đi
         if (t.dataset.rx === "fam2") { st.topic = ""; paint(); } // chủ đề phải thuộc tuyến vừa chọn
         else if (t.tagName === "SELECT") t.blur();               // rời ô chọn để màn tự cập nhật tiếp
         return;
@@ -351,8 +391,10 @@ export async function render(view, ctx) {
         d.settings = await api.researchSettings(x === "off" ? { mode: "off" } : x === "daily" ? { mode: "daily" } : { mode: "interval", every_h: +x.slice(1) });
         d = await api.research(); toast("Đã lưu lịch tự crawl"); paint(); return;
       }
-      if (t.dataset.rset) { d.settings = await api.researchSettings({ [t.dataset.rset]: +t.value }); st.perCh = null; d = await api.research(); toast("Đã lưu cài đặt crawl"); paint(); }
-    } catch (err) { toast(err.message, true); }
+      if (t.dataset.rset) {
+        if (t.value.trim() === "") { st.perCh = null; paint(); toast("Chưa đổi: ô đang để trống", true); return; }
+        d.settings = await api.researchSettings({ [t.dataset.rset]: +t.value }); st.perCh = null; d = await api.research(); toast("Đã lưu cài đặt crawl"); paint(); }
+    } catch (err) { oops(err); }
   });
   el.addEventListener("click", async (e) => {
     const a = e.target.closest("a[data-go]");
@@ -360,18 +402,20 @@ export async function render(view, ctx) {
     const p = e.target.closest("[data-peek]");
     if (p && !e.target.closest("[data-make],[data-mark]")) {
       if (p.tagName === "A" && (e.ctrlKey || e.metaKey || e.shiftKey || e.button)) return;      // mở thẻ mới: để trình duyệt làm
-      e.preventDefault(); peek(p.dataset.peek).catch((err) => toast(err.message, true)); return;
+      e.preventDefault();
+      const box = st.tab === "" && p.closest("section");               // Hôm nay: đi tiếp trong đúng nhóm vừa bấm
+      peek(p.dataset.peek, p.closest(".rs-peek") ? undefined : box ? [...new Set([...box.querySelectorAll("[data-peek]")].map((x) => x.dataset.peek))] : order()).catch((err) => oops(err)); return;
     }
     if (st.peek && e.target.closest("[data-close]")) { closePeek(); return; }
     const t = e.target.closest("button");
     if (!t) return;
     try {
-      if (t.dataset.step) { const o = order(), n2 = o[o.indexOf(st.peek) + +t.dataset.step]; if (n2) await peek(n2); return; }
+      if (t.dataset.step) { const o = list(), n1 = o.indexOf(st.peek), n2 = n1 < 0 ? null : o[n1 + +t.dataset.step]; if (n2) await peek(n2); return; }
       if (t.dataset.clear) { if (t.dataset.clear === "all") Object.assign(st, FILTERS, { dr: { p: "all", from: "", to: "" } }); else st[t.dataset.clear] = FILTERS[t.dataset.clear]; st.shown = 48; paint(); return; }
       if (t.dataset.ffam !== undefined) { st.ffam = t.dataset.ffam; paint(); return; }
       if (t.dataset.topic) { Object.assign(st, FILTERS, { topic0: t.dataset.topic, fam: t.dataset.fam || "", seg: "all", sort: "x", shown: 48 }); go("videos"); return; }
       if (t.dataset.chv) { Object.assign(st, FILTERS, { ch: t.dataset.chv, seg: "all", shown: 48 }); go("videos"); return; }
-      if (t.dataset.fpf) { Object.assign(st.find, { pf: t.dataset.fpf, word: "", err: "" }); paint(); return; }
+      if (t.dataset.fpf) { Object.assign(st.find, { pf: t.dataset.fpf, word: "", err: "", res: null, busy: false, ask: "" }); paint(); return; }
       if (t.dataset.word) { st.find.word = t.dataset.word; find(); return; }
       if (t.dataset.follow) {
         const link = t.dataset.follow;
@@ -384,12 +428,15 @@ export async function render(view, ctx) {
       }
       if (t.dataset.auto) { await api.researchChannel(t.dataset.auto, { auto: t.getAttribute("aria-checked") !== "true" }); d = await api.research(); paint(); return; }
       if (t.dataset.mark !== undefined) {
+        if (e.detail > 1) return;                                      // bấm đúp: bài kế vừa trượt lên đúng chỗ, không tính cho bài đó
+        const at = [...el.querySelectorAll(".rs-picks [data-mark]")].indexOf(t);
         const key = t.dataset.key, m = { mark_st: "", ...(await api.researchMark(key, { st: t.dataset.mark })) };
         if (!m.mark_st) m.mark_st = "";
         if (v && v.key === key) Object.assign(v, m);
         d = { ...d, videos: d.videos.map((x) => (x.key === key ? { ...x, ...m } : x)) };
         toast({ todo: "Đã để dành", doing: "Đã chuyển sang đang làm", done: "Đã đánh dấu làm xong", skip: "Đã bỏ qua, xem lại ở Video › Đã đánh dấu", "": "Đã bỏ đánh dấu" }[t.dataset.mark]);
         paint();
+        if (at >= 0 && document.activeElement === document.body) { const b = [...el.querySelectorAll(".rs-picks [data-mark]")]; (b[at] || b.at(-1))?.focus({ preventScroll: true }); }
         if (t.dataset.mark === "skip" || t.dataset.mark === "todo") api.research().then((x) => { d = x; if (!typing()) paint(); }).catch(() => {});   // gợi ý kế tiếp lên thay
         return;
       }
@@ -450,7 +497,7 @@ export async function render(view, ctx) {
         if ((old.variants || []).length && !Object.keys(old.saved || {}).length && !confirm("Ba bản đang có chưa lưu bản nào vào Kho content. Viết lại sẽ thay cả ba. Tiếp tục?")) return;
         st.busy = key; paint();
         try {
-          const r = await api.researchRemix(key, { family: c.fam, topic: c.topic, purpose: c.purpose, sku: c.sku, seconds: +c.secs || 0 });
+          const r = await api.researchRemix(key, { family: c.fam, topic: c.topic, purpose: c.purpose, sku: c.sku, seconds: +c.secs || 0, seen: old.variants?.length ? old.at || "" : "" }).catch(async (err) => { if (key === st.key) await loadV(); throw err; });
           if (key === st.key) { st.opt = 0; await loadV(); }
           toast(`Đã viết ${(r.variants || []).length} bản HuyK`);
         } finally { if (st.busy === key) st.busy = ""; paint(); }
@@ -464,13 +511,42 @@ export async function render(view, ctx) {
         if (t.dataset.rbuild !== undefined) { location.href = `/?content=${encodeURIComponent(item.id)}${item.sku ? `&sku=${encodeURIComponent(item.sku)}` : ""}`; return; }
         toast("Đã lưu vào Kho content (bản nháp)"); paint();
       }
-    } catch (err) { toast(err.message, true); t.disabled = false; }
+    } catch (err) { oops(err); t.disabled = false; }
   });
+  const onBack = (e) => {                                             // Back của trình duyệt: đóng / mở lại ngăn, không rời mục đang xem
+    if (!el.getClientRects().length || st.key) return;
+    if (st.peek && !e.state?.rsPeek) closePeek(true);
+    else if (e.state?.rsPeek && e.state.rsPeek !== st.peek && location.hash.startsWith("#/research")) peek(e.state.rsPeek).catch(() => {});
+  };
+  window.addEventListener("popstate", onBack);
+  const dirty = () => !!v && st.note != null && st.note.trim() !== (v.mark_note || "");
+  const leaving = (e) => { if (dirty()) { keepNote(); e.preventDefault(); } };
+  window.addEventListener("beforeunload", leaving);
+  // quay lại cửa sổ này, hoặc mỗi 30 giây: lấy dấu, ghi chú, bài viết người khác vừa đổi
+  const sync = async () => {
+    if (document.hidden || !el.isConnected || !el.getClientRects().length || busyNow() || typing() || st.busy) return;
+    const pz = await api.researchPulse().catch(() => null);
+    if (!pz || pz.rev === d.rev) return;
+    const fresh = await api.research().catch(() => null);
+    if (!fresh) return;
+    d = fresh;
+    if (st.key || st.peek) await loadV();
+    if (typing()) return;
+    paint(); if (busyNow()) watch();
+  };
+  const tick = setInterval(sync, 30000);
+  window.addEventListener("focus", sync);
   const keys = (e) => {
+    if (e.key === "Tab" && st.peek && el.getClientRects().length) {     // Tab chỉ đi vòng trong ngăn đang mở
+      const box = [...el.querySelectorAll(".rs-peek :is(button,a[href],textarea,input,select,summary)")].filter((x) => !x.disabled && x.getClientRects().length);
+      const i = box.indexOf(document.activeElement), to = i < 0 ? 0 : e.shiftKey ? (i === 0 ? box.length - 1 : -1) : i === box.length - 1 ? 0 : -1;
+      if (to >= 0) { e.preventDefault(); box[to]?.focus(); }
+      return;
+    }
     if (!st.peek || !el.getClientRects().length || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === "Escape") { if (typing()) document.activeElement.blur(); else closePeek(); return; }
     const by = typing() ? 0 : { ArrowLeft: -1, ArrowRight: 1 }[e.key];
-    if (by) { const o = order(), n2 = o[o.indexOf(st.peek) + by]; if (n2) { e.preventDefault(); peek(n2).catch(() => {}); } }
+    if (by) { const o = list(), n1 = o.indexOf(st.peek), n2 = n1 < 0 ? null : o[n1 + by]; if (n2) { e.preventDefault(); peek(n2).catch(() => {}); } }
   };
   document.addEventListener("keydown", keys);
   const back = {};                                                  // chỗ đang cuộn của từng tab: vào trang một video rồi quay lại vẫn ở đó
@@ -481,8 +557,10 @@ export async function render(view, ctx) {
     const wasVideo = !!st.key;
     route(params);
     if (st.key) await loadV();
-    paint(); window.scrollTo(0, wasVideo && !st.key ? back[st.tab] || 0 : 0);
+    paint();
+    if (!st.key && history.state?.rsPeek) peek(history.state.rsPeek).catch(() => {});      // quay lại từ trang làm việc: mở lại ngăn đang xem dở
+    window.scrollTo(0, wasVideo && !st.key ? back[st.tab] || 0 : 0);
     if (busyNow()) watch(); return true;
   });
-  ctx.setCleanup(() => { clearTimeout(poll); document.removeEventListener("keydown", keys); });
+  ctx.setCleanup(() => { keepNote(); clearInterval(tick); window.removeEventListener("popstate", onBack); window.removeEventListener("beforeunload", leaving); window.removeEventListener("focus", sync); clearTimeout(poll); document.removeEventListener("keydown", keys); });
 }
