@@ -1,116 +1,22 @@
-// Nghiên cứu đối thủ: thêm kênh (link) → TikHub crawl → AI gắn tag (content / sản phẩm, tuyến, loại SP) → video win
+// Nghiên cứu đối thủ: theo dõi kênh → TikHub crawl → AI gắn tag, chấm win / đang lên → gợi ý hôm nay
 // → đọc kịch bản (phụ đề / Whisper / Gemini) → AI viết 3 bản HuyK → lưu vào Kho content / dựng video.
+// File này giữ trạng thái, thao tác và trang làm việc của một video; phần vẽ các tab ở research-views.js.
 import { api, esc, swr, toast, topicName, topicsForFamily } from "./admin-api.js";
 import * as DR from "./date-range.js";
+import { chips, FAMN, I, PF, TABS, ago, askBox, channelsView, cov, discoverView, dur, formulaView, img, k, markBox, peekView, pfc, results, rows, times,
+  todayView, videosView, working } from "./research-views.js";
 
-const PF = { tiktok: ["TT", "#E11D48", "TikTok"], douyin: ["DY", "#7C3AED", "Douyin"], instagram: ["IG", "#C13584", "Instagram"],
-  youtube: ["YT", "#CC0000", "YouTube"], xiaohongshu: ["XHS", "#E0245E", "Xiaohongshu"], facebook: ["FB", "#1877F2", "Facebook"] };
-const FAMN = { A1: "Thu hút · kiến thức lạ", A2: "Kiến thức nghề", A3: "Câu chuyện thật", A4: "Chế tác · chốt đơn", A5: "Dấu ấn thương hiệu" };
 const ROLE = { HOOK: "a5", HUYK: "a3", CHE_TAC: "a4", MONTAGE: "a4", HOAN_THIEN: "a2", NOI_DUNG: "a1", CHIA_DOI: "a3", OUTRO: "a1" };
-const st = { chShown: 25, chLabel: "", seg: "win", pf: "", fam: "", ch: "", sort: "x", dr: DR.load("research", "30d"), shown: 48, key: null, busy: "", fbusy: "",
-  link: "", limit: null, times: null, open: new Set() };
+const FILTERS = { ch: "", pf: "", fam: "", topic0: "", fresh: false, q: "" };
+const st = { ...FILTERS, tab: "", seg: "win", sort: "x", ffam: "", chLabel: "", chSort: "", dr: DR.load("research", "30d"), shown: 48, key: null, peek: null, busy: "", fbusy: "",
+  link: "", limit: null, times: null, adding: "", note: null, open: new Set(), find: { pf: "tiktok", word: "", days: 30, busy: false, res: null, err: "" } };
+// video đã mở xem trên máy này: hết nhãn "Mới"
+const SEEN = "rs-seen";
+const seen = new Set((() => { try { return JSON.parse(localStorage.getItem(SEEN) || "[]"); } catch { return []; } })());
+const sawIt = (key) => { if (seen.has(key)) return; seen.add(key); try { localStorage.setItem(SEEN, JSON.stringify([...seen].slice(-1500))); } catch { /* chế độ riêng tư */ } };
 // lựa chọn riêng của từng video: mở video khác là về mặc định (null = theo lượt viết trước của video đó)
-const resetVideo = () => Object.assign(st, { opt: 0, rtab: null, fam2: "", topic: "", sku: null, secs: null, purpose: "", fsel: null, dbase: "", dnotes: "" });
+const resetVideo = () => Object.assign(st, { opt: 0, rtab: null, fam2: "", topic: "", sku: null, secs: null, purpose: "", fsel: null, dbase: "", dnotes: "", note: null });
 resetVideo();
-const k = (n) => (n == null ? "—" : n >= 1e6 ? `${(n / 1e6).toFixed(1).replace(".", ",")}M` : n >= 1e3 ? `${(n / 1e3).toFixed(n >= 1e4 ? 0 : 1).replace(".", ",")}K` : String(Math.round(n)));
-const pfc = (p, cls = "") => `<span class="rs-pf ${cls}" style="background:${(PF[p] || ["?", "#666"])[1]}">${(PF[p] || ["?"])[0]}</span>`;
-const dur = (s) => (s ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}` : "");
-const ago = (t) => {
-  if (!t) return "chưa crawl";
-  const m = (Date.now() - new Date(t.replace(" ", "T")).getTime()) / 6e4;
-  return m < 60 ? `${Math.max(1, Math.round(m))} phút trước` : m < 1440 ? `${Math.round(m / 60)} giờ trước` : `${Math.round(m / 1440)} ngày trước`;
-};
-const schedVal = (s) => (s.mode === "off" || (s.mode !== "daily" && !s.every_h) ? "off" : s.mode === "daily" ? "daily" : `i${s.every_h}`);
-const img = (u, cls = "", alt = "") => (u ? `<img class="${cls}" src="${esc(u)}" ${alt ? `data-alt="${esc(alt)}"` : ""} alt="" loading="lazy" referrerpolicy="no-referrer" onerror="if(this.dataset.alt){this.src=this.dataset.alt;delete this.dataset.alt}else this.remove()">` : "");
-const cov = (v) => (v.thumb ? img("/" + v.thumb, "", v.cover) : img(v.cover));          // cover saved on the server, else the platform link
-
-function rows(d) {
-  const win = DR.resolve(st.dr);
-  let r = d.videos.filter((v) => (!st.pf || v.platform === st.pf) && (!st.ch || v.channel === st.ch) && (!st.fam || v.tags?.family === st.fam)
-    && (!v.created || DR.inRange(v.created, win)));
-  const by = { all: () => true, win: (v) => v.win, content: (v) => v.tags?.kind === "content", product: (v) => v.tags?.kind === "product" };
-  const counts = Object.fromEntries(Object.entries(by).map(([key, f]) => [key, r.filter(f).length]));
-  r = r.filter(by[st.seg]);
-  const s = st.sort;
-  r = r.slice().sort((a, b) => (s === "new" ? (b.created || "").localeCompare(a.created || "") : (b[s === "x" ? "x" : "metric"] || 0) - (a[s === "x" ? "x" : "metric"] || 0)));
-  return { r, counts };
-}
-
-function listView(d) {
-  const tk = d.tikhub || {};
-  const { r, counts } = rows(d);
-  const jobs = d.jobs || {};
-  const running = Object.values(jobs).filter((j) => j.state === "running" || j.state === "queued").length;
-  const chs = d.channels;
-  const kpi = (l, v, sub, c = "") => `<div class="kpi"><span class="kl">${l}</span><strong class="kv" ${c ? `style="color:${c}"` : ""}>${v}</strong><span class="ks">${sub}</span></div>`;
-  const wins = d.videos.filter((v) => v.win).length;
-  const chRow = (c) => {
-    const j = jobs[c.id];
-    const busy = j && (j.state === "running" || j.state === "queued");
-    const n = d.videos.filter((v) => v.channel === c.id);
-    const stt = busy ? `<span style="color:var(--warn)">${esc(j.step || "đang chờ")}…</span>` : c.status === "error" ? `<span style="color:var(--bad)" title="${esc(c.error || "")}">${c.uid && c.auto !== false && d.next_run ? "lỗi · lượt sau tự thử lại" : "lỗi · bấm crawl lại"}</span>` : `<span class="muted">${c.auto === false ? "tắt tự crawl" : "tự crawl"}</span>`;
-    return `<div class="rs-ch${st.ch === c.id ? " on" : ""}"><button type="button" class="rs-chb" data-ch="${esc(c.id)}">
-        <span class="rs-av">${img(c.avatar)}<b>${esc((c.name || c.handle || "?").trim()[0] || "?")}</b>${pfc(c.platform, "sm")}</span>
-        <span class="grow"><a class="ell" href="${esc(c.url || "#")}" target="_blank" rel="noopener" style="font-weight:600;text-decoration:none" title="Mở kênh">${esc(c.name || c.handle || c.ref?.value || "")}</a><span class="small muted">${c.followers != null ? k(c.followers) + " theo dõi · " : ""}${n.length} video · ${ago(c.last_crawl)}</span>
-          <span class="small">${c.label ? `<span class="rs-tag ${c.label === "Sản phẩm" ? "product" : "content"}">${c.label.toUpperCase()}</span> · ` : ""}<b style="color:var(--accent)">${n.filter((v) => v.win).length} win</b> · ${stt}</span></span></button>
-      <span class="rs-cha"><button class="btn icon sm" type="button" data-crawl="${esc(c.id)}" title="Crawl lại" aria-label="Crawl lại" ${busy ? "disabled" : ""}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 12a8 8 0 0 1 14-5.3L20 9M20 4v5h-5M20 12a8 8 0 0 1-14 5.3L4 15M4 20v-5h5"/></svg></button>
-        <button class="btn icon sm danger" type="button" data-rmch="${esc(c.id)}" title="Bỏ theo dõi" aria-label="Bỏ theo dõi">✕</button></span></div>`;
-  };
-  const card = (v) => {
-    const t = v.tags || {};
-    const j = jobs[v.key];
-    return `<article class="rs-card${v.win ? " win" : ""}">
-      <a class="rs-th" href="#/research/v/${encodeURIComponent(v.key)}">${cov(v)}${pfc(v.platform, "tl")}
-        ${v.win ? `<span class="rs-b tr">WIN ×${String(v.x).replace(".", ",")}</span>` : v.x ? `<span class="rs-b tr dim">×${String(v.x).replace(".", ",")}</span>` : ""}
-        <span class="rs-b bl mono">${v.metric_kind === "likes" ? "♥" : "▶"} ${k(v.metric)}</span>${v.duration ? `<span class="rs-b br mono">${dur(v.duration)}</span>` : ""}
-        ${v.remixed ? `<span class="rs-b ml">ĐÃ CHUYỂN ${v.remixed}</span>` : ""}</a>
-      <div class="rs-bd">
-        <div class="rs-tags">${t.kind ? `<span class="rs-tag ${t.kind}">${t.kind === "content" ? "CONTENT" : "SẢN PHẨM"}</span><span class="rs-tag">${esc(t.kind === "product" && t.product ? t.product : `${t.family} · ${FAMN[t.family] || ""}`)}</span>` : `<span class="rs-tag">${v.tagging === false ? "Chưa có tag" : "AI đang gắn tag…"}</span>`}</div>
-        <span class="rs-hook">${esc(t.hook_vi || v.title || "(không có mô tả)")}</span>
-        <span class="small muted ell">${esc((chs.find((c) => c.id === v.channel) || {}).name || "")} · ${v.created ? ago(v.created) : ""}${v.comments ? ` · ${k(v.comments)} bình luận` : ""}</span>
-        <div style="flex:1"></div>
-        <div class="rs-act"><a class="btn sm ${v.win ? "pri" : ""}" href="#/research/v/${encodeURIComponent(v.key)}">${j && j.state === "running" ? "Đang đọc kịch bản…" : t.kind === "product" ? "Redesign" : "Convert content"}</a>
-          <a class="btn icon sm" href="${esc(v.url || "#")}" target="_blank" rel="noopener" aria-label="Mở video gốc" title="Mở video gốc"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></a></div></div></article>`;
-  };
-  const seg = [["all", "Tất cả"], ["win", "Video win"], ["content", "Content"], ["product", "Sản phẩm"]];
-  return `<div class="page rs">
-    ${!tk.configured ? '<div class="cost-alert">Chưa có TikHub API key. Điền <b>TIKHUB_API_KEY</b> ở <a href="#/ai">Cài đặt › Khoá kết nối</a>.</div>' : tk.balance != null && +tk.balance < 1 ? `<div class="cost-alert">Số dư TikHub còn $${(+tk.balance).toFixed(2).replace(".", ",")} · nạp thêm để crawl tiếp.</div>` : ""}
-    <div class="rs-wrap"><aside class="rs-side">
-      <form class="box pad rs-add" id="rs-add"><b>Thêm kênh / page để crawl</b>
-        <label class="small muted">Link kênh hoặc @tên<input class="in" name="link" id="rs-link" required minlength="2" maxlength="600" placeholder="https://www.tiktok.com/@ten-kenh" autocomplete="off" value="${esc(st.link)}"></label>
-        <div class="rs-pfs" id="rs-pfs">${Object.entries(PF).map(([p, x]) => `<span class="rs-pfchip" data-p="${p}"><i style="background:${x[1]}"></i>${x[2]}</span>`).join("")}</div>
-        <label class="small muted">Số video mới nhất cần lấy<span class="rs-num"><input class="in" type="number" name="limit" min="5" max="300" step="1" value="${esc(st.limit ?? d.settings.per_channel)}" inputmode="numeric">
-          ${[30, 60, 120].map((n) => `<button type="button" class="btn sm" data-rlim="${n}">${n}</button>`).join("")}</span></label>
-        <span class="small muted">AI tự gắn nhãn kênh <b>Sản phẩm</b> hoặc <b>Content</b> sau khi crawl.</span>
-        <button class="btn pri" type="submit">Thêm &amp; crawl ngay</button>
-        <span class="small muted">TikTok, Douyin, Instagram, YouTube Shorts, Xiaohongshu, Facebook.</span></form>
-      <section class="box rs-chs"><div class="rs-chh"><b>Kênh theo dõi</b><span class="mono muted small">${chs.length}</span><div style="flex:1"></div>
-        <div class="seg sm" role="group" aria-label="Lọc nhãn kênh">${[["", "Tất cả"], ["Sản phẩm", "Sản phẩm"], ["Content", "Content"]].map(([v, l]) => `<button type="button" aria-pressed="${st.chLabel === v}" data-chl="${v}">${l}</button>`).join("")}</div>
-        ${st.ch ? '<button class="btn sm" type="button" data-ch="" title="Bỏ lọc kênh">✕</button>' : ""}</div>
-        <div class="rs-chlist" id="rs-chlist">${chs.filter((c) => !st.chLabel || c.label === st.chLabel).slice(0, st.chShown).map(chRow).join("") || '<div class="empty small">Chưa có kênh. Dán link kênh ở trên.</div>'}</div></section>
-      <details class="box pad rs-set" data-k="set"><summary class="small"><b>Cài đặt crawl</b></summary>
-        <label class="small muted">Video win khi gấp<select class="in" data-rset="win_x">${[3, 5, 8, 10].map((x) => `<option value="${x}" ${+d.settings.win_x === x ? "selected" : ""}>${x} lần trung vị kênh</option>`).join("")}</select></label>
-        <label class="small muted">Lịch tự crawl<select class="in" data-rsched>${[["off", "Tắt"], ["i6", "Mỗi 6 giờ"], ["i12", "Mỗi 12 giờ"], ["i24", "Mỗi 24 giờ"], ["daily", "Hàng ngày theo giờ"]].map(([v, l]) => `<option value="${v}" ${schedVal(d.settings) === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-        ${d.settings.mode === "daily" ? `<label class="small muted">Giờ crawl (cách nhau dấu phẩy)<span class="rs-num"><input class="in" id="rs-times" value="${esc(st.times ?? (d.settings.times || []).join(", "))}" placeholder="07:00, 19:00"><button class="btn sm" type="button" data-rtimes>Lưu</button></span></label>` : ""}
-        ${d.next_run ? `<span class="small muted">Đang chạy: ${esc(d.next_run)}</span>` : '<span class="small muted">Tự crawl đang tắt · bấm crawl tay ở từng kênh</span>'}
-        <label class="small muted">Mặc định mỗi kênh lấy<span class="rs-num"><input class="in" type="number" min="5" max="300" step="1" data-rset="per_channel" value="${esc(st.perCh ?? d.settings.per_channel)}"><span>video</span></span></label></details>
-    </aside>
-    <main class="rs-main">
-      <section class="kpis">${kpi("Kênh theo dõi", chs.length, `${new Set(chs.map((c) => c.platform)).size} nền tảng · ${chs.filter((c) => c.label === "Sản phẩm").length} sản phẩm · ${chs.filter((c) => c.label === "Content").length} content`)}
-        ${kpi("Video đã crawl", d.videos.length, running ? `${running} việc đang chạy` : (d.next_run ? `tự crawl ${d.next_run.split(" · ")[0]}` : "tự crawl đang tắt"))}
-        ${kpi("Video win", wins, `≥ ${String(d.settings.win_x).replace(".", ",")} lần trung vị kênh`, "var(--accent)")}
-        ${kpi("Đã chuyển thành HuyK", d.remixed, "bản đã lưu vào Kho content", "var(--ai)")}</section>
-      <section class="fbar"><div class="seg" role="group" aria-label="Lọc">${seg.map(([v, l]) => `<button type="button" aria-pressed="${st.seg === v}" data-rseg="${v}">${l}<span class="mono n">${counts[v]}</span></button>`).join("")}</div>
-        <select class="in" data-rf="pf" aria-label="Nền tảng"><option value="">Mọi nền tảng</option>${Object.entries(PF).map(([p, x]) => `<option value="${p}" ${st.pf === p ? "selected" : ""}>${x[2]}</option>`).join("")}</select>
-        <select class="in" data-rf="fam" aria-label="Tuyến"><option value="">Mọi tuyến</option>${Object.entries(FAMN).map(([f, l]) => `<option value="${f}" ${st.fam === f ? "selected" : ""}>${f} · ${l}</option>`).join("")}</select>
-        ${DR.html("research", st.dr)}
-        <div style="flex:1"></div>
-        <select class="in" data-rf="sort" aria-label="Xếp theo">${[["x", "Độ win (× trung vị)"], ["metric", "Lượt xem / thích"], ["new", "Mới nhất"]].map(([v, l]) => `<option value="${v}" ${st.sort === v ? "selected" : ""}>${l}</option>`).join("")}</select></section>
-      ${r.length ? `<section class="rs-grid">${r.slice(0, st.shown).map(card).join("")}</section>${r.length > st.shown ? `<div class="rs-sentinel" id="rs-more"><span class="small muted">Đang tải thêm…</span></div>` : ""}`
-        : `<div class="empty">${d.videos.length ? "Không có video khớp bộ lọc." : "Chưa có video. Thêm một kênh ở cột bên trái."}</div>`}
-      <span class="small muted">Win = lượt xem (Douyin ẩn lượt xem nên dùng lượt thích) gấp ≥ ${d.settings.win_x} lần trung vị của kênh. Tag do AI đọc caption: CONTENT (kiến thức, câu chuyện, mẹo) hay SẢN PHẨM (khoe / bán một món), tuyến A1–A5, loại sản phẩm.</span>
-    </main></div></div>`;
-}
 
 const METAL_OPT = [["auto", "Giữ như ảnh gốc"], ["s925", "Bạc S925"], ["k10", "Vàng 10K"], ["k14", "Vàng 14K"], ["k18", "Vàng 18K"], ["pt950", "Bạch kim PT950"]];
 const BG_OPT = [["marble", "Nền cẩm thạch"], ["velvet", "Đế nhung đen"], ["white", "Nền trắng TMĐT"], ["hand", "Đeo trên người"]];
@@ -181,6 +87,7 @@ function designPanel(v) {
   return form + ((v.designs || []).map(card).join("") || '<div class="empty">Chưa có bản thiết kế. Chọn khung hình rồi bấm “Vẽ thiết kế + tính nguyên liệu”.</div>');
 }
 
+const ROLE_VI = { NOI_DUNG: "NỘI DUNG", DICH_VU: "DỊCH VỤ", CAM_XUC: "CẢM XÚC", CHOT: "CHỐT" };
 // product videos (only visuals / product intro) default to Redesign; story videos with dialogue to Convert content
 const modeOf = (v) => st.rtab || ((v && v.tags && v.tags.kind) === "product" ? "design" : "script");
 
@@ -202,12 +109,15 @@ function remixView(v, d, products) {
   const { fam, topic, sku, secs, purpose } = pick(v, d, products);
   const writing = st.busy === v.key;
   const srcName = { caption: "phụ đề của nền tảng", whisper: "Whisper trên máy", elevenlabs: "ElevenLabs", none: "không có lời thoại · đọc từ caption" };
+  const making = j.kind === "make" && working(j), ask = cur ? [...new Set(`${cur.positioning || ""}\n${(cur.storyboard || []).map((l) => l.vo).join("\n")}\n${(cur.hooks || []).join("\n")}`.match(/\[CẦN XÁC NHẬN[^\]]*\]/g) || [])] : [];
   const savedId = cur ? (r.saved || {})[String(st.opt)] : null;
-  return `<div class="page rs"><a class="btn sm" href="#/research" style="align-self:flex-start">← Danh sách video</a>
-    <div class="rs-wrap">
+  const steps = [["Đọc kịch bản", !!s], ["Viết 3 bản", vs.length > 0], ["Lưu hoặc dựng", Object.keys(r.saved || {}).length > 0]], at = steps.findIndex((x) => !x[1]);
+  return `<div class="page rs"><div class="rs-back"><a class="btn sm" href="#/research${st.tab ? "/" + st.tab : ""}">${I.prev} ${esc((TABS.find(([x]) => x === st.tab) || TABS[0])[1])}</a>
+      ${modeOf(v) === "design" ? "" : `<ol class="rs-steps">${steps.map(([l, done], i) => `<li class="${done ? "done" : i === at ? "now" : ""}">${l}</li>`).join("")}</ol>`}</div>
+    <div class="rs-wrap${vs.length && modeOf(v) === "script" ? " has-out" : ""}">
     <section class="box rs-src">
       <div class="rs-srch"><a class="rs-th big" href="${esc(v.url || "#")}" target="_blank" rel="noopener" title="Mở video gốc">${cov(v)}${pfc(v.platform, "tl")}<span class="rs-play"><svg width="18" height="18" viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></span></a>
-        <div class="grow"><div class="rs-tags">${v.win ? `<span class="rs-tag win">WIN ×${String(v.x).replace(".", ",")}</span>` : ""}${t.kind ? `<span class="rs-tag ${t.kind}">${t.kind === "content" ? "CONTENT" : "SẢN PHẨM"}</span><span class="rs-tag">${t.family} · ${FAMN[t.family] || ""}</span>${t.product ? `<span class="rs-tag">${esc(t.product)}</span>` : ""}` : ""}</div>
+        <div class="grow"><div class="rs-tags">${v.win ? `<span class="rs-tag win">WIN ${times(v.x)}</span>` : ""}${t.kind ? `<span class="rs-tag ${t.kind}">${t.kind === "content" ? "CONTENT" : "SẢN PHẨM"}</span><span class="rs-tag">${t.family} · ${FAMN[t.family] || ""}</span>${t.product ? `<span class="rs-tag">${esc(t.product)}</span>` : ""}` : ""}</div>
           <b class="rs-title">${esc(s?.hook_vi || t.hook_vi || v.title || "")}</b>
           <span class="small muted">${esc(v.channel_name || "")} · ${(PF[v.platform] || [0, 0, ""])[2]} · ${v.created ? ago(v.created) : ""}${v.duration ? " · " + dur(v.duration) : ""}</span>
           <div class="rs-met">${[["Lượt xem", k(v.views)], ["Thích", k(v.likes)], ["Bình luận", k(v.comments)], ["Chia sẻ", k(v.shares)]].map(([l, x]) => `<div><small>${l}</small><b class="mono">${x}</b></div>`).join("")}</div>
@@ -223,8 +133,10 @@ function remixView(v, d, products) {
           ${reading ? `<span class="small muted">${esc(j.step || "Đang chờ")}…</span>` : j.kind === "script" && j.state === "error" ? `<span class="small" style="color:var(--bad)">Lỗi: ${esc(j.error || "")}</span>` : ""}</div>`
       : `<div class="pad rs-sec"><span class="rs-h">Kịch bản video gốc</span>
           <p class="small muted" style="margin:0">${reading ? `${esc(j.step || "Đang chờ")}…` : j.state === "error" ? `<span style="color:var(--bad)">Lỗi: ${esc(j.error || "")}</span>` : "Chưa đọc. Hệ thống lấy phụ đề của nền tảng, hoặc nghe lời thoại bằng Whisper trên máy, rồi AI tách cấu trúc và lý do win."}</p>
-          <button class="btn pri" type="button" data-rscript ${reading ? "disabled" : ""}>${reading ? "Đang đọc…" : "Đọc kịch bản video này"}</button>
+          <button class="btn" type="button" data-rscript ${reading || making ? "disabled" : ""}>${reading ? "Đang đọc…" : "Chỉ đọc kịch bản"}</button>
           ${d.gemini && d.gemini.ok === false ? `<span class="small muted">Gemini chưa dùng được (${esc(d.gemini.error || "")}) · bỏ qua phần đọc cảnh.</span>` : ""}</div>`}
+      <div class="pad rs-sec"><span class="rs-h">Khách hỏi gì dưới video</span>${askBox(v)}</div>
+      <div class="pad rs-sec"><span class="rs-h">Đánh dấu và ghi chú</span>${markBox(v, st)}</div>
     </section>
     <section class="box rs-out">
       <div class="rs-rtabs"><div class="seg" role="group" aria-label="Chế độ">${(modeOf(v) === "design" ? [["design", "Redesign · bản thiết kế"], ["script", "Convert content"]] : [["script", "Convert content"], ["design", "Redesign · bản thiết kế"]]).map(([k2, l]) => `<button type="button" aria-pressed="${modeOf(v) === k2}" data-rtab="${k2}">${l}${k2 === "design" && (v.designs || []).length ? ` <span class="mono n">${v.designs.length}</span>` : ""}</button>`).join("")}</div></div>
@@ -240,19 +152,22 @@ function remixView(v, d, products) {
         <label class="small muted">Độ dài (giây)<input class="in" type="number" min="0" max="900" step="5" data-rx="secs" list="rs-secs" style="width:110px"
           placeholder="Tự do" value="${esc(secs)}" title="Để trống = tự do, AI kể trọn câu chuyện"><datalist id="rs-secs">${[30, 45, 60, 90, 120, 180].map((x) => `<option value="${x}">`).join("")}</datalist></label>
         <div style="flex:1"></div>
-        <button class="btn pri" type="button" data-rremix ${writing ? "disabled" : ""}>${writing ? "AI đang viết 3 bản…" : vs.length ? "Viết lại 3 bản" : "Viết 3 bản HuyK"}</button></div>
-      ${!s && !vs.length ? '<div class="small muted pad" style="padding-top:0">Nên đọc kịch bản trước để AI học đúng cơ chế. Chưa đọc thì AI dựa vào caption và tag.</div>' : ""}
+        ${!s && !vs.length ? `<button class="btn pri" type="button" data-rmake ${making || reading ? "disabled" : ""}>${making ? `${esc(j.step || "Đang chờ")}…` : "Đọc rồi viết 3 bản"}</button>`
+          : `<button class="btn ${vs.length ? "" : "pri"}" type="button" data-rremix ${writing || making ? "disabled" : ""}>${writing || making ? "AI đang viết 3 bản…" : vs.length ? "Viết lại 3 bản" : "Viết 3 bản HuyK"}</button>`}</div>
+      ${j.kind === "make" && j.state === "error" ? `<div class="pad small" style="color:var(--bad)">Lỗi: ${esc(j.error || "")}</div>` : j.kind === "make" && /chưa đọc được/.test(j.step || "") ? `<div class="pad small" style="color:var(--warn)">${esc(j.step)}</div>` : ""}
       ${cur ? `<div class="pad rs-vtabs"><div class="seg" role="group" aria-label="Phương án">${vs.map((x, i) => `<button type="button" aria-pressed="${st.opt === i}" data-ropt="${i}">${esc(x.angle_name || `Bản ${i + 1}`)}${(r.saved || {})[String(i)] ? " ✓" : ""}</button>`).join("")}</div>
           <span class="small muted">${esc(cur.angle || "")}</span></div>
-        <div class="pad rs-sec"><span class="small muted">Tiêu đề</span><b class="rs-title">${esc(cur.title)}</b><p class="small muted" style="white-space:pre-wrap;margin:0">${esc(cur.positioning || "")}</p></div>
-        <div class="pad rs-lines">${(cur.storyboard || []).filter((l) => l.vo || l.role !== "OUTRO").map((l) => `<div class="rs-line"><span class="rs-role ${ROLE[l.role] || ""}">${esc(l.role.replace("_", " "))}</span><span>${esc(l.vo || "(outro)")}</span></div>`).join("")}</div>
+        <div class="pad rs-sec"><span class="small muted">Tiêu đề</span><b class="rs-title">${esc(cur.title)}</b>${cur.hook_text ? `<span class="small"><span class="muted">Chữ trên màn hình 3 giây đầu:</span> <b>${esc(cur.hook_text)}</b></span>` : ""}<p class="small muted" style="white-space:pre-wrap;margin:0">${esc(cur.positioning || "")}</p></div>
+        ${ask.length ? `<div class="rs-need"><b>${ask.length} chỗ cần xác nhận trước khi quay</b><ul>${ask.map((x) => `<li>${esc(x.replace(/^\[CẦN XÁC NHẬN:?\s*/, "").replace(/\]$/, "") || "chưa ghi rõ")}</li>`).join("")}</ul></div>` : ""}
+        <div class="pad rs-lines">${(cur.storyboard || []).filter((l) => l.vo || l.role !== "OUTRO").map((l) => `<div class="rs-line"><span class="rs-role ${ROLE[l.role] || ""}">${esc(ROLE_VI[l.role] || l.role.replace("_", " "))}</span><span>${esc(l.vo || "(outro)")}</span></div>`).join("")}</div>
         <details class="pad rs-sec" data-k="hooks"><summary class="small"><b>3 phương án hook · caption</b></summary>${(cur.hooks || []).map((h) => `<div class="rs-why"><i></i><span>${esc(h)}</span></div>`).join("")}<p class="small muted" style="white-space:pre-wrap">${esc(cur.caption || "")}</p></details>
         <div class="rs-note small">${(cur.purpose || r.params?.purpose) === "idea"
           ? "<b>Bài mới từ ý tưởng:</b> chỉ học câu hỏi và cơ chế giữ người xem của video gốc; không dùng nhân vật, tình tiết, lời của họ."
           : "<b>Bám câu chuyện gốc:</b> HuyK kể lại, nêu quan điểm, hoặc chuyển cốt truyện sang nghề kim hoàn; lời viết mới, không dịch nguyên văn."} Hình lấy từ Kho footage. Chỗ ghi [CẦN XÁC NHẬN] là dữ kiện cần anh kiểm tra.</div>
         <div class="pad rs-foot">${savedId ? `<a class="btn" href="#/content">Mở trong Kho content</a>` : `<button class="btn" type="button" data-rsave="${st.opt}">Lưu vào Kho content</button>`}
+          <button class="btn" type="button" data-copy>Chép lời thoại</button>
           <div style="flex:1"></div><button class="btn pri" type="button" data-rbuild="${st.opt}">Dựng video ngay</button></div>`
-      : `<div class="empty">${writing ? "AI đang viết 3 bản HuyK (khoảng 15–30 giây)…" : "Chọn tuyến, chủ đề, sản phẩm rồi bấm “Viết 3 bản HuyK”."}</div>`}`}
+      : `<div class="empty">${making ? `${esc(j.step || "Đang chờ")}…` : writing ? "AI đang viết 3 bản HuyK (khoảng 15–30 giây)…" : "AI đã chọn sẵn tuyến và chủ đề theo video. Đổi nếu cần, rồi bấm nút vàng để có 3 bản viết theo 3 hướng khác nhau."}</div>`}`}
     </section></div></div>`;
 }
 
@@ -270,37 +185,37 @@ export async function render(view, ctx) {
   const products = (ctx.boot?.products || []).slice().sort((a, b) => a.sku.localeCompare(b.sku));
   const route = (params) => {
     const key = params[0] === "v" && params[1] ? decodeURIComponent(params[1]) : null;
-    if (key !== st.key) { resetVideo(); v = null; }
-    st.key = key;
+    if (key !== st.key || st.peek) { resetVideo(); v = null; }
+    st.key = key; st.peek = null;
+    if (key) sawIt(key); else st.tab = TABS.some(([x]) => x === params[0]) ? params[0] : "";
   };
   route(ctx.params || []);
   const loadV = async () => {
-    const key = st.key;
+    const key = st.key || st.peek;
     const x = key ? await api.researchVideo(key).catch((err) => (err.status === 404 ? null : v)) : null;   // mất mạng thoáng qua: giữ video đang xem
-    if (key === st.key) v = x;                                       // đã chuyển sang video khác thì bỏ câu trả lời cũ
+    if (key === (st.key || st.peek)) v = x;                                       // đã chuyển sang video khác thì bỏ câu trả lời cũ
   };
   if (!st.kling) api.klingStatus().then((x) => { st.kling = x; if (st.key) paint(); }).catch(() => {});
   if (st.key) await loadV();
   const head = () => {
-    const tk = d.tikhub || {};
-    return `<header class="ph-bar"><h1>Nghiên cứu đối thủ</h1><nav class="seg" aria-label="Mục con"><a href="#/research" ${!st.key ? 'aria-current="page" class="on"' : ""}>Video crawl</a>${st.key ? `<a aria-current="page" class="on">${modeOf(v) === "design" ? "Redesign" : "Convert content"}</a>` : ""}</nav><div class="sp"></div>
-      ${d.queue ? `<span class="small muted hide-m">${d.queue} việc đang chờ</span>` : ""}
-      ${!st.key ? `<button class="btn" type="button" data-rall ${d.channels.length ? "" : "disabled"}>Crawl tất cả kênh</button>` : ""}</header>`;
+    const last = d.channels.map((c) => c.last_crawl).filter(Boolean).sort().at(-1), tk = d.tikhub || {}, n = { videos: d.videos.length, channels: d.channels.length };
+    return `<header class="ph-bar"><h1>Nghiên cứu đối thủ</h1><nav class="seg" aria-label="Mục con">${TABS.map(([x, l]) => `<a href="#/research${x ? "/" + x : ""}" ${!st.key && st.tab === x ? 'aria-current="page" class="on"' : ""}>${l}${n[x] ? `<span class="mono n">${n[x]}</span>` : ""}</a>`).join("")}</nav><div class="sp"></div>
+      <span class="small muted hide-m">${d.queue ? `${d.queue} việc đang chờ · ` : ""}${last ? `crawl ${ago(last)}` : ""}${tk.balance != null ? ` · TikHub $${(+tk.balance).toFixed(2).replace(".", ",")}` : ""}</span>
+      ${!st.key && st.tab !== "channels" && d.channels.length ? `<a class="btn" href="#/research/channels" data-addch>Thêm kênh</a>` : ""}</header>`;
+  };
+  const VIEW = { "": () => todayView(d, st), videos: () => videosView(d, st, seen), formula: () => formulaView(d, st), discover: () => discoverView(d, st), channels: () => channelsView(d, st) };
+  const order = () => (st.tab === "videos" ? rows(d, st).r : st.tab === "" ? (d.today || []) : []).map((x) => x.key);
+  const detect = () => {
+    const x = (el.querySelector("#rs-link")?.value || "").toLowerCase();
+    const p = /facebook|fb\.com/.test(x) ? "facebook" : /douyin/.test(x) ? "douyin" : /instagram/.test(x) ? "instagram" : /youtu/.test(x) ? "youtube" : /xiaohongshu|xhslink|rednote|xhs\.cn/.test(x) ? "xiaohongshu" : x ? "tiktok" : "";
+    el.querySelectorAll(".rs-pfchip").forEach((c) => c.classList.toggle("on", c.dataset.p === p));
   };
   let io = null;
   const wire = () => {
-    const list = el.querySelector("#rs-chlist");
-    if (list) {
-      list.scrollTop = st.chScroll || 0;
-      list.onscroll = () => {
-        st.chScroll = list.scrollTop;
-        if (list.scrollTop + list.clientHeight > list.scrollHeight - 60 && st.chShown < d.channels.length) { st.chShown += 25; paint(); }
-      };
-    }
     io?.disconnect();
     const more = el.querySelector("#rs-more");
     if (more && "IntersectionObserver" in window) {
-      io = new IntersectionObserver((es) => { if (es.some((x) => x.isIntersecting)) { io.disconnect(); st.shown += 48; paint(); } }, { rootMargin: "600px" });
+      io = new IntersectionObserver((es) => { if (es.some((x) => x.isIntersecting)) { io.disconnect(); st.shown += 48; refill(); } }, { rootMargin: "600px" });
       io.observe(more);
     }
   };
@@ -310,12 +225,63 @@ export async function render(view, ctx) {
     if (k2 && e.target.isConnected) st.open[e.target.open ? "add" : "delete"](k2);
   }, true);
   const paint = () => {
-    el.innerHTML = head() + (st.key ? (v ? remixView(v, d, products) : '<div class="empty">Không tìm thấy video.</div>') : listView(d));
+    const was = el.querySelector(".rs-pscroll")?.scrollTop || 0, side = [...el.querySelectorAll(".rs-scroll")].map((x) => x.scrollLeft), at = focusOf();
+    el.innerHTML = head() + (st.key ? (v ? remixView(v, d, products) : '<div class="empty">Không tìm thấy video.</div>')
+      : VIEW[st.tab]() + (st.peek ? (v ? peekView(d, v, st, order()) : '<div class="scrim" data-close></div><aside class="drawer rs rs-peek" aria-busy="true"><div class="empty">Đang mở video…</div></aside>') : ""));
     el.querySelectorAll("details[data-k]").forEach((x) => { x.open = st.open.has(x.dataset.k); });
+    const box = el.querySelector(".rs-pscroll"); if (box && st.same === st.peek) box.scrollTop = was;
+    st.same = st.peek;
+    el.querySelectorAll(".rs-scroll").forEach((x, i) => { x.scrollLeft = side[i] || 0; });
+    if (at) el.querySelector(at)?.focus({ preventScroll: true });
+    const nav = el.querySelector(".ph-bar nav"), on = nav?.querySelector(".on");
+    if (on && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = on.offsetLeft - (nav.clientWidth - on.offsetWidth) / 2;   // điện thoại: mục đang mở luôn nằm trong tầm nhìn
+    detect(); wire();
+  };
+  // vẽ lại thay cả khung: trả con trỏ bàn phím về đúng nút đang đứng
+  const focusOf = () => {
+    const a = document.activeElement;
+    if (!a || !el.contains(a)) return "";
+    if (a.id) return `#${CSS.escape(a.id)}`;
+    const ds = Object.entries(a.dataset || {}).filter(([x]) => x !== "n").map(([x, y]) => `[data-${x.replace(/[A-Z]/g, (m) => "-" + m.toLowerCase())}="${CSS.escape(y)}"]`).join("");
+    return ds ? a.tagName.toLowerCase() + ds : "";
+  };
+  // gõ tìm kiếm, cuộn thêm: chỉ thay phần danh sách, ô đang gõ giữ nguyên
+  const refill = () => {
+    const box = el.querySelector("#rs-results");
+    if (!box) { paint(); return; }
+    box.innerHTML = results(d, st, seen);
+    el.querySelector("#rs-on").innerHTML = chips(d, st);
+    const { counts } = rows(d, st);
+    el.querySelectorAll("[data-n]").forEach((x) => { x.textContent = counts[x.dataset.n]; });
     wire();
   };
-  const busyNow = () => Object.values(d.jobs || {}).some((j) => j.state === "running" || j.state === "queued")
-    || (v && [v.job, v.design_job].some((x) => x && (x.state === "running" || x.state === "queued")));
+  const peek = async (key) => {
+    resetVideo(); v = null; st.peek = key; sawIt(key); paint();
+    await loadV(); paint();
+    if (st.peek === key) el.querySelector(".rs-peek [data-close]")?.focus({ preventScroll: true });
+    if (busyNow()) watch();
+  };
+  const closePeek = () => {
+    const key = st.peek;
+    st.peek = null; v = null; resetVideo(); paint();
+    el.querySelector(`[data-peek="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
+  };
+  const saveNote = async (t) => {                                    // ghi chú lưu khi rời ô
+    const key = t.dataset.key, text = t.value;
+    if (!v || v.key !== key || text.trim() === (v.mark_note || "")) return;
+    const m = await api.researchMark(key, { note: text });
+    if (v && v.key === key) { Object.assign(v, { mark_note: "", ...m }); if (st.note === text) st.note = null; }
+    d = { ...d, videos: d.videos.map((x) => (x.key === key ? { ...x, ...m, mark_note: m.mark_note || "" } : x)) };
+    toast("Đã lưu ghi chú");
+  };
+  const go = (tab) => { const to = `#/research${tab ? "/" + tab : ""}`; if (location.hash !== to) location.hash = to; else paint(); };
+  const addChannel = async (link, limit) => {
+    const c = await api.researchAdd({ link, ...(limit ? { limit } : {}) });
+    d = await api.research();
+    return c;
+  };
+  const busyNow = () => Object.values(d.jobs || {}).some(working)
+    || (v && [v.job, v.design_job, v.cmt_job].some(working));
   const watch = () => {
     clearTimeout(poll);
     poll = setTimeout(async () => {
@@ -325,7 +291,7 @@ export async function render(view, ctx) {
       const pz = await api.researchPulse().catch(() => null);
       if (!pz || pz.rev !== d.rev) d = await api.research().catch(() => d);
       else d = { ...d, jobs: pz.jobs, queue: pz.queue };
-      if (st.key) await loadV();
+      if (st.key || st.peek) await loadV();
       if (typing()) { watch(); return; }   // do not wipe what is being typed or close an open list
       paint();
       if (busyNow() || wasBusy) watch();
@@ -333,14 +299,13 @@ export async function render(view, ctx) {
   };
   paint();
   if (busyNow()) watch();
-  const detect = () => {
-    const x = (el.querySelector("#rs-link")?.value || "").toLowerCase();
-    const p = /facebook|fb\.com/.test(x) ? "facebook" : /douyin/.test(x) ? "douyin" : /instagram/.test(x) ? "instagram" : /youtu/.test(x) ? "youtube" : /xiaohongshu|xhslink|rednote|xhs\.cn/.test(x) ? "xiaohongshu" : x ? "tiktok" : "";
-    el.querySelectorAll(".rs-pfchip").forEach((c) => c.classList.toggle("on", c.dataset.p === p));
-  };
+  let typed = null;
   el.addEventListener("input", (e) => {                              // giữ chữ đang gõ qua các lần vẽ lại màn
     const t = e.target;
     if (t.id === "rs-link") { st.link = t.value; detect(); }
+    else if (t.id === "rs-q") { st.q = t.value; st.shown = 48; clearTimeout(typed); typed = setTimeout(refill, 150); }
+    else if (t.id === "rs-word") st.find.word = t.value;
+    else if (t.id === "rs-note") st.note = t.value;
     else if (t.id === "rs-dnotes") st.dnotes = t.value;
     else if (t.id === "rs-times") st.times = t.value;
     else if (t.name === "limit") st.limit = t.value;
@@ -348,22 +313,32 @@ export async function render(view, ctx) {
     else if (t.dataset.rset === "per_channel") st.perCh = t.value;
   });
   el.addEventListener("submit", async (e) => {
+    if (e.target.id === "rs-find") { e.preventDefault(); find(); return; }
     if (e.target.id !== "rs-add") return;
     e.preventDefault();
     const f = new FormData(e.target);
     const b = e.target.querySelector("button[type=submit]");
     b.disabled = true;
     try {
-      const c = await api.researchAdd({ link: f.get("link"), limit: Math.max(5, Math.min(300, +f.get("limit") || 0)) });
-      toast(`Đã thêm kênh · đang crawl`);
+      const c = await addChannel(f.get("link"), Math.max(5, Math.min(300, +f.get("limit") || 0)));
+      toast("Đã theo dõi kênh, đang lấy video");
       st.link = ""; st.limit = null;
-      d = await api.research(); st.ch = c.id; paint(); watch();
+      Object.assign(st, FILTERS, { ch: c.id, seg: "all", shown: 48 });   // về đúng video của kênh vừa thêm, không rơi vào mục "win" còn trống
+      go("videos"); watch();
     } catch (err) { toast(err.message, true); b.disabled = false; }
   });
+  const find = async () => {
+    const f = st.find, word = f.word.trim();
+    if (word.length < 2 || f.busy) return;
+    f.busy = true; f.err = ""; paint();
+    try { f.res = await api.researchDiscover({ platform: f.pf, keyword: word, days: f.days }); } catch (err) { f.res = null; f.err = err.message; } finally { f.busy = false; if (!st.key && st.tab === "discover") paint(); }
+  };
   el.addEventListener("change", async (e) => {
     const t = e.target;
     try {
-      if (t.dataset.rf) { st[t.dataset.rf] = t.dataset.rf === "days" ? +t.value : t.value; st.shown = 48; paint(); return; }
+      if (t.id === "rs-note") { await saveNote(t); return; }
+      if (t.hasAttribute("data-fdays")) { st.find.days = +t.value; return; }
+      if (t.dataset.rf) { st[t.dataset.rf] = t.value; st.shown = 48; paint(); return; }
       if (t.dataset.dx) { st[t.dataset.dx] = t.value; if (t.dataset.dx === "vres" || t.dataset.dx === "vmot") paint(); else t.blur(); return; }
       if (t.dataset.rx) {
         st[t.dataset.rx] = t.dataset.rx === "secs" ? (t.value === "" ? "" : Math.min(900, Math.max(0, Math.round(+t.value)))) : t.value;
@@ -380,23 +355,67 @@ export async function render(view, ctx) {
     } catch (err) { toast(err.message, true); }
   });
   el.addEventListener("click", async (e) => {
+    const a = e.target.closest("a[data-go]");
+    if (a) { Object.assign(st, FILTERS, { shown: 48, dr: { p: "all", from: "", to: "" } }, a.dataset.go === "fresh" ? { seg: "all", fresh: true, sort: "new" } : { seg: a.dataset.go, sort: a.dataset.go === "up" ? "vel" : "x" }); return; }
+    const p = e.target.closest("[data-peek]");
+    if (p && !e.target.closest("[data-make],[data-mark]")) {
+      if (p.tagName === "A" && (e.ctrlKey || e.metaKey || e.shiftKey || e.button)) return;      // mở thẻ mới: để trình duyệt làm
+      e.preventDefault(); peek(p.dataset.peek).catch((err) => toast(err.message, true)); return;
+    }
+    if (st.peek && e.target.closest("[data-close]")) { closePeek(); return; }
     const t = e.target.closest("button");
     if (!t) return;
     try {
-      if (t.dataset.rlim) { st.limit = t.dataset.rlim; const i = el.querySelector("#rs-add [name=limit]"); if (i) i.value = st.limit; return; }
-      if (t.dataset.chl !== undefined) { st.chLabel = t.dataset.chl; st.chShown = 25; st.chScroll = 0; paint(); return; }
+      if (t.dataset.step) { const o = order(), n2 = o[o.indexOf(st.peek) + +t.dataset.step]; if (n2) await peek(n2); return; }
+      if (t.dataset.clear) { if (t.dataset.clear === "all") Object.assign(st, FILTERS, { dr: { p: "all", from: "", to: "" } }); else st[t.dataset.clear] = FILTERS[t.dataset.clear]; st.shown = 48; paint(); return; }
+      if (t.dataset.ffam !== undefined) { st.ffam = t.dataset.ffam; paint(); return; }
+      if (t.dataset.topic) { Object.assign(st, FILTERS, { topic0: t.dataset.topic, fam: t.dataset.fam || "", seg: "all", sort: "x", shown: 48 }); go("videos"); return; }
+      if (t.dataset.chv) { Object.assign(st, FILTERS, { ch: t.dataset.chv, seg: "all", shown: 48 }); go("videos"); return; }
+      if (t.dataset.fpf) { Object.assign(st.find, { pf: t.dataset.fpf, word: "", err: "" }); paint(); return; }
+      if (t.dataset.word) { st.find.word = t.dataset.word; find(); return; }
+      if (t.dataset.follow) {
+        const link = t.dataset.follow;
+        st.adding = link; paint();
+        try {
+          await addChannel(link); toast("Đã theo dõi kênh, đang lấy video");
+          st.find.res?.channels.forEach((c) => { if (c.link === link) c.followed = true; });
+        } finally { st.adding = ""; paint(); }
+        watch(); return;
+      }
+      if (t.dataset.auto) { await api.researchChannel(t.dataset.auto, { auto: t.getAttribute("aria-checked") !== "true" }); d = await api.research(); paint(); return; }
+      if (t.dataset.mark !== undefined) {
+        const key = t.dataset.key, m = { mark_st: "", ...(await api.researchMark(key, { st: t.dataset.mark })) };
+        if (!m.mark_st) m.mark_st = "";
+        if (v && v.key === key) Object.assign(v, m);
+        d = { ...d, videos: d.videos.map((x) => (x.key === key ? { ...x, ...m } : x)) };
+        toast({ todo: "Đã để dành", doing: "Đã chuyển sang đang làm", done: "Đã đánh dấu làm xong", skip: "Đã bỏ qua, xem lại ở Video › Đã đánh dấu", "": "Đã bỏ đánh dấu" }[t.dataset.mark]);
+        paint();
+        if (t.dataset.mark === "skip" || t.dataset.mark === "todo") api.research().then((x) => { d = x; if (!typing()) paint(); }).catch(() => {});   // gợi ý kế tiếp lên thay
+        return;
+      }
+      if (t.dataset.make || t.hasAttribute("data-rmake")) {
+        const key = t.dataset.make || st.key; t.disabled = true;
+        const c = t.dataset.make ? null : pick(v, d, products);
+        await api.researchMake(key, c ? { family: c.fam, topic: c.topic, purpose: c.purpose, sku: c.sku, seconds: +c.secs || 0 } : {});
+        toast("Đang đọc kịch bản rồi viết 3 bản HuyK"); d = await api.research(); if (st.key || st.peek) await loadV(); paint(); watch(); return;
+      }
+      if (t.dataset.read) { await api.researchScript(t.dataset.read); await loadV(); paint(); watch(); return; }
+      if (t.dataset.cmt) { await api.researchComments(t.dataset.cmt); await loadV(); paint(); watch(); return; }
+      if (t.hasAttribute("data-copy")) {
+        const c = v.remix.variants[Math.min(st.opt, v.remix.variants.length - 1)];
+        await navigator.clipboard.writeText((c.storyboard || []).map((l) => l.vo).filter(Boolean).join("\n") || c.script || ""); toast("Đã chép lời thoại"); return;
+      }
+      if (t.dataset.chl !== undefined) { st.chLabel = t.dataset.chl; paint(); return; }
       if (t.hasAttribute("data-rtimes")) {
         const times = (el.querySelector("#rs-times")?.value || "").split(/[,;\s]+/).map((x) => x.trim()).filter(Boolean).map((x) => (/^\d:/.test(x) ? "0" + x : x));
         d.settings = await api.researchSettings({ mode: "daily", times }); st.times = null; d = await api.research(); toast("Đã lưu giờ crawl"); paint(); return;
       }
       if (t.dataset.rseg) { st.seg = t.dataset.rseg; st.shown = 48; paint(); return; }
-      if (t.dataset.ch !== undefined) { st.ch = st.ch === t.dataset.ch ? "" : t.dataset.ch; st.shown = 48; paint(); return; }
-      if (t.hasAttribute("data-rmore")) { st.shown += 48; paint(); return; }
       if (t.dataset.crawl) { await api.researchCrawl(t.dataset.crawl); toast("Đang crawl lại kênh"); d = await api.research(); paint(); watch(); return; }
-      if (t.hasAttribute("data-rall")) { const x = await api.researchCrawlAll(); toast(`Đang crawl ${x.queued} kênh`); d = await api.research(); paint(); watch(); return; }
+      if (t.hasAttribute("data-rall")) { if (!confirm(`Crawl lại cả ${d.channels.length} kênh ngay bây giờ? Mỗi kênh tốn vài lượt gọi TikHub.`)) return; const x = await api.researchCrawlAll(); toast(`Đang crawl ${x.queued} kênh`); d = await api.research(); paint(); watch(); return; }
       if (t.dataset.rmch) {
         const c = d.channels.find((x) => x.id === t.dataset.rmch);
-        if (!confirm(`Bỏ theo dõi ${c?.name || "kênh này"}? Video đã crawl của kênh, kể cả kịch bản đã đọc và bản thiết kế, sẽ bị xoá (video đã lưu bản HuyK vào Kho content vẫn giữ).`)) return;
+        if (!confirm(`Bỏ theo dõi ${c?.name || "kênh này"}? Video đã crawl của kênh, kể cả kịch bản đã đọc và bản thiết kế, sẽ bị xoá. Vẫn giữ: video đã lưu bản HuyK vào Kho content, video để dành, đang làm, đã làm hoặc có ghi chú.`)) return;
         await api.researchRemove(t.dataset.rmch); if (st.ch === t.dataset.rmch) st.ch = ""; d = await api.research(); paint(); return;
       }
       if (t.hasAttribute("data-rscript")) { await api.researchScript(st.key); await loadV(); paint(); watch(); return; }
@@ -427,7 +446,8 @@ export async function render(view, ctx) {
       }
       if (t.dataset.ropt !== undefined) { st.opt = +t.dataset.ropt; paint(); return; }
       if (t.hasAttribute("data-rremix")) {
-        const key = st.key, c = pick(v, d, products);
+        const key = st.key, c = pick(v, d, products), old = v.remix || {};
+        if ((old.variants || []).length && !Object.keys(old.saved || {}).length && !confirm("Ba bản đang có chưa lưu bản nào vào Kho content. Viết lại sẽ thay cả ba. Tiếp tục?")) return;
         st.busy = key; paint();
         try {
           const r = await api.researchRemix(key, { family: c.fam, topic: c.topic, purpose: c.purpose, sku: c.sku, seconds: +c.secs || 0 });
@@ -446,7 +466,23 @@ export async function render(view, ctx) {
       }
     } catch (err) { toast(err.message, true); t.disabled = false; }
   });
-  ctx.setShow?.(async () => { d = await api.research().catch(() => d); if (st.key) await loadV(); paint(); if (busyNow()) watch(); });
-  ctx.setUpdate?.(async (params) => { route(params); if (st.key) await loadV(); paint(); window.scrollTo(0, 0); if (busyNow()) watch(); return true; });
-  ctx.setCleanup(() => clearTimeout(poll));
+  const keys = (e) => {
+    if (!st.peek || !el.getClientRects().length || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === "Escape") { if (typing()) document.activeElement.blur(); else closePeek(); return; }
+    const by = typing() ? 0 : { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (by) { const o = order(), n2 = o[o.indexOf(st.peek) + by]; if (n2) { e.preventDefault(); peek(n2).catch(() => {}); } }
+  };
+  document.addEventListener("keydown", keys);
+  const back = {};                                                  // chỗ đang cuộn của từng tab: vào trang một video rồi quay lại vẫn ở đó
+  ctx.setShow?.(async () => { d = await api.research().catch(() => d); if (st.key || st.peek) await loadV(); paint(); if (busyNow()) watch(); });
+  ctx.setUpdate?.(async (params) => {
+    const from = st.key ? null : st.tab;
+    if (from !== null) back[from] = window.scrollY;
+    const wasVideo = !!st.key;
+    route(params);
+    if (st.key) await loadV();
+    paint(); window.scrollTo(0, wasVideo && !st.key ? back[st.tab] || 0 : 0);
+    if (busyNow()) watch(); return true;
+  });
+  ctx.setCleanup(() => { clearTimeout(poll); document.removeEventListener("keydown", keys); });
 }
