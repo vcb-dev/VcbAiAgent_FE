@@ -1439,7 +1439,7 @@ export async function render(view, ctx) {
       folderMemo.set(boardKey(), extraFolders.slice());
       try { localStorage.setItem(`vcb-craft:${boardKey()}`, JSON.stringify(extraFolders)); } catch { /* quota */ }
     }
-    const jobs = [];
+    const groups = [];
     for (const r of ordered) {
       const unsorted = r.label === "Chưa xếp";
       const craft = unsorted ? "__unsorted" : (NEW_SET.has(r.drop) ? r.drop : (NEW_SET.has(r.tag) ? r.tag : "__folder"));
@@ -1450,14 +1450,25 @@ export async function render(view, ctx) {
         if (craft) c.craft_step = craft;
         return c.id;
       });
-      if (ids.length) jobs.push(api.setClipsFolder(ids, { step_index: idx, step_label: r.label, craft_step: craft }));
+      if (ids.length) groups.push({ ids, step_index: idx, step_label: r.label, craft_step: craft });
     }
+    // Một request cho cả bảng (trước: một request mỗi hàng, mỗi request server lại đẩy BE/R2 từng cái → rất chậm).
+    // Server cũ chưa có /api/clips/folders thì quay về cách cũ.
+    const saveGroups = async () => {
+      if (!groups.length) return { missing: [] };
+      try {
+        return await api.setClipsFolders(groups);
+      } catch (err) {
+        if (!/404|not found/i.test(String(err?.message || err))) throw err;
+        const all = await Promise.all(groups.map((g) => api.setClipsFolder(g.ids, g)));
+        return { missing: all.flatMap((r) => r.missing || []) };
+      }
+    };
     st.saving = true;
     syncSaveBtn();
     try {
-      await persistFolders(ordered);
-      const results = await Promise.all(jobs);
-      const missing = results.flatMap((r) => r.missing || []);
+      const [, saved] = await Promise.all([persistFolders(ordered), saveGroups()]);
+      const missing = saved.missing || [];
       pools.delete(viewKey());
       poolDrop(viewKey());
       dirtyAt.delete(boardKey());
