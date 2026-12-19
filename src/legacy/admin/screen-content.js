@@ -970,7 +970,7 @@ export async function render(view, ctx) {
   contentOnly = roles.includes("editor") && !roles.includes("admin") && !roles.includes("manager");
   if (kho.consumeDraft()) tab = "collect";
   const el = document.createElement("div");
-  el.style.cssText = "display:flex;flex-direction:column;min-height:100vh";
+  el.className = "fscreen";
   view.replaceChildren(el);
   DR.wire(el, (_, r) => { f.dr = r; paint(); });
   const dropCombos = () => {
