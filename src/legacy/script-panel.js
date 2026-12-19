@@ -375,6 +375,10 @@ function paintLine() {
   const box = $("a2-opts");
   box.classList.toggle("hidden", !a2);
   if (!a2) { box.innerHTML = ""; return; }
+  if (st.a2status?.video_mode === "claude") {
+    box.innerHTML = '<p class="hint"><b>A2 dựng bằng Claude qua MCP.</b> Mở Claude để chọn hình, dựng và nộp video. <a href="#/video-projects">Xem dự án A2</a></p>';
+    return;
+  }
   const off = st.a2status && !st.a2status.vcbi?.enabled;
   const cap = st.a2status?.vcbi_max_dl;
   box.innerHTML = `<div class="hint"><b>Tuyến A2 · Chuyên gia</b> — không cần chọn template hay mã sản phẩm: mỗi cảnh tự lấy hình khớp câu thoại.

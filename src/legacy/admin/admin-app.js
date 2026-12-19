@@ -3,6 +3,7 @@ import { api, esc, toast } from "./admin-api.js";
 import { mountRail, refreshRailBadges, setActive } from "../shell.js";
 
 const SCREENS = {
+  "video-projects": () => import("./screen-video-projects.js"),
   content: () => import("./screen-content.js"),
   footage: () => import("./screen-footage.js"),
   jobs: () => import("./screen-jobs.js"),

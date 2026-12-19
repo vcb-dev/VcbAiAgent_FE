@@ -1,4 +1,6 @@
-// FX: Template dựng · Nhạc nền (nghe thử) · Chữ & hiệu ứng (phụ đề, chuyển cảnh, màu, mặc định, quy tắc).
+import { renderTemplates } from './screen-edit-templates.js';
+import { renderFxKho } from './screen-fx-kho.js';
+// FX: Template dựng · Nhạc nền (nghe thử) · Chữ & hiệu ứng (phụ đề, âm thanh, mặc định, quy tắc).
 import { api, appUrl, esc, swr, toast } from "./admin-api.js";
 
 const ROLE_VI = { hook: "Hook", product_hero: "Sản phẩm", product_final: "Hoàn thiện", huyk_talk: "HuyK nói", craft: "Chế tác",
@@ -147,6 +149,7 @@ function textView(b) {
       ${sample("Phụ đề viền", d.subtitle_style === "outline" ? "đang dùng" : "", "color:#fff;font-weight:700;text-shadow:0 0 3px #000,0 2px 8px rgba(0,0,0,.8)")}
       ${sample("Chữ hook", "0–5 giây đầu", "color:#D4AF5A;font-weight:800;text-shadow:0 2px 8px rgba(0,0,0,.7)")}
     </div>
+    <details class="box fx-sounds"><summary><h2>Hiệu ứng âm thanh</h2></summary><div data-fx-kho></div></details>
     <div class="row"><section class="box pad grow"><h2>Mặc định khi dựng</h2><div class="kv">
         <span class="muted">Chuyển cảnh</span><span>${d.transition === "dip" ? "Mờ qua đen" : "Cắt thẳng"}</span>
         <span class="muted">Màu</span><span>${{ none: "Gốc", warm: "Trang sức ấm", cool: "Bạc lạnh" }[d.color] || d.color}</span>
@@ -172,9 +175,19 @@ export async function render(view, ctx) {
     const t = (k, l) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${tab === k}">${l}</button>`;
     el.className = tab === "tpl" ? "fscreen" : "";        // template tab: one screen high, grid and side panel scroll on their own
     el.style.cssText = tab === "tpl" ? "" : "display:flex;flex-direction:column;min-height:100vh";
-    el.innerHTML = `<header class="ph-bar"><h1>FX</h1><div class="seg" role="tablist" aria-label="Mục">${t("tpl", `Template · ${info.templates.length}`)}${t("music", `Nhạc · ${ctx.boot.music.length}`)}${t("text", "Chữ & hiệu ứng")}</div>
+    el.innerHTML = `<header class="ph-bar"><h1>FX</h1><div class="seg" role="tablist" aria-label="Mục">${t("tpl", `Template · ${info.templates.length}`)}${t("music", `Nhạc · ${ctx.boot.music.length}`)}${t("text", "Chữ & hiệu ứng")}${t("edit", "Template edit video")}</div>
       <div class="sp"></div>${tab === "tpl" ? '<button class="btn pri" type="button" data-tnew>+ Thêm</button>' : ""}</header>
-      ${tab === "tpl" ? tplView(info) : tab === "music" ? musicView(ctx.boot) : textView(ctx.boot)}`;
+      ${tab === "edit" ? '<div data-edit-templates></div>' : tab === "tpl" ? tplView(info) : tab === "music" ? musicView(ctx.boot) : textView(ctx.boot)}`;
+    if (tab === "edit") renderTemplates(el.querySelector("[data-edit-templates]"));
+    if (tab === "text") {
+      const sounds = el.querySelector(".fx-sounds");
+      let loaded = false;
+      sounds.ontoggle = () => {
+        if (!sounds.open || loaded) return;
+        loaded = true;
+        renderFxKho(sounds.querySelector("[data-fx-kho]"));
+      };
+    }
   };
   paint();
   const reload = async () => { info = await api.templates(); ctx.boot.templates = info.templates; paint(); };

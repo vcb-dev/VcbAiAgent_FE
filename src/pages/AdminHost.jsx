@@ -5,6 +5,7 @@ import { api, esc, toast } from "../legacy/admin/admin-api.js";
 import { refreshRailBadges } from "../legacy/shell.js";
 
 const SCREENS = {
+  "video-projects": () => import("../legacy/admin/screen-video-projects.js"),
   content: () => import("../legacy/admin/screen-content.js"),
   footage: () => import("../legacy/admin/screen-footage.js?sku"),
   jobs: () => import("../legacy/admin/screen-jobs.js?music"),
