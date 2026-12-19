@@ -450,7 +450,9 @@ function header(lib, src) {
     ["team", "Kho team", String((collectRef.teamClips || []).length)],
     ["hook", "Kho hook", String(hookCount())],
   ].filter(([k]) => !(st.collectOnly && k === "footage")).map(([k, v, count]) => `<button type="button" role="tab" data-kho="${k}" aria-selected="${st.kho === k}">${v}${count !== "" ? `<span class="n">${count}</span>` : ""}</button>`).join("")}</div>`;
-  const libSeg = isCollect() || isTeam() || isHook() ? "" : `<div class="kho-libs" role="tablist" aria-label="Kho footage">${Object.entries(LIBS).map(([k, v]) => `<button type="button" role="tab" data-lib="${k}" aria-selected="${st.lib === k}"><span>${v}</span><span class="n">${n(k)}</span></button>`).join("")}</div>`;
+  // TẠM ẨN: thanh lọc "Sản phẩm / HuyK / Minh hoạ AI / Outro" (không cần nữa; kho luôn ở thư viện Sản phẩm).
+  // const libSeg = isCollect() || isTeam() || isHook() ? "" : `<div class="kho-libs" role="tablist" aria-label="Kho footage">${Object.entries(LIBS).map(([k, v]) => `<button type="button" role="tab" data-lib="${k}" aria-selected="${st.lib === k}"><span>${v}</span><span class="n">${n(k)}</span></button>`).join("")}</div>`;
+  const libSeg = "";
   const adminBar = isCollect() || isTeam() ? `<div class="kho-admin">
       <label>Team<select id="f-team" class="in kho-pick" aria-label="Team"><option value="">Tất cả team</option>${[...new Set((collectRef.people || []).map((p) => p.team).filter(Boolean))].sort((a, b) => a.localeCompare(b, "vi")).map((team) => `<option value="${esc(team)}" ${st.watchTeam === team ? "selected" : ""}>${esc(team)}</option>`).join("")}</select></label>
       <label>Người dùng<select id="f-person" class="in kho-pick" aria-label="Người dùng trong team"><option value="">${st.watchTeam ? `Mọi người trong ${esc(st.watchTeam)}` : "Tất cả người dùng"}</option>${peopleInScope().map((p) => `<option value="${esc(p.id)}" ${st.watchUser === p.id ? "selected" : ""}>${esc(p.name)}${p.id === (collectRef.viewer || {}).id ? " (tôi)" : ""}${p.team && !st.watchTeam ? ` · ${esc(p.team)}` : ""}</option>`).join("")}</select></label>
