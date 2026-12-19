@@ -70,7 +70,9 @@ const inAdminScope = (c) => {
   return peopleInScope().some((p) => clipOfPerson(c, p.id));
 };
 const personById = (id) => (collectRef.people || []).find((p) => p.id === id);
-const sameVi = (a, b) => String(a || "").localeCompare(String(b || ""), "vi", { sensitivity: "accent" }) === 0;
+// Collator tạo một lần: localeCompare(…, locale, options) dựng lại Collator mỗi lần gọi, nhân với hàng nghìn mục là rất chậm.
+const viCollator = new Intl.Collator("vi", { sensitivity: "accent" });
+const sameVi = (a, b) => viCollator.compare(String(a || ""), String(b || "")) === 0;
 const clipOfPerson = (c, id) => {
   if (!id) return true;
   if (c.owner_id && String(c.owner_id) === id) return true;
@@ -107,8 +109,18 @@ const subFolders = (parent) => (collectRef.folders || [])
 const looseClip = (c) => !c.folder_id || !folderById(c.folder_id);
 const clipPath = (c) => (Array.isArray(c.folder_path) ? c.folder_path : []);
 const underPath = (c, pre) => pre.every((x, i) => clipPath(c)[i] === x);
-const collectRows = () => (collectRef.clips || []).filter(inAdminScope);
-const teamRows = () => (collectRef.teamClips || []).filter((c) => inAdminScope(c) && (!viewerTeam() || c.team === viewerTeam()));
+// Kết quả lọc nhớ theo (mảng nguồn, người, team, danh sách người): paint gọi nhiều lần mỗi lượt mở màn.
+const scoped = new Map();
+const memoRows = (name, src, extra, fn) => {
+  const key = `${st.watchUser}|${st.watchTeam}|${extra}`;
+  const hit = scoped.get(name);
+  if (hit && hit.src === src && hit.people === collectRef.people && hit.key === key) return hit.rows;
+  const rows = fn();
+  scoped.set(name, { src, people: collectRef.people, key, rows });
+  return rows;
+};
+const collectRows = () => memoRows("collect", collectRef.clips, "", () => (collectRef.clips || []).filter(inAdminScope));
+const teamRows = () => memoRows("team", collectRef.teamClips, viewerTeam(), () => (collectRef.teamClips || []).filter((c) => inAdminScope(c) && (!viewerTeam() || c.team === viewerTeam())));
 const treeRows = () => (isTeam() ? teamRows() : collectRows());
 const khoClip = (id) => [...(collectRef.clips || []), ...(collectRef.teamClips || []), ...(collectRef.pending || [])].find((c) => c.id === id);
 const ownClip = (c) => { const v = collectRef.viewer || {}; return (!!v.id && String(c.owner_id || "") === String(v.id)) || (!c.owner_id && !!c.owner && sameVi(c.owner, v.name)); };
@@ -1179,6 +1191,7 @@ export async function render(view, ctx) {
     ctx.boot.library = out;
     return out;
   };
+  let saveTimer = 0;
   const applyCollection = (data) => {
     const incoming = data?.clips || [];
     const blobs = new Map();
@@ -1193,8 +1206,11 @@ export async function render(view, ctx) {
       if (blob && playable(c)) { URL.revokeObjectURL(blob); return c; }
       return blob ? { ...c, _preview: blob } : c;
     });
+    const inIds = new Set();
+    const inNames = new Set();
+    for (const x of incoming) { inIds.add(x.id); inNames.add(`${x.plan_topic_id || x.topic_id}|${x.name}`); }
     const keep = (collectRef.clips || []).filter((c) => {
-      if (incoming.some((x) => x.id === c.id || ((x.plan_topic_id || x.topic_id) === (c.plan_topic_id || c.topic_id) && x.name === c.name))) return false;
+      if (inIds.has(c.id) || inNames.has(`${c.plan_topic_id || c.topic_id}|${c.name}`)) return false;
       return c._local || (c._preview && c.id);
     });
     collectRef = {
@@ -1207,7 +1223,8 @@ export async function render(view, ctx) {
       viewer: data?.viewer || collectRef.viewer || { id: "", team: "", leader: false, admin: false, name: "" },
     };
     pools.set("collected", collectRef.clips.filter((c) => !isLink(c) || c.media_ready));
-    try {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => { try {
       const key = `vcb-col-v2:${ctx.user?.id || ""}`;
       if (ctx.user?.id) {
         sessionStorage.setItem(key, JSON.stringify({
@@ -1220,7 +1237,7 @@ export async function render(view, ctx) {
           viewer: collectRef.viewer,
         }));
       }
-    } catch { /* quota */ }
+    } catch { /* quota */ } }, 1500);   // ghi cache sau, không chặn lượt vẽ đầu (JSON hàng nghìn mục là đồng bộ)
   };
   const loadCollection = async () => {
     const [data] = await Promise.all([api.collection(), loadPlan()]);
@@ -1258,10 +1275,10 @@ export async function render(view, ctx) {
     if (st.sku) return `sku:${st.sku}`;
     return "";
   };
-  const fillView = async () => {
+  const fillView = async (skipCollection = false) => {
     try {
       const key = viewKey();
-      if (key === "collected") await loadCollection();
+      if (key === "collected") { if (!skipCollection) await loadCollection(); }
       else if (key === "huyk" || key === "outro" || key === "illus") await pull(key, { library: key });
       else if (st.sku && st.origin && isCraftOrigin()) await pull(key, { sku: st.sku, origin: st.origin, limit: 800 });
       else if (st.sku) await pull(key, { sku: st.sku, limit: 800 });
@@ -1661,7 +1678,8 @@ export async function render(view, ctx) {
   paint();
   (async () => {
     const gen = ++navGen;
-    if (st.collectOnly) {
+    let colFresh = false;   // kho sưu tầm vừa tải xong ở lượt này: không tải lại lần nữa (payload cả nghìn mục)
+    if (st.collectOnly || isCollect() || isTeam()) {
       let had = false;
       try {
         const cached = JSON.parse(sessionStorage.getItem(`vcb-col-v2:${ctx.user?.id || ""}`) || "null");
@@ -1669,19 +1687,22 @@ export async function render(view, ctx) {
       } catch { /* cache hỏng thì tải lại */ }
       st._loading = !had;
       paint();
-      try { await loadCollection(); } catch { /* giữ bản vừa hiện */ }
+      try { await loadCollection(); colFresh = true; } catch { /* giữ bản vừa hiện */ }
       if (gen !== navGen) return;
       st._loading = false;
       paint();
-      return;
+      if (st.collectOnly) return;
+      // Số liệu footage (nguồn, mã, dùng lại…) tải nền sau khi kho sưu tầm đã hiện, không chặn màn.
     }
-    if (!readyRows().length) { st._loading = true; paint(); }
+    if (!colFresh && !readyRows().length) { st._loading = true; paint(); }
     const keep = (p, fallback) => p.catch(() => fallback);
     const bump = () => { if (gen === navGen) paint(); };
     const hasRows = () => !!(readyRows().length || Object.keys(summaryRef.skus || {}).length);
     keep(api.sourceStatus(), src).then((v) => { src = v; bump(); });
-    keep(api.collection(), { topics: [], clips: [] }).then((v) => { applyCollection(v); bump(); });
-    loadPlan().then(bump);
+    if (!colFresh) {
+      keep(api.collection(), { topics: [], clips: [] }).then((v) => { applyCollection(v); bump(); });
+      loadPlan().then(bump);
+    }
     keep(api.footageUsage(), usage).then((v) => { usage = v; bump(); });
     const pullSkus = async () => {
       for (let i = 0; i < 20; i++) {
@@ -1705,7 +1726,7 @@ export async function render(view, ctx) {
     bump();
     Promise.all([sumP]).then(async () => {
       if (gen !== navGen) return;
-      await fillView();
+      await fillView(colFresh);
       st._loading = false;
       bump();
     });
