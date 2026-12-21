@@ -184,7 +184,7 @@ export async function render(view, ctx) {
   let d = await swr("research", () => api.research(), (fresh) => {
     if (!el.isConnected || st.key) return;
     d = fresh;
-    if (typing()) watch(); else paint();                             // đang gõ: vẽ bản mới ngay khi rời ô
+    if (typing()) watch(); else { paint(); if (busyNow()) watch(); }  // đang gõ: vẽ bản mới ngay khi rời ô; có việc đang chạy thì theo dõi tiếp
   });
   let v = null, poll = null;
   const products = (ctx.boot?.products || []).slice().sort((a, b) => a.sku.localeCompare(b.sku));

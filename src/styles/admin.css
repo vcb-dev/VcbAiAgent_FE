@@ -1646,3 +1646,5 @@ button.tline { cursor: pointer; } button.tline.on { background: var(--accent-sof
   .rule-split { grid-template-columns: 1fr; }
   .rule-nav { max-height: 180px; }
 }
+.rs-team .rs-on .chip { cursor: default; min-width: 0; } .rs-team .rs-on .chip:hover { color: var(--muted); background: var(--chip-bg); }
+.rs-team .rs-on .chip > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .rs-team .rs-on .chip > b { flex: none; }

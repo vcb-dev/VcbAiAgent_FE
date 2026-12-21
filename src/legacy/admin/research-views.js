@@ -291,21 +291,21 @@ function lessonCard(d, l, st, first) {
 }
 function teamBox(d, L) {
   const T = d.taste, M = L.team, j = (d.jobs || {})["lesson:doi"] || {}, run = working(j), on = d.settings?.taste !== false;
-  const line = (r) => `<span class="chip" title="${r.chose} lần chọn, ${r.skip} lần bỏ qua">${r.dim === "channel" ? "Kênh " : ""}${esc(r.label)} <b class="mono">${r.w < 0 ? r.skip : r.chose}/${r.chose + r.skip}</b></span>`;
+  const line = (r) => `<span class="chip" title="${esc(`${r.dim === "channel" ? "Kênh " : ""}${r.label}: ${r.chose} lần chọn, ${r.skip} lần bỏ qua`)}"><span>${r.dim === "channel" ? "Kênh " : ""}${esc(r.label)}</span><b class="mono">${r.w < 0 ? r.skip : r.chose}/${r.chose + r.skip}</b></span>`;
   const gu = !T ? "" : T.liked.length || T.skipped.length
     ? `${T.liked.length ? `<div class="rs-on"><span class="small muted">Hay chọn:</span>${T.liked.map(line).join("")}</div>` : ""}${T.skipped.length ? `<div class="rs-on"><span class="small muted">Hay bỏ qua:</span>${T.skipped.map(line).join("")}</div>` : ""}`
     : `<span class="small muted">Đội đã chọn hoặc bỏ qua ${T.n} video. Mỗi chủ đề, mỗi kênh cần ít nhất ${T.min} lần thì mới thấy được gu.</span>`;
-  const ready = M && M.cases >= M.min, go = ready && (M.fresh > 0 || !M.at);
+  const ready = M && M.cases >= M.min, go = ready && (M.fresh > 0 || !M.at), none = ready && M.at && !M.fresh;
   const say = !M ? "" : run ? `<span class="run">${esc(j.step || "Đang chờ")}…</span>` : j.state === "error" ? `<span style="color:var(--bad)">Lỗi: ${esc(j.error || "")}</span>`
-    : !ready ? `Cần ít nhất ${M.min} lần đội lưu một bản hoặc chê cả ba bản ở “Làm bài này”` : !M.at ? "Đủ để rút bài học"
+    : !ready ? `Đội mới lưu hoặc chê ${M.cases} lần, cần thêm ${M.min - M.cases} lần nữa (lưu một bản hoặc chê cả ba bản ở “Làm bài này”)` : !M.at ? "Đủ để rút bài học"
       : `${j.step && j.state === "done" ? `${esc(j.step)} · rút` : "Rút"} ${esc(ago(M.at))}${M.fresh ? `, có thêm ${M.fresh} lần mới` : ", chưa có lần mới"}`;
   return `<section class="box rs-lsrc rs-team"><h2>Học từ lựa chọn của đội</h2>
     <div class="rs-lt"><div class="rs-lb"><b>Xếp gợi ý “Hôm nay” theo gu của đội</b><span class="small muted">Video thuộc chủ đề, kênh đội hay chọn được đẩy lên, hay bỏ qua thì xuống dưới, kèm lý do. Tính từ “Để dành”, “Làm bài này”, “Bỏ qua” trong 120 ngày; không dùng AI.</span>${gu}</div>
       <button type="button" class="switch" role="switch" aria-checked="${on}" data-taste aria-label="Xếp gợi ý Hôm nay theo gu của đội"></button></div>
     ${M ? `<div class="rs-lt"><div class="rs-lb"><b>Bản đội chọn, chê và sửa</b><span class="small">Đã lưu <b class="mono">${M.saved}</b> bản${M.edited ? `, sửa lại <b class="mono">${M.edited}</b> bài sau khi lưu` : ""} · chê cả ba bản <b class="mono">${M.rewrite}</b> lần</span>
-        ${M.angles.length ? `<div class="rs-on"><span class="small muted">Góc được chọn:</span>${M.angles.map((a) => `<span class="chip">${esc(a.angle)} <b class="mono">${a.chose}/${a.shown}</b></span>`).join("")}</div>` : ""}
+        ${M.angles.length ? `<div class="rs-on"><span class="small muted">Góc được chọn:</span>${M.angles.map((a) => `<span class="chip" title="${esc(`${a.angle}: được chọn ${a.chose} trong ${a.shown} lần đưa ra`)}"><span>${esc(a.angle)}</span><b class="mono">${a.chose}/${a.shown}</b></span>`).join("")}</div>` : ""}
         <span class="small muted rs-lsay">${say}</span></div>
-      <button class="btn sm ${go ? "pri" : ""}" type="button" data-lteam ${!ready || run ? "disabled" : ""}>${M.at ? "Rút lại" : "Rút bài học"}</button></div>` : ""}
+      <button class="btn sm ${go ? "pri" : ""}" type="button" data-lteam ${!ready || run || none ? "disabled" : ""} ${none ? 'title="Chưa có lần chọn, chê hay sửa bài mới từ lần rút trước"' : ""}>${M.at ? "Rút lại" : "Rút bài học"}</button></div>` : ""}
     <p class="small muted">AI xem bản đội giữ, bản bị chê và câu đội sửa trong Kho content, rồi đề xuất bài học vào mục Chờ duyệt bên dưới. Mỗi lần rút có tính phí AI. Không tính tuyến A4.</p></section>`;
 }
 export function lessonsView(d, st) {
