@@ -309,7 +309,7 @@ function teamBox(d, L) {
     <p class="small muted">AI xem bản đội giữ, bản bị chê và câu đội sửa trong Kho content, rồi đề xuất bài học vào mục Chờ duyệt bên dưới. Mỗi lần rút có tính phí AI. Không tính tuyến A4.</p></section>`;
 }
 const PFN = { tiktok: "TikTok", facebook: "Facebook", instagram: "Instagram", youtube: "YouTube" };
-const fresh = (h) => `mới đăng ${h == null ? "" : h < 24 ? `${h} giờ trước` : `${Math.round(h / 24)} ngày trước`}, số còn tăng`;
+const fresh = (h) => (h == null ? "chưa rõ ngày đăng, chưa tính" : `mới đăng ${h < 24 ? `${h} giờ trước` : `${Math.floor(h / 24)} ngày trước`}, số còn tăng`);
 const pfs = (x) => (x.platforms || []).map((p) => PFN[p] || p).join(", ") + (x.posts > 1 ? ` · ${x.posts} lần đăng` : "");
 const web = (u) => (/^https?:\/\//i.test(u || "") ? u : "");
 const pts = (n) => `<b class="mono rs-pt ${n >= 60 ? "up" : n <= 40 ? "down" : ""}">${Math.round(n)}</b>`;
@@ -322,7 +322,7 @@ function resultBox(d, L) {
     : !ready ? `Có ${R.mature} bài đã đăng đủ ${R.hours / 24} ngày, cần thêm ${R.min - R.mature} bài nữa để so được kiểu nào lên tốt` : !R.at ? "Đủ để rút bài học"
       : `${j.step && j.state === "done" ? `${esc(j.step)} · rút` : "Rút"} ${esc(ago(R.at))}${R.fresh ? `, có thêm ${R.fresh} bài mới` : ", chưa có bài mới"}`;
   const grp = (r) => `<span class="chip" title="${esc(`${r.dim_label} · ${r.label}: trung bình ${Math.round(r.avg)} điểm, ${r.n} bài (50 = mức thường của HuyK)`)}"><span>${esc(r.dim_label)}: ${esc(r.label)}</span>${pts(r.avg)}<span class="muted">· ${r.n} bài</span></span>`;
-  const one = (x) => `<li><button type="button" class="rs-rl" data-peek="${esc(x.key)}" title="Xem video gốc"><span class="rs-rt">${fam(x.family)} ${esc(x.title || "Không tên")}</span><span class="small muted">Theo: ${esc(x.src_title || "video đã bỏ")}${x.angle ? ` · góc ${esc(x.angle)}` : ""}</span></button>
+  const one = (x) => `<li><button type="button" class="rs-rl" data-peek="${esc(x.key)}" title="${esc(`${x.title || "Không tên"} · theo: ${x.src_title || "video đã bỏ"} (bấm để xem video gốc)`)}"><span class="rs-rt">${fam(x.family)} ${esc(x.title || "Không tên")}</span><span class="small muted">Theo: ${esc(x.src_title || "video đã bỏ")}${x.angle ? ` · góc ${esc(x.angle)}` : ""}</span></button>
       <span class="small mono">${k(x.views)} lượt xem · ${esc(pfs(x))}</span><span class="small">${x.mature ? pts(x.score) + " điểm" : `<span class="muted">${esc(fresh(x.age_h))}</span>`}</span></li>`;
   return `<section class="box rs-lsrc rs-res"><h2>Học từ kết quả khi đăng</h2>
     ${R.stale ? '<div class="rs-al">Chưa đọc được số liệu mới của bài đã đăng, đang xem bản gần nhất.</div>' : ""}
@@ -335,7 +335,7 @@ function resultBox(d, L) {
 }
 export function postedBox(v) {
   if (!v.posted?.length) return "";
-  return `<section class="rs-psec"><h3>Bài HuyK đã đăng từ video này</h3><ul class="rs-rlist">${v.posted.map((x) => `<li><span class="rs-rt">${web(x.url) ? `<a href="${esc(web(x.url))}" target="_blank" rel="noopener">${esc(x.title || "Không tên")}</a>` : esc(x.title || "Không tên")}</span>
+  return `<section class="rs-psec"><h3>Bài HuyK đã đăng từ video này</h3><ul class="rs-rlist">${v.posted.map((x) => `<li><span class="rs-rt" title="${esc(x.title || "Không tên")}">${web(x.url) ? `<a href="${esc(web(x.url))}" target="_blank" rel="noopener">${esc(x.title || "Không tên")}</a>` : esc(x.title || "Không tên")}</span>
     <span class="small mono">${k(x.views)} lượt xem · ${esc(pfs(x))}</span><span class="small">${x.mature ? `${pts(x.score)} điểm <span class="muted">(50 = mức thường của HuyK)</span>` : `<span class="muted">${esc(fresh(x.age_h))}</span>`}</span></li>`).join("")}</ul></section>`;
 }
 export function lessonsView(d, st) {
