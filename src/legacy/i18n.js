@@ -163,7 +163,7 @@ function attrs(el) {
 // ---- "working" states: a text that starts with "Đang …" (Đang tải…, Đang dựng…, Đang lưu…) gets a spinner (buttons,
 // chips, notes) or the robot (.empty / .ph placeholders), in every language — marked on the Vietnamese original.
 const BUSY = /^(Đang|đang chờ|Chờ gửi)\s/;
-const NOT_BUSY = /^(Đang (dùng|bật|tắt|hoạt động|mở|hiện|xem|có|là|chạy ·|chọn|ở)|Đang dựng)$/;
+const NOT_BUSY = /^(Đang (dùng|bật|tắt|hoạt động|mở|hiện|xem|có|là|chạy ·|chọn|ở|lên|làm|theo dõi)|Đang dựng)$/;
 const BUSY_TAGS = new Set(["BUTTON", "SPAN", "SMALL", "P", "DIV", "B", "STRONG", "A", "LABEL", "EM", "I"]);
 function mark(n, v) {
   const p = n.parentElement;
