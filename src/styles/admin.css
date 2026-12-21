@@ -1135,8 +1135,13 @@ button.witem:hover { border-color: var(--accent); } .witem.sel { outline: 2px so
 .fscreen .fhead-t p { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
 .fscreen .fchips { display: flex; gap: 6px; flex-wrap: wrap; }
 .fscreen > .split > .side-l { padding: 8px; }
-.fscreen > .split > .list { padding: 16px 20px 8px; gap: 14px; overflow: hidden; }
-.fscreen > .split > .list > .ct-grid { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.fscreen > .split > .list { padding: 16px 20px 24px; gap: 14px; }
+/* Màn rộng: chỉ khoá khung khi lưới thẻ bên trong tự cuộn; tab không có .ct-grid (Chủ đề, Kho footage) cuộn cả khung.
+   Màn hẹp cuộn cả trang nên lưới không được giữ cuộn (overscroll contain làm trang đứng im). */
+@media (min-width: 1000px) {
+  .fscreen > .split > .list:has(> .ct-grid) { padding-bottom: 8px; overflow: hidden; }
+  .fscreen > .split > .list > .ct-grid { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+}
 .fscreen .sku-grid { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
 .fscreen .fsrc {
   display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 12px; align-items: center;
@@ -1426,7 +1431,6 @@ a.rs-card { color: inherit; text-decoration: none; transition: border-color .15s
     height: auto; min-height: 0; flex: 1 1 auto; overscroll-behavior: contain;
   }
   .fscreen > .split > .side-l { overflow: auto; }
-  .fscreen > .split > .list { overflow: hidden; }
 }
 @media (max-width: 1000px) { .fscreen > .split > .side-l { max-height: 42vh; overflow: auto; overscroll-behavior: contain; } }
 /* times a clip was used in videos, bottom-left of the thumbnail (duration is bottom-right) */

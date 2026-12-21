@@ -104,8 +104,26 @@ const pathText = (names) => names.join(" › ");
 /** Gốc thư mục thuộc chỗ đang xem (chủ đề chưa có main topic: mọi thư mục của chủ đề). */
 const folderHere = (f) => f.family === tree.s.fam && f.plan_topic_id === tree.s.topic
   && (!tree.s.main || (tree.s.main === NO_MAIN ? !f.main_topic_id : f.main_topic_id === tree.s.main));
+// Lọc theo người / team: thư mục hiện khi là của người đó, hoặc chứa (ở cấp con bất kỳ) mục / thư mục của người đó, kể
+// cả thư mục người khác tạo (21/12/2026, người dùng: bấm lọc tên mình phải thấy mọi thứ mình đã thêm). Thư mục người
+// khác chỉ để đi tới mục: bên trong vẫn chỉ hiện mục của người đang lọc (collectRows).
+let shown = null;
+const folderShown = (f) => {
+  if (!st.watchUser && !st.watchTeam) return true;
+  const key = `${st.watchUser}|${st.watchTeam}`;
+  const rows = collectRows();
+  if (!shown || shown.key !== key || shown.rows !== rows || shown.folders !== collectRef.folders) {
+    const byId = new Map((collectRef.folders || []).map((x) => [x.id, x]));
+    const ids = new Set();
+    const up = (id) => { for (let x = byId.get(id); x && !ids.has(x.id); x = byId.get(x.parent_id)) ids.add(x.id); };
+    (collectRef.folders || []).forEach((x) => { if (inAdminScope(x)) up(x.id); });
+    rows.forEach((c) => { if (c.folder_id) up(c.folder_id); });
+    shown = { key, rows, folders: collectRef.folders, ids };
+  }
+  return shown.ids.has(f.id);
+};
 const subFolders = (parent) => (collectRef.folders || [])
-  .filter((f) => inAdminScope(f) && (f.parent_id || "") === parent && (parent || folderHere(f))).sort(byName);
+  .filter((f) => folderShown(f) && (f.parent_id || "") === parent && (parent || folderHere(f))).sort(byName);
 const looseClip = (c) => !c.folder_id || !folderById(c.folder_id);
 const clipPath = (c) => (Array.isArray(c.folder_path) ? c.folder_path : []);
 const underPath = (c, pre) => pre.every((x, i) => clipPath(c)[i] === x);
@@ -891,7 +909,7 @@ function folderTile(f) {
     (collectRef.folders || []).forEach((x) => { if (ids.has(x.parent_id) && !ids.has(x.id)) { ids.add(x.id); grew = true; } });
   }
   const files = collectRows().filter((c) => ids.has(c.folder_id)).length;
-  const kids = (collectRef.folders || []).filter((x) => x.parent_id === f.id).length;
+  const kids = subFolders(f.id).length;
   const main = !tree.s.main && f.main_topic_id ? mainOf(f.main_topic_id) : null;
   return `<button type="button" class="kho-folder" data-folder-go="${esc(f.id)}">${FOLDER_IC}<span class="kho-folder-t"><b>${esc(f.name)}</b>
     <span class="muted small">${files} file${kids ? ` · ${kids} thư mục` : ""}</span>${main ? `<span class="chip small">${esc(main.name)}</span>` : ""}</span></button>`;
@@ -1616,7 +1634,7 @@ export async function render(view, ctx) {
     if (isCollect() || isTeam()) {
       tree.ensure(treeRows());
       const root = folderTrail(st.folder)[0];
-      if (st.folder && (!isCollect() || !root || !folderHere(root) || !inAdminScope(root))) { st.folder = ""; st.folderEd = null; }
+      if (st.folder && (!isCollect() || !root || !folderHere(root) || !folderShown(root))) { st.folder = ""; st.folderEd = null; }
       if (st.teamPath.length && (!isTeam() || !tree.pick(teamRows()).some((c) => clipPath(c).length > 0 && underPath(c, st.teamPath)))) st.teamPath = [];
     }
     const gs = groups(lib, cov);
