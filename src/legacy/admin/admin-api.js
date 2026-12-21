@@ -223,7 +223,16 @@ export const api = {
   contentCollectReject: (id, reason) => call(`/api/v1/kho/posts/${encodeURIComponent(id)}/reject`, { method: "POST", body: JSON.stringify({ reason }) }),
   deleteJob: (id) => call(`/api/jobs/${encodeURIComponent(id)}`, { method: "DELETE" }),
   bulkJobs: (body) => call("/api/jobs/bulk", { method: "POST", body: JSON.stringify(body) }),
-  content: () => call("/api/content"),
+  content: (q = {}) => {
+    const p = new URLSearchParams();
+    Object.entries(q).forEach(([k, v]) => {
+      if (v === undefined || v === "" || v === false || v === null) return;
+      p.set(k, String(v));
+    });
+    const s = p.toString();
+    return call("/api/content" + (s ? `?${s}` : ""));
+  },
+  contentOne: (id) => call(`/api/content/${encodeURIComponent(id)}`),
   contentCreate: (body) => call("/api/content", { method: "POST", body: JSON.stringify(body) }),
   contentUpdate: (id, body) => call(`/api/content/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) }),
   contentDelete: (id) => call(`/api/content/${encodeURIComponent(id)}`, { method: "DELETE" }),

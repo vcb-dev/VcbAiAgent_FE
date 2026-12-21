@@ -10,7 +10,18 @@ const SUB_PX = { sm: 32, md: 40, lg: 52 };
 const SUB_STYLES = ["box", "white", "yellow", "gold", "outline", "stroke_yellow", "shadow", "plain", "ink", "kenh"];
 const W_MIN = 140, W_MAX = 620, FS_MIN = 18, FS_MAX = 120;
 const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
-const isA4 = () => (store.job?.template_id || "").toUpperCase().startsWith("A4");
+// A4 (giống a4_video_rules.applies ở server): tuyến A4 hoặc template A4. Trước đây chỉ xét template_id bắt đầu bằng "A4",
+// nên template tự đặt tên (vd "temp Việt") tuy là tuyến A4 vẫn bị coi là không-A4 → preview không hiện phụ đề (server đã
+// không cháy phụ đề vào bản nháp A4 vì chờ lớp kéo này). Nay xét cả family / a4_line của job.
+const isA4 = () => {
+  const j = store.job;
+  if (!j) return false;
+  if (j.a4_line) return true;
+  const fam = j.content?.family || j.family;
+  if (fam === "A4") return true;
+  const tid = (j.template_id || "").toUpperCase();
+  return tid === "A4" || tid.startsWith("A4");
+};
 const baseFs = () => SUB_PX[store.job?.settings?.subtitle_size || "md"] || 40;
 
 function offsetAt(t) {
