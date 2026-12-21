@@ -274,6 +274,7 @@ export const api = {
   researchDiscover: (body) => call("/api/research/discover", { method: "POST", body: JSON.stringify(body) }),
   lessonLearn: (family) => call("/api/research/lessons/learn", { method: "POST", body: JSON.stringify({ family }) }),
   lessonTeam: () => call("/api/research/lessons/team", { method: "POST" }),
+  lessonResults: () => call("/api/research/lessons/results", { method: "POST" }),
   lessonRead: (family) => call("/api/research/lessons/read", { method: "POST", body: JSON.stringify({ family }) }),
   lessonEdit: (id, body) => call(`/api/research/lessons/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) }),
   lessonRemove: (id) => call(`/api/research/lessons/${encodeURIComponent(id)}`, { method: "DELETE" }),

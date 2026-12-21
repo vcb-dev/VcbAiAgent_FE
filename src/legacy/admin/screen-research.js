@@ -450,8 +450,9 @@ export async function render(view, ctx) {
       if (t.hasAttribute("data-taste")) {
         const on = t.getAttribute("aria-checked") !== "true";
         d.settings = await api.researchSettings({ taste: on }); d = await api.research(); paint();
-        toast(on ? "Gợi ý Hôm nay đã xếp theo gu của đội" : "Gợi ý Hôm nay không xét gu của đội nữa"); return;
+        toast(on ? "Gợi ý Hôm nay đã xếp theo gu và kết quả của đội" : "Gợi ý Hôm nay không xét gu và kết quả của đội nữa"); return;
       }
+      if (t.hasAttribute("data-lres")) { t.disabled = true; await api.lessonResults(); toast("AI đang so các bài HuyK đã đăng"); d = await api.research(); paint(); watch(); return; }
       if (t.hasAttribute("data-lteam")) { t.disabled = true; await api.lessonTeam(); toast("AI đang xem các lần đội chọn và sửa bài"); d = await api.research(); paint(); watch(); return; }
       if (t.dataset.llearn || t.dataset.lread) {
         t.disabled = true;

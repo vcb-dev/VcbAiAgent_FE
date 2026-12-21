@@ -217,7 +217,7 @@ export function peekView(d, v, st, order) {
         <span class="small muted">${esc(v.channel_name || "")} · ${(PF[v.platform] || [0, 0, ""])[2]} · ${when(v)}${v.duration ? ` · ${dur(v.duration)}` : ""}</span>
         <div class="rs-met">${[["Lượt xem", v.views], ["Thích", v.likes], ["Bình luận", v.comments], ["Chia sẻ", v.shares]].map(([l, x]) => `<div><small>${l}</small><b class="mono">${k(x)}</b></div>`).join("")}</div>
         ${v.x && v.channel_median ? `<span class="small">Gấp <b>${v.x >= 100 ? "hơn 100" : String(v.x).replace(".", ",")} lần</b> mức thường của kênh (${k(v.channel_median)} ${unit(v)})${v.x_age ? `, gấp <b>${String(v.x_age).replace(".", ",")} lần</b> video cùng độ tuổi` : ""}.${few ? ` <span style="color:var(--warn)">Kênh mới có ${v.base_n || 0} video nên số này chỉ để tham khảo.</span>` : ""}</span>` : ""}</div></section>
-      <section class="rs-psec"><h3>Đà tăng</h3>${spark(v)}</section>
+      <section class="rs-psec"><h3>Đà tăng</h3>${spark(v)}</section>${postedBox(v)}
       <section class="rs-psec"><h3>Vì sao video này giữ được người xem</h3>${s && j.kind === "make" && j.state === "error" ? `<p class="small" style="color:var(--bad)">Viết bài bị lỗi: ${esc(j.error || "")} Bấm “Làm bài này” để thử lại.</p>` : ""}${s ? `<p>${esc(s.mechanism || "")}</p><ul class="rs-whys">${(s.whys || []).map((w) => `<li>${esc(w)}</li>`).join("")}</ul>
           <details data-k="beats"><summary>Cấu trúc theo giây</summary>${(s.beats || []).map((b) => `<div class="rs-beat"><span class="mono small muted">${esc(b.t)}</span><span class="rs-role">${esc(b.role)}</span><span>${esc(b.text)}</span></div>`).join("")}</details>`
         : `<p class="small muted">${j.kind === "script" && working(j) ? `${esc(j.step || "Đang chờ")}…` : j.state === "error" ? `<span style="color:var(--bad)">Lỗi: ${esc(j.error || "")}</span>` : "Chưa đọc kịch bản. Bấm “Làm bài này” để đọc rồi viết luôn, hoặc chỉ đọc để xem trước."}</p><span class="rs-foot"><button class="btn sm" type="button" data-read="${esc(v.key)}" ${working(j) ? "disabled" : ""}>Chỉ đọc kịch bản</button></span>`}</section>
@@ -282,9 +282,9 @@ function lessonCard(d, l, st, first) {
   const vs = l.videos.map((key) => d.videos.find((v) => v.key === key)).filter(Boolean), off = st.lbusy ? "disabled" : "";
   const b = (s, label, cls = "") => `<button class="btn ${cls}" type="button" data-lstate="${s}" data-id="${esc(l.id)}" ${off}>${label}</button>`;
   const edit = `<button class="btn" type="button" data-ledit="${esc(l.id)}" ${off}>Sửa</button>`;
-  return `<article class="box rs-ls ${l.state}"><div class="rs-lb"><div class="rs-tags">${l.family ? fam(l.family) : '<span class="rs-tag">Mọi tuyến</span>'}<span class="rs-tag">${esc(d.lessons.areas[l.area] || "")}</span>${l.manual ? '<span class="rs-tag">Đội tự thêm</span>' : ""}${l.src === "doi" ? '<span class="rs-tag">Từ lựa chọn của đội</span>' : ""}</div>
+  return `<article class="box rs-ls ${l.state}"><div class="rs-lb"><div class="rs-tags">${l.family ? fam(l.family) : '<span class="rs-tag">Mọi tuyến</span>'}<span class="rs-tag">${esc(d.lessons.areas[l.area] || "")}</span>${l.manual ? '<span class="rs-tag">Đội tự thêm</span>' : ""}${l.src === "doi" ? '<span class="rs-tag">Từ lựa chọn của đội</span>' : ""}${l.src === "ket-qua" ? '<span class="rs-tag">Từ kết quả đăng</span>' : ""}</div>
       <h3>${esc(l.text)}</h3>${l.how ? `<p class="small"><span class="muted">Cách làm:</span> ${esc(l.how)}</p>` : ""}
-      <span class="small muted">${[l.n && l.src === "doi" ? `Thấy ở ${l.n} lần đội chọn, chê hoặc sửa bài` : l.n ? `Thấy ở ${l.n} video win của ${l.channels} kênh${l.channels < 2 ? ", chưa thấy ở kênh khác" : ""}${vs.length < l.n ? `, ${vs.length ? `còn xem được ${vs.length}` : "nay không còn xem được"} vì kênh đã bỏ theo dõi` : ""}` : "", l.used ? `${l.n ? "đã" : "Đã"} dùng ở ${l.used} bài “Làm bài này”` : "", l.by ? `${l.by} cập nhật ${ago(l.edited)}` : ""].filter(Boolean).map(esc).join(" · ")}</span>${l.idle ? `<span class="small rs-idle">Chưa tới lượt dùng: mỗi bài viết chỉ nhận tối đa ${d.lessons.max} bài học, ưu tiên bài đội tự thêm, rồi bài rút từ lựa chọn của đội, rồi bài có nhiều bằng chứng. Ngừng dùng bớt bài khác nếu bạn muốn dùng bài này.</span>` : ""}</div>
+      <span class="small muted">${[l.n && l.src === "doi" ? `Thấy ở ${l.n} lần đội chọn, chê hoặc sửa bài` : l.n && l.src === "ket-qua" ? `Thấy ở ${l.n} bài HuyK đã đăng` : l.n ? `Thấy ở ${l.n} video win của ${l.channels} kênh${l.channels < 2 ? ", chưa thấy ở kênh khác" : ""}${vs.length < l.n ? `, ${vs.length ? `còn xem được ${vs.length}` : "nay không còn xem được"} vì kênh đã bỏ theo dõi` : ""}` : "", l.used ? `${l.n ? "đã" : "Đã"} dùng ở ${l.used} bài “Làm bài này”` : "", l.by ? `${l.by} cập nhật ${ago(l.edited)}` : ""].filter(Boolean).map(esc).join(" · ")}</span>${l.idle ? `<span class="small rs-idle">Chưa tới lượt dùng: mỗi bài viết chỉ nhận tối đa ${d.lessons.max} bài học, ưu tiên bài đội tự thêm, rồi bài rút từ kết quả đăng, từ lựa chọn của đội, rồi bài có nhiều bằng chứng. Ngừng dùng bớt bài khác nếu bạn muốn dùng bài này.</span>` : ""}</div>
     ${vs.length ? `<div class="rs-lv" role="group" aria-label="Video làm bằng chứng">${vs.slice(0, 5).map((v) => `<button type="button" class="rs-mth" data-peek="${esc(v.key)}" title="${esc(hookOf(v))}" aria-label="Xem: ${esc(hookOf(v))}">${cov(v)}</button>`).join("")}${vs.length > 5 ? `<span class="small muted">+${vs.length - 5}</span>` : ""}</div>` : ""}
     <div class="rs-foot">${l.state === "new" ? b("on", "Duyệt, cho AI dùng", first ? "pri" : "") + edit + b("off", "Bỏ", "ghost") : l.state === "on" ? edit + b("off", "Ngừng dùng", "ghost")
       : b("on", "Dùng lại") + `<button class="btn ghost" type="button" data-ldel="${esc(l.id)}" ${off}>Xoá hẳn</button>`}</div></article>`;
@@ -300,13 +300,39 @@ function teamBox(d, L) {
     : !ready ? `Đội mới lưu hoặc chê ${M.cases} lần, cần thêm ${M.min - M.cases} lần nữa (lưu một bản hoặc chê cả ba bản ở “Làm bài này”)` : !M.at ? "Đủ để rút bài học"
       : `${j.step && j.state === "done" ? `${esc(j.step)} · rút` : "Rút"} ${esc(ago(M.at))}${M.fresh ? `, có thêm ${M.fresh} lần mới` : ", chưa có lần mới"}`;
   return `<section class="box rs-lsrc rs-team"><h2>Học từ lựa chọn của đội</h2>
-    <div class="rs-lt"><div class="rs-lb"><b>Xếp gợi ý “Hôm nay” theo gu của đội</b><span class="small muted">Video thuộc chủ đề, kênh đội hay chọn được đẩy lên, hay bỏ qua thì xuống dưới, kèm lý do. Tính từ “Để dành”, “Làm bài này”, “Bỏ qua” trong 120 ngày; không dùng AI.</span>${gu}</div>
-      <button type="button" class="switch" role="switch" aria-checked="${on}" data-taste aria-label="Xếp gợi ý Hôm nay theo gu của đội"></button></div>
+    <div class="rs-lt"><div class="rs-lb"><b>Xếp gợi ý “Hôm nay” theo gu và kết quả của đội</b><span class="small muted">Video thuộc chủ đề, kênh đội hay chọn, hoặc bài HuyK làm theo đã lên tốt, được đẩy lên; ngược lại thì xuống dưới, kèm lý do. Tính từ “Để dành”, “Làm bài này”, “Bỏ qua” trong 120 ngày và từ bài đã đăng đủ 3 ngày; không dùng AI.</span>${gu}</div>
+      <button type="button" class="switch" role="switch" aria-checked="${on}" data-taste aria-label="Xếp gợi ý Hôm nay theo gu và kết quả của đội"></button></div>
     ${M ? `<div class="rs-lt"><div class="rs-lb"><b>Bản đội chọn, chê và sửa</b><span class="small">Đã lưu <b class="mono">${M.saved}</b> bản${M.edited ? `, sửa lại <b class="mono">${M.edited}</b> bài sau khi lưu` : ""} · chê cả ba bản <b class="mono">${M.rewrite}</b> lần</span>
         ${M.angles.length ? `<div class="rs-on"><span class="small muted">Góc được chọn:</span>${M.angles.map((a) => `<span class="chip" title="${esc(`${a.angle}: được chọn ${a.chose} trong ${a.shown} lần đưa ra`)}"><span>${esc(a.angle)}</span><b class="mono">${a.chose}/${a.shown}</b></span>`).join("")}</div>` : ""}
         <span class="small muted rs-lsay">${say}</span></div>
       <button class="btn sm ${go ? "pri" : ""}" type="button" data-lteam ${!ready || run || none ? "disabled" : ""} ${none ? 'title="Chưa có lần chọn, chê hay sửa bài mới từ lần rút trước"' : ""}>${M.at ? "Rút lại" : "Rút bài học"}</button></div>` : ""}
     <p class="small muted">AI xem bản đội giữ, bản bị chê và câu đội sửa trong Kho content, rồi đề xuất bài học vào mục Chờ duyệt bên dưới. Mỗi lần rút có tính phí AI. Không tính tuyến A4.</p></section>`;
+}
+const PFN = { tiktok: "TikTok", facebook: "Facebook", instagram: "Instagram", youtube: "YouTube" };
+const pts = (n) => `<b class="mono rs-pt ${n >= 60 ? "up" : n <= 40 ? "down" : ""}">${Math.round(n)}</b>`;
+function resultBox(d, L) {
+  const R = L.results, j = (d.jobs || {})["lesson:ket-qua"] || {}, run = working(j);
+  if (!R) return `<section class="box rs-lsrc rs-res"><h2>Học từ kết quả khi đăng</h2><p class="small muted">Chưa đọc được số liệu bài đã đăng. Tải lại trang sau ít phút.</p></section>`;
+  const ready = R.mature >= R.min, go = ready && (R.fresh > 0 || !R.at), none = ready && R.at && !R.fresh;
+  const say = run ? `<span class="run">${esc(j.step || "Đang chờ")}…</span>` : j.state === "error" ? `<span style="color:var(--bad)">Lỗi: ${esc(j.error || "")}</span>`
+    : !ready ? `Có ${R.mature} bài đã đăng đủ ${R.hours / 24} ngày, cần thêm ${R.min - R.mature} bài nữa để so được kiểu nào lên tốt` : !R.at ? "Đủ để rút bài học"
+      : `${j.step && j.state === "done" ? `${esc(j.step)} · rút` : "Rút"} ${esc(ago(R.at))}${R.fresh ? `, có thêm ${R.fresh} bài mới` : ", chưa có bài mới"}`;
+  const grp = (r) => `<span class="chip" title="${esc(`${r.dim_label} · ${r.label}: trung bình ${Math.round(r.avg)} điểm, ${r.n} bài (50 = mức thường của kênh HuyK)`)}"><span>${esc(r.dim_label)}: ${esc(r.label)}</span>${pts(r.avg)}<span class="muted">· ${r.n} bài</span></span>`;
+  const one = (x) => `<li><button type="button" class="rs-rl" data-peek="${esc(x.key)}" title="Xem video gốc"><span class="rs-rt">${fam(x.family)} ${esc(x.title || "Không tên")}</span><span class="small muted">Theo: ${esc(x.src_title || "video đã bỏ")}${x.angle ? ` · góc ${esc(x.angle)}` : ""}</span></button>
+      <span class="small mono">${k(x.views)} lượt xem · ${esc(PFN[x.platform] || x.platform || "")}</span><span class="small">${x.mature ? pts(x.score) + " điểm" : `<span class="muted">mới đăng ${esc(ago(x.at))}, số còn tăng</span>`}</span></li>`;
+  return `<section class="box rs-lsrc rs-res"><h2>Học từ kết quả khi đăng</h2>
+    ${R.stale ? '<div class="rs-al">Chưa đọc được số liệu mới của bài đã đăng, đang xem bản gần nhất.</div>' : ""}
+    <div class="rs-lt"><div class="rs-lb"><b>Bài HuyK làm theo video đối thủ</b><span class="small">${R.n ? `Đã đăng <b class="mono">${R.n}</b> bài${R.mature < R.n ? `, <b class="mono">${R.mature}</b> bài đủ ${R.hours / 24} ngày` : ""}${R.avg != null ? ` · trung bình ${pts(R.avg)} điểm (50 = mức thường của kênh HuyK)` : ""}` : "Chưa có bài nào làm từ màn này được đăng qua hàng đợi đăng."}</span>
+        ${R.groups.length ? `<div class="rs-on">${R.groups.map(grp).join("")}</div>` : R.mature ? `<span class="small muted">Mỗi góc viết, kênh gốc, chủ đề cần ít nhất ${R.group_min} bài đủ ngày thì mới so được.</span>` : ""}
+        <span class="small muted rs-lsay">${say}</span></div>
+      <button class="btn sm ${go ? "pri" : ""}" type="button" data-lres ${!ready || run || none ? "disabled" : ""} ${none ? 'title="Chưa có bài đăng mới đủ ngày từ lần rút trước"' : ""}>${R.at ? "Rút lại" : "Rút bài học"}</button></div>
+    ${R.recent.length ? `<details class="rs-lg" data-k="lres"><summary>Bài đã đăng gần đây <span class="mono muted">${R.recent.length}</span></summary><ul class="rs-rlist">${R.recent.map(one).join("")}</ul></details>` : ""}
+    <p class="small muted">Số liệu lấy từ Đăng &amp; hiệu quả: điểm 0–100 so với mức thường của chính kênh HuyK trên nền tảng đó. Chỉ tính bài đăng qua hàng đợi đăng; video đăng tay ngoài hệ thống (kể cả bản A5 bàn giao CapCut) chưa nối được. Không tính tuyến A4. Rút bài học có tính phí AI.</p></section>`;
+}
+export function postedBox(v) {
+  if (!v.posted?.length) return "";
+  return `<section class="rs-psec"><h3>Bài HuyK đã đăng từ video này</h3><ul class="rs-rlist">${v.posted.map((x) => `<li><span class="rs-rt">${x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title || "Không tên")}</a>` : esc(x.title || "Không tên")}</span>
+    <span class="small mono">${k(x.views)} lượt xem · ${esc(PFN[x.platform] || x.platform || "")}</span><span class="small">${x.mature ? `${pts(x.score)} điểm <span class="muted">(50 = mức thường của kênh HuyK)</span>` : `<span class="muted">mới đăng ${esc(ago(x.at))}, số còn tăng</span>`}</span></li>`).join("")}</ul></section>`;
 }
 export function lessonsView(d, st) {
   const L = d.lessons;
@@ -327,6 +353,7 @@ export function lessonsView(d, st) {
   return `<div class="page rs">${alerts(d)}${L.stale ? '<div class="rs-al">Chưa kết nối được nơi lưu sổ bài học. Đang xem bản gần nhất, tạm thời chưa sửa được.</div>' : ""}<p class="rs-lead">AI so các video win (video vượt hẳn mức thường của chính kênh đó) để tìm cách làm lặp lại. <b>Bài học chỉ được dùng sau khi bạn duyệt</b>, khi đó AI áp dụng ở “Làm bài này” và ở Kho content.</p>
     <section class="box rs-lsrc"><h2>Rút bài học theo tuyến</h2>${fams.map(row).join("")}<p class="small muted">Đọc kịch bản và rút bài học đều dùng AI, có tính phí; chỉ chạy khi bạn bấm. Sổ này không áp dụng cho tuyến A4. Với tuyến A2, sổ áp dụng ở “Làm bài này”, còn Kho content thường không dùng.</p></section>
     ${teamBox(d, L)}
+    ${resultBox(d, L)}
     <section class="rs-bar"><div class="seg" role="group" aria-label="Tuyến">${[["", "Mọi tuyến"], ...fams.map(([f]) => [f, f])].map(([v, l]) => `<button type="button" aria-pressed="${st.lfam === v}" data-lfam="${v}">${l}</button>`).join("")}</div>
       <span class="sp"></span><button class="btn" type="button" data-ledit="new" ${st.lbusy ? "disabled" : ""}>Thêm bài học của đội</button></section>
     ${loose ? lessonForm(L, f, st.lbusy) : ""}

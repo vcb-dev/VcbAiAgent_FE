@@ -1648,3 +1648,11 @@ button.tline { cursor: pointer; } button.tline.on { background: var(--accent-sof
 }
 .rs-team .rs-on .chip { cursor: default; min-width: 0; } .rs-team .rs-on .chip:hover { color: var(--muted); background: var(--chip-bg); }
 .rs-team .rs-on .chip > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .rs-team .rs-on .chip > b { flex: none; }
+.rs-res .rs-on .chip { cursor: default; min-width: 0; } .rs-res .rs-on .chip:hover { color: var(--muted); background: var(--chip-bg); }
+.rs-res .rs-on .chip > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .rs-res .rs-on .chip > b, .rs-res .rs-on .chip > .muted { flex: none; }
+.rs-pt.up { color: var(--ok); } .rs-pt.down { color: var(--bad); }
+.rs-rlist { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.rs-rlist li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 4px 12px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); }
+.rs-rl { all: unset; cursor: pointer; display: grid; gap: 2px; min-width: 0; } .rs-rl:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.rs-rt, .rs-rl .small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: anywhere; }
+@media (max-width: 640px) { .rs-rlist li { grid-template-columns: minmax(0, 1fr); } }
