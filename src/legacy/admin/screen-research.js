@@ -447,6 +447,12 @@ export async function render(view, ctx) {
       if (t.hasAttribute("data-lcancel")) { if (lessonDirty() && !confirm("Bỏ phần đang gõ?")) return; const id = st.lform?.id; st.lform = null; paint(); el.querySelector(`[data-ledit="${id}"]`)?.focus({ preventScroll: true }); return; }
       if (t.dataset.lstate) { if (e.detail > 1) return; const on = t.dataset.lstate === "on"; await lesson(t.dataset.id, () => api.lessonEdit(t.dataset.id, { state: t.dataset.lstate, was: { state: d.lessons.items.find((x) => x.id === t.dataset.id)?.state || "" } }), on ? "Đã duyệt, AI sẽ áp dụng từ bài viết tới" : "AI không dùng bài học này nữa"); return; }
       if (t.dataset.ldel) { if (confirm("Xoá hẳn bài học này? Sau này AI có thể đề xuất lại điều tương tự.")) await lesson(t.dataset.ldel, () => api.lessonRemove(t.dataset.ldel), "Đã xoá bài học"); return; }
+      if (t.hasAttribute("data-taste")) {
+        const on = t.getAttribute("aria-checked") !== "true";
+        d.settings = await api.researchSettings({ taste: on }); d = await api.research(); paint();
+        toast(on ? "Gợi ý Hôm nay đã xếp theo gu của đội" : "Gợi ý Hôm nay không xét gu của đội nữa"); return;
+      }
+      if (t.hasAttribute("data-lteam")) { t.disabled = true; await api.lessonTeam(); toast("AI đang xem các lần đội chọn và sửa bài"); d = await api.research(); paint(); watch(); return; }
       if (t.dataset.llearn || t.dataset.lread) {
         t.disabled = true;
         const x = t.dataset.llearn ? await api.lessonLearn(t.dataset.llearn) : await api.lessonRead(t.dataset.lread);
