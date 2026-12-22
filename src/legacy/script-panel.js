@@ -330,9 +330,9 @@ function pickContent(id) {
       $("template-select").dispatchEvent(new Event("change"));
     }
     const cur = selectedTemplate();
-    const a4 = c.family === "A4" && cur && (isA1Template(cur) || isA5Template(cur))
+    const a4 = c.family === "A4" && cur && isA5Template(cur)
       && (store.boot?.templates || []).find((t) => (t.lines || []).includes("A4"));
-    if (a4) {                                               // bài A4 mở sau bài A1 / A5: về template A4, dựng đúng tuyến A4
+    if (a4) {                                               // bài A4 mở sau bài A5: về template A4 (template A1 giữ như main)
       $("template-select").value = a4.id;
       $("template-select").dispatchEvent(new Event("change"));
     }
