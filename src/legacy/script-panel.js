@@ -297,7 +297,8 @@ async function applyLang() {
       const tr = await api.contentTranslation(c.id, lang);   // same language: the script without the self-intro line
       if (seq !== st.trSeq) return;
       $("script-input").value = tr.script;
-      $("content-meta").innerHTML = `${same ? "" : `<b>${esc(tr.title)}</b> · `}${esc(c.topic)}${c.kind ? ` · dùng chung mọi ${esc(c.kind)}` : ""}`;
+      $("content-meta").innerHTML = `${same ? "" : `<b>${esc(tr.title)}</b> · `}${esc(c.topic)}${c.kind ? ` · dùng chung mọi ${esc(c.kind)}` : ""}`
+        + a5MetaTail(c);
     } catch (err) {
       if (seq !== st.trSeq) return;
       $("script-input").value = c.script;
@@ -318,20 +319,32 @@ function pickContent(id) {
     if (c.sku && store.boot.products.some((p) => p.sku === c.sku)) $("product-select").value = c.sku;
     $("content-meta").innerHTML = `${esc(c.topic)}${c.kind ? ` · dùng chung mọi ${esc(c.kind)}` : ""}`
       + (c.format === "remix" ? ` · viết lại từ video Kho${c.remix?.lines ? `, ${c.remix.lines_matched || 0}/${c.remix.lines} câu chiếu đoạn video gốc` : ""}` : "")
-      + (c.family === "A5" && A5_KHUON_TEN[a5Khuon(c)] ? ` · khuôn ${A5_KHUON_TEN[a5Khuon(c)]}` : "");
+      + a5MetaTail(c);
     $("content-fam").innerHTML = `<span class="fam ${esc(c.family)}">${esc(c.family)}</span>`;
     const a1 = c.family === "A1" && (store.boot?.templates || []).find((t) => isA1Template(t) && !needsProduct(t));
     if (a1 && !isA1Template(selectedTemplate())) {         // A1 script: open on the A1 template, not A4's
       $("template-select").value = a1.id;
       $("template-select").dispatchEvent(new Event("change"));
     }
-    const a5s = c.family === "A5" ? (store.boot?.templates || []).filter((t) => isA5Template(t)) : [];
-    const own = a5s.find((t) => t.id === A5_KHUON_TPL[a5Khuon(c)]);
-    const a5 = own || a5s[0];
-    // bài A5: mở trên template của khuôn bài (6 khuôn, 22/12/2026); bài chưa có khuôn: template A5 đầu tiên, không phải A4
-    if (a5 && (!isA5Template(selectedTemplate()) || (own && selectedTemplate()?.id !== own.id))) {
-      $("template-select").value = a5.id;
+    // bài A5: mở trên template của khuôn bài (6 khuôn, 22/12/2026); bài chưa có khuôn: template A5 đầu tiên, không phải
+    // A4. Template A5 người dùng tự chọn được giữ khi bài chưa có khuôn; template A5 máy tự đặt (st.autoA5) thì không.
+    const pre = selectedTemplate();
+    const autoA5 = !!pre && pre.id === st.autoA5 && isA5Template(pre);
+    if (c.family === "A5") {
+      const a5s = (store.boot?.templates || []).filter((t) => isA5Template(t));
+      const own = a5s.find((t) => t.id === A5_KHUON_TPL[a5Khuon(c)]);
+      const a5 = own || (!isA5Template(pre) || autoA5 ? a5s[0] : null);
+      if (a5 && a5.id !== pre?.id) {
+        if (!isA5Template(pre)) st.beforeA5 = $("template-select").value;
+        $("template-select").value = a5.id;
+        $("template-select").dispatchEvent(new Event("change"));
+        st.autoA5 = a5.id;
+      }
+    } else if (autoA5 && c.family !== "A1" && c.family !== "A4"
+               && [...$("template-select").options].some((o) => o.value === st.beforeA5)) {
+      $("template-select").value = st.beforeA5;           // bài A2 / A3 mở sau bài A5: về template đang chọn trước đó
       $("template-select").dispatchEvent(new Event("change"));
+      st.autoA5 = "";
     }
     const cur = selectedTemplate();
     const a4 = c.family === "A4" && cur && isA5Template(cur)
@@ -472,6 +485,8 @@ const A5_KHUON_TPL = { hoi_dap: "A5_HOI_DAP", chuyen_khach: "A5_CHUYEN_KHACH", s
 const a5Khuon = (c) => c?.khuon || c?.gen_meta?.khuon || "";
 const A5_KHUON_TEN = { hoi_dap: "Hỏi–đáp", chuyen_khach: "Chuyện khách", su_co: "Sự cố", nghe: "Nghề",
   van_hoa: "Thương hiệu / văn hoá", boc_phot: "Thử thật giả" };
+// Nhãn khuôn A5 cuối dòng thông tin bài: pickContent lẫn applyLang (ghi lại dòng này khi có lời theo ngôn ngữ) đều gắn.
+const a5MetaTail = (c) => (c.family === "A5" && A5_KHUON_TEN[a5Khuon(c)] ? ` · khuôn ${A5_KHUON_TEN[a5Khuon(c)]}` : "");
 const PRODUCT_BLOCKS = new Set(["product_hero", "product_final", "craft"]);
 const needsProduct = (t) => (t?.sequence || []).some((b) => PRODUCT_BLOCKS.has(b.role));   // e.g. A1 · Sản phẩm độc đáo
 function lineOf() {
@@ -1235,7 +1250,7 @@ export async function initScriptPanel(signal) {
   contentOptions();
   $("script-input").addEventListener("input", paintVoice);
   $("product-select").addEventListener("change", () => { showSteps(); });
-  $("template-select").addEventListener("change", () => { st.a4 = null; showSteps(); });
+  $("template-select").addEventListener("change", (e) => { st.a4 = null; if (e.isTrusted) st.autoA5 = ""; showSteps(); });
   $("a4-route").addEventListener("change", onA4Change);
   $("a4-route").addEventListener("click", onA4Click);
   $("a2-opts").addEventListener("change", (e) => {
