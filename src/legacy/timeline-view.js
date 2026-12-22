@@ -472,14 +472,16 @@ async function openIllusMenu(job, partId) {
       <span class="ill-st"><b>Kho ảnh / video</b><small>cùng chủ đề / main topic, tên thư mục / file khớp câu</small></span>
       <div class="ill-grid">${d.store.map((x, i) => tile(x, i, "store")).join("") || '<small class="ill-empty">Kho chưa có hình khớp cảnh này</small>'}</div></div>` : "";
   if (running) followCrawl(job.id, partId);
+  // A5 (chủ tuyến 22/12/2026): chỉ hình thật — không Kho Minh hoạ AI, không vẽ ảnh AI
+  const noAi = job.family === "A5";
   menu.querySelector(".ill-body").innerHTML = `<div class="ill-scroll">${a2Html}
-      <div class="ill-sec"><span class="ill-st"><b>Kho Minh hoạ AI${d.topic ? " · " + esc(d.topic) : ""}</b><small>${d.topic ? "khớp chủ đề" : "chưa có chủ đề khớp · ảnh mới nhất"}</small></span>
-        <div class="ill-grid">${d.kho.map((x, i) => tile(x, i, "kho")).join("") || '<small class="ill-empty">Kho Minh hoạ AI chưa có ảnh</small>'}</div></div>
+      ${noAi ? "" : `<div class="ill-sec"><span class="ill-st"><b>Kho Minh hoạ AI${d.topic ? " · " + esc(d.topic) : ""}</b><small>${d.topic ? "khớp chủ đề" : "chưa có chủ đề khớp · ảnh mới nhất"}</small></span>
+        <div class="ill-grid">${d.kho.map((x, i) => tile(x, i, "kho")).join("") || '<small class="ill-empty">Kho Minh hoạ AI chưa có ảnh</small>'}</div></div>`}
       <div class="ill-sec"><span class="ill-st"><b>Hình trên mạng AI đã tìm</b><small>xếp theo độ khớp</small></span>
         <div class="ill-grid">${d.web.map((x, i) => tile(x, i, "web")).join("") || '<small class="ill-empty">Chưa có · bấm “Tìm thêm trên mạng”</small>'}</div></div></div>
-    <div class="ill-gen"><div class="ill-genrow"><input id="ill-prompt" class="ill-in" aria-label="Mô tả ảnh AI" value="${esc(see)}" placeholder="Mô tả ảnh cần vẽ (để trống: AI tự đọc câu thoại)">
-      <button type="button" class="export-btn" data-gen>✦ Tạo ảnh AI</button></div>
-      <span class="ill-foot"><small>Ảnh AI Gemini ~1.000đ · không bản quyền</small><button type="button" class="ill-link" data-more>Tìm thêm trên mạng / dán link…</button></span></div>`;
+    <div class="ill-gen">${noAi ? "" : `<div class="ill-genrow"><input id="ill-prompt" class="ill-in" aria-label="Mô tả ảnh AI" value="${esc(see)}" placeholder="Mô tả ảnh cần vẽ (để trống: AI tự đọc câu thoại)">
+      <button type="button" class="export-btn" data-gen>✦ Tạo ảnh AI</button></div>`}
+      <span class="ill-foot"><small>${noAi ? "Video A5 chỉ dùng hình thật (web, Kho, video cào về)" : "Ảnh AI Gemini ~1.000đ · không bản quyền"}</small><button type="button" class="ill-link" data-more>Tìm thêm trên mạng / dán link…</button></span></div>`;
   placeMenu();
   const fill = (clipId, label) => { closeSourceMenu(); run(label || "Đang thay hình", () => api.fill(job.id, partId, clipId)); };
   menu.addEventListener("click", async (e) => {
