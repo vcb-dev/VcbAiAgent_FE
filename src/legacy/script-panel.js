@@ -324,6 +324,11 @@ function pickContent(id) {
       $("template-select").value = a1.id;
       $("template-select").dispatchEvent(new Event("change"));
     }
+    const a5 = c.family === "A5" && (store.boot?.templates || []).find((t) => isA5Template(t));
+    if (a5 && !isA5Template(selectedTemplate())) {         // bài A5: mở trên template A5, không phải A4 (khung chế tác)
+      $("template-select").value = a5.id;
+      $("template-select").dispatchEvent(new Event("change"));
+    }
     paintContentDur();
   } else {
     $("script-input").value = "";
@@ -447,12 +452,15 @@ function selectedTemplate() {
 // Tuyến of the build. An A1 template (or an A1 script before a template is picked) builds on the A1 line: one line of
 // voice per block, the ⟲ blocks repeat until the voice ends, pictures found for the lines — not the A4 slot editor.
 const isA1Template = (t) => (t?.lines || []).includes("A1") && !(t?.lines || []).includes("A4");
+// A5 Hero tổng hợp (22/12/2026): template riêng của tuyến A5, dựng như A1 (mỗi câu một cảnh, hình minh hoạ theo câu),
+// không qua ô chế tác của A4.
+const isA5Template = (t) => (t?.lines || []).includes("A5") && !(t?.lines || []).includes("A4");
 const PRODUCT_BLOCKS = new Set(["product_hero", "product_final", "craft"]);
 const needsProduct = (t) => (t?.sequence || []).some((b) => PRODUCT_BLOCKS.has(b.role));   // e.g. A1 · Sản phẩm độc đáo
 function lineOf() {
   const tpl = selectedTemplate();
-  if (tpl) return isA1Template(tpl) ? "A1" : "A4";
-  return st.content?.family === "A1" ? "A1" : "A4";
+  if (tpl) return isA1Template(tpl) ? "A1" : isA5Template(tpl) ? "A5" : "A4";
+  return st.content?.family === "A1" ? "A1" : st.content?.family === "A5" ? "A5" : "A4";
 }
 
 const BLOCK_NAME = { hook: "Hook", huyk_talk: "HuyK", content_illustration: "Minh hoạ", outro: "Outro", craft: "Chế tác",
@@ -462,7 +470,10 @@ function paintA1(root, tpl) {
   const seq = tpl.sequence || [];
   const withProduct = needsProduct(tpl);
   const missing = withProduct && !productOf();
-  root.innerHTML = `<div class="hint">Theo template <b>${esc(tpl.label)}</b> · tuyến A1 · mỗi câu lời là một cảnh, khối ⟲ lặp lần lượt tới hết lời. ${withProduct
+  const a5 = lineOf() === "A5";
+  root.innerHTML = `<div class="hint">Theo template <b>${esc(tpl.label)}</b> · tuyến ${a5 ? "A5" : "A1"} · mỗi câu lời là một cảnh, khối ⟲ lặp lần lượt tới hết lời. ${a5
+      ? "Kịch bản từ Kho content giữ vai từng câu người viết đã đặt. Hình minh hoạ tự tìm theo câu; chế tác chỉ khi gắn mã sản phẩm."
+      : withProduct
       ? "Hình lấy từ footage thật của sản phẩm (cận sản phẩm, chế tác)."
       : "Ảnh minh hoạ tự tìm theo câu, không cần gắn sản phẩm."}</div>${missing ? '<div class="hint warn">Template này cần gắn mã sản phẩm có footage — chọn ở ô sản phẩm phía trên.</div>' : ""}${seq.map((b) => {
     const name = BLOCK_NAME[b.role] || b.role;
@@ -796,7 +807,7 @@ function paintA4() {
     root.innerHTML = `<div class="hint">Chọn template để hiện các cảnh và thời lượng đúng các khối của template.</div>`;
     return;
   }
-  if (lineOf() === "A1" && tpl.sequence?.length) { paintA1(root, tpl); return; }
+  if ((lineOf() === "A1" || lineOf() === "A5") && tpl.sequence?.length) { paintA1(root, tpl); return; }
   if (!draft) {
     root.innerHTML = `<div class="hint">Template này chưa có trình tự cảnh.</div>`;
     return;
@@ -1261,7 +1272,7 @@ export async function initScriptPanel(signal) {
       settings: { ...(store.draftSettings || {}), ...(voiceId ? { voice_id: voiceId } : {}) },
       // fast 360p draft while editing; HD from the Xuất menu. A1 is built on pictures found for its lines.
       // A1 bản tin: AI pictures follow its own rules (data/a1-news.json → hinh → anh_minh_hoa → anh_ai)
-      preview: true, web_search: line === "A1", ai_images: st.content?.format === "ban_tin" ? null : false });
+      preview: true, web_search: line === "A1" || line === "A5", ai_images: st.content?.format === "ban_tin" ? null : false });
   });
   paintScriptAudio();
   api.content({ take: 500, lite: false }).then((lib) => {

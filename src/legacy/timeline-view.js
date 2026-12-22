@@ -325,6 +325,7 @@ function placeMenu() {
 }
 
 const ILLUS_FAMS = ["A1", "A2", "A3"];
+const A5_FOOTAGE_ROLES = new Set(["craft", "product_hero", "product_final"]);
 
 // ---- Tuyến A2: trạng thái footage từng cảnh + cào thêm video trên VCBI (người dùng bấm, tốn phí TikHub) ----
 const A2_ST = { ok: "Cảnh đạt", weak: "Hình chưa khớp lắm", missing: "Chưa có hình khớp", ai: "Đang dùng ảnh AI" };
@@ -386,8 +387,9 @@ async function openSourceMenu(job, partId) {
   if (openPid === partId) { closeSourceMenu(); return; }   // second click on the same block closes it
   closeSourceMenu();
   if (store.busy) return;
-  if (ILLUS_FAMS.includes(job.family)) return openIllusMenu(job, partId);
   const part = job.parts.find((p) => p.part_id === partId);
+  // A5 (template A5, 22/12/2026): hình minh hoạ là chính; ô chế tác / thành phẩm của mã gắn bài vẫn chọn footage
+  if (ILLUS_FAMS.includes(job.family) || (job.family === "A5" && !A5_FOOTAGE_ROLES.has(part?.role))) return openIllusMenu(job, partId);
   openPid = partId;
   const menu = document.createElement("div");
   menu.id = "tl-src";
