@@ -329,6 +329,13 @@ function pickContent(id) {
       $("template-select").value = a5.id;
       $("template-select").dispatchEvent(new Event("change"));
     }
+    const cur = selectedTemplate();
+    const a4 = c.family === "A4" && cur && (isA1Template(cur) || isA5Template(cur))
+      && (store.boot?.templates || []).find((t) => (t.lines || []).includes("A4"));
+    if (a4) {                                               // bài A4 mở sau bài A1 / A5: về template A4, dựng đúng tuyến A4
+      $("template-select").value = a4.id;
+      $("template-select").dispatchEvent(new Event("change"));
+    }
     paintContentDur();
   } else {
     $("script-input").value = "";
@@ -454,7 +461,7 @@ function selectedTemplate() {
 const isA1Template = (t) => (t?.lines || []).includes("A1") && !(t?.lines || []).includes("A4");
 // A5 Hero tổng hợp (22/12/2026): template riêng của tuyến A5, dựng như A1 (mỗi câu một cảnh, hình minh hoạ theo câu),
 // không qua ô chế tác của A4.
-const isA5Template = (t) => (t?.lines || []).includes("A5") && !(t?.lines || []).includes("A4");
+const isA5Template = (t) => (t?.lines || []).includes("A5") && !(t?.lines || []).includes("A4") && t?.family !== "A4";
 const PRODUCT_BLOCKS = new Set(["product_hero", "product_final", "craft"]);
 const needsProduct = (t) => (t?.sequence || []).some((b) => PRODUCT_BLOCKS.has(b.role));   // e.g. A1 · Sản phẩm độc đáo
 function lineOf() {
