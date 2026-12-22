@@ -317,15 +317,19 @@ function pickContent(id) {
     applyLang();
     if (c.sku && store.boot.products.some((p) => p.sku === c.sku)) $("product-select").value = c.sku;
     $("content-meta").innerHTML = `${esc(c.topic)}${c.kind ? ` · dùng chung mọi ${esc(c.kind)}` : ""}`
-      + (c.format === "remix" ? ` · viết lại từ video Kho${c.remix?.lines ? `, ${c.remix.lines_matched || 0}/${c.remix.lines} câu chiếu đoạn video gốc` : ""}` : "");
+      + (c.format === "remix" ? ` · viết lại từ video Kho${c.remix?.lines ? `, ${c.remix.lines_matched || 0}/${c.remix.lines} câu chiếu đoạn video gốc` : ""}` : "")
+      + (c.family === "A5" && A5_KHUON_TEN[a5Khuon(c)] ? ` · khuôn ${A5_KHUON_TEN[a5Khuon(c)]}` : "");
     $("content-fam").innerHTML = `<span class="fam ${esc(c.family)}">${esc(c.family)}</span>`;
     const a1 = c.family === "A1" && (store.boot?.templates || []).find((t) => isA1Template(t) && !needsProduct(t));
     if (a1 && !isA1Template(selectedTemplate())) {         // A1 script: open on the A1 template, not A4's
       $("template-select").value = a1.id;
       $("template-select").dispatchEvent(new Event("change"));
     }
-    const a5 = c.family === "A5" && (store.boot?.templates || []).find((t) => isA5Template(t));
-    if (a5 && !isA5Template(selectedTemplate())) {         // bài A5: mở trên template A5, không phải A4 (khung chế tác)
+    const a5s = c.family === "A5" ? (store.boot?.templates || []).filter((t) => isA5Template(t)) : [];
+    const own = a5s.find((t) => t.id === A5_KHUON_TPL[a5Khuon(c)]);
+    const a5 = own || a5s[0];
+    // bài A5: mở trên template của khuôn bài (6 khuôn, 22/12/2026); bài chưa có khuôn: template A5 đầu tiên, không phải A4
+    if (a5 && (!isA5Template(selectedTemplate()) || (own && selectedTemplate()?.id !== own.id))) {
       $("template-select").value = a5.id;
       $("template-select").dispatchEvent(new Event("change"));
     }
@@ -462,6 +466,12 @@ const isA1Template = (t) => (t?.lines || []).includes("A1") && !(t?.lines || [])
 // A5 Hero tổng hợp (22/12/2026): template riêng của tuyến A5, dựng như A1 (mỗi câu một cảnh, hình minh hoạ theo câu),
 // không qua ô chế tác của A4.
 const isA5Template = (t) => (t?.lines || []).includes("A5") && !(t?.lines || []).includes("A4") && t?.family !== "A4";
+// Khuôn kịch bản A5 (máy viết ghi ở gen_meta.khuon) → template của khuôn (AI video_templates.A5_KHUON).
+const A5_KHUON_TPL = { hoi_dap: "A5_HOI_DAP", chuyen_khach: "A5_CHUYEN_KHACH", su_co: "A5_SU_CO", nghe: "A5_NGHE",
+  van_hoa: "A5_VAN_HOA", boc_phot: "A5_BOC_PHOT" };
+const a5Khuon = (c) => c?.khuon || c?.gen_meta?.khuon || "";
+const A5_KHUON_TEN = { hoi_dap: "Hỏi–đáp", chuyen_khach: "Chuyện khách", su_co: "Sự cố", nghe: "Nghề",
+  van_hoa: "Thương hiệu / văn hoá", boc_phot: "Thử thật giả" };
 const PRODUCT_BLOCKS = new Set(["product_hero", "product_final", "craft"]);
 const needsProduct = (t) => (t?.sequence || []).some((b) => PRODUCT_BLOCKS.has(b.role));   // e.g. A1 · Sản phẩm độc đáo
 function lineOf() {
