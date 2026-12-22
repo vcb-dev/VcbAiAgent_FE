@@ -329,7 +329,8 @@ const A5_FOOTAGE_ROLES = new Set(["craft", "product_hero", "product_final"]);
 
 // ---- Tuyến A2: trạng thái footage từng cảnh + cào thêm video trên VCBI (người dùng bấm, tốn phí TikHub) ----
 const A2_ST = { ok: "Cảnh đạt", weak: "Hình chưa khớp lắm", missing: "Chưa có hình khớp", ai: "Đang dùng ảnh AI" };
-const A2_TIER = { kho: "Kho ảnh / video", vcbi: "VCBI", web: "nguồn web", ai: "ảnh AI", huyk: "footage xưởng HuyK" };
+const A2_TIER = { kho: "Kho ảnh / video", vcbi: "VCBI", web: "nguồn web", ai: "ảnh AI", huyk: "footage xưởng HuyK",
+  research: "đoạn video đối thủ" };
 function a2Badge(p) {
   if (p.huyk_overlay?.kieu === "man_hinh") {               // HuyK HeyGen ngồi trước màn hình chiếu hình minh hoạ
     return `<span class="tl-a2 screen" title="HuyK (HeyGen) nhép đúng giọng câu này, ngồi trước màn hình chiếu hình minh hoạ · bấm để đổi hình trên màn hình">HuyK · màn hình</span>`;
@@ -458,7 +459,8 @@ async function openIllusMenu(job, partId) {
   d.store = a2?.store || [];
   const f = a2?.footage || {};
   const running = a2?.crawl?.state === "running";
-  const a2Html = a2 && store.boot?.a2_video_mode !== "claude" ? `<div class="ill-sec"><div class="ill-a2">
+  // A5 (22/12/2026): dựng qua bộ tìm nguồn của A2 (Kho → web + video MXH đã cào), không thuộc chế độ Claude dựng của A2
+  const a2Html = a2 && (job.family === "A5" || store.boot?.a2_video_mode !== "claude") ? `<div class="ill-sec"><div class="ill-a2">
       <span>${esc(A2_ST[f.status] || "Footage theo nội dung")}${f.best ? ` · khớp <b>${f.best}%</b>` : ""}${f.tier ? ` · ${esc(A2_TIER[f.tier] || f.tier)}` : ""}</span>
       <input id="a2-kw" class="ill-in" aria-label="Từ khoá cào thêm trên VCBI" value="${esc((a2.kw?.vi || [])[0] || "")}" placeholder="Từ khoá cào (tiếng Việt)">
       <button type="button" class="export-btn" data-a2crawl ${a2.vcbi && !running ? "" : "disabled"}
