@@ -22,6 +22,11 @@ export function clearSwrCache() {
   } catch { /* ignore */ }
 }
 
+/** Ghi đè cache SWR của một key (sau khi lưu/xoá) để lần render sau không nạp lại bản cũ. */
+export function primeSwr(key, value) {
+  try { sessionStorage.setItem(SWR_PREFIX + key, JSON.stringify(value)); } catch { /* quota */ }
+}
+
 /** Stale-While-Revalidate qua sessionStorage: trả cache ngay khi reload, nền fetch bản mới và gọi onFresh(fresh). */
 export async function swr(key, fetcher, onFresh) {
   let cached = null;

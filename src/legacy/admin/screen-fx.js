@@ -1,7 +1,7 @@
 import { renderTemplates } from './screen-edit-templates.js';
 import { renderFxKho } from './screen-fx-kho.js';
 // FX: Template dựng · Nhạc nền (nghe thử) · Chữ & hiệu ứng (phụ đề, âm thanh, mặc định, quy tắc).
-import { api, appUrl, esc, swr, toast } from "./admin-api.js";
+import { api, appUrl, esc, primeSwr, swr, toast } from "./admin-api.js";
 
 const ROLE_VI = { hook: "Hook", product_hero: "Sản phẩm", product_final: "Hoàn thiện", huyk_talk: "HuyK nói", craft: "Chế tác",
   content_illustration: "Minh họa", outro: "Outro", huyk_silent: "HuyK im", hook_visual: "Hook hình", stock: "Stock" };
@@ -78,6 +78,7 @@ function startEdit(info, id) {
 }
 
 const clampStep = (n) => Math.min(15, Math.max(0.5, Math.round(Number(n) * 10) / 10));
+const clampSec = (n) => Math.min(30, Math.max(0, Math.round(Number(n) * 10) / 10));   // số giây cố định của 1 công đoạn · 0 = tự động theo lời đọc
 function rowHtml(b, i, craftN) {
   const c = (BLK[b.role] || BLK.outro)[1];
   const roleLabel = (k, l) => (k === "craft" ? `Chế tác ${craftN || ""}`.trim() : l);
@@ -88,10 +89,9 @@ function rowHtml(b, i, craftN) {
       <span class="tsp"></span></div>
       ${b.role === "outro" ? "" : `<div class="tblk-flags"><label><input type="checkbox" data-bf="silent" ${b.silent ? "checked" : ""}> không lời</label>
         <label><input type="checkbox" data-bf="loop" ${b.loop ? "checked" : ""}> lặp đến hết</label></div>`}
-      ${""/* TẠM TẮT: ô nhập "Số giây mỗi công đoạn" (voice giờ chia đều ra các công đoạn).
-        b.role === "craft" ? `<label class="tstep"><span class="tstep-lab">Số giây mỗi công đoạn</span>
-        <input type="number" data-bf="step_sec" min="0.5" max="15" step="0.5" value="${Number(b.step_sec) || 1}" aria-label="Số giây mỗi công đoạn của Chế tác ${craftN}">
-        <span>giây</span></label>` : "" */}</div>
+      <label class="tstep"><span class="tstep-lab">Số giây công đoạn <span class="small muted" style="font-weight:400;margin-left:6px">0 = tự động theo lời đọc</span></span>
+        <input type="number" data-bf="sec" min="0" max="30" step="0.5" value="${Number(b.sec) || 0}" aria-label="Số giây của ${esc(roleLabel(b.role, (BLK[b.role] || [b.role])[0]))}">
+        <span>giây</span></label></div>
     <button class="tx" type="button" data-bdel="${i}" aria-label="Bỏ khối">✕</button></div>`;
 }
 
@@ -191,7 +191,7 @@ export async function render(view, ctx) {
     }
   };
   paint();
-  const reload = async () => { info = await api.templates(); ctx.boot.templates = info.templates; paint(); };
+  const reload = async () => { info = await api.templates(); ctx.boot.templates = info.templates; primeSwr("fx", info); paint(); };
   // keep what is typed in the side panel when it re-renders
   const grab = () => {
     if (!draft) return;
@@ -204,9 +204,16 @@ export async function render(view, ctx) {
       const n = Number(inp.value);
       if (b && Number.isFinite(n)) b.step_sec = clampStep(n);
     });
+    el.querySelectorAll("[data-bf='sec']").forEach((inp) => {
+      const b = draft.sequence[Number(inp.closest("[data-bi]")?.dataset.bi)];
+      const n = Number(inp.value);
+      if (b && inp.value !== "" && Number.isFinite(n)) b.sec = clampSec(n);
+    });
     draft.sequence.forEach((b) => { if (b.role === "craft") b.step = null; });
   };
   const redraw = () => { const sc = el.querySelector(".tpl-body")?.scrollTop || 0; grab(); paint(); const b = el.querySelector(".tpl-body"); if (b) b.scrollTop = sc; };
+  // AdminHost giữ stage sống và không render lại khi quay lại màn hình; nạp lại danh sách mỗi lần hiện để template vừa tạo/sửa xuất hiện ngay, không cần F5.
+  ctx.setShow?.(() => { grab(); reload().catch(() => {}); });
   const slug = (t) => (t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d").replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 24) || "tpl") + "_" + Math.random().toString(36).slice(2, 6);
   el.addEventListener("change", (e) => {
     const t = e.target;
@@ -217,6 +224,7 @@ export async function render(view, ctx) {
       const b = draft.sequence[Number(row.dataset.bi)];
       const f = t.dataset.bf;
       if (f === "silent" || f === "loop") b[f] = t.checked;
+      else if (f === "sec") b.sec = clampSec(t.value);
       else if (f === "step_sec") b.step_sec = clampStep(t.value);
       else if (f === "role") {
         b.role = t.value;
