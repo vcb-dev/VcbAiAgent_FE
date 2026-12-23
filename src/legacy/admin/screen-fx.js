@@ -89,9 +89,9 @@ function rowHtml(b, i, craftN) {
       <span class="tsp"></span></div>
       ${b.role === "outro" ? "" : `<div class="tblk-flags"><label><input type="checkbox" data-bf="silent" ${b.silent ? "checked" : ""}> không lời</label>
         <label><input type="checkbox" data-bf="loop" ${b.loop ? "checked" : ""}> lặp đến hết</label></div>`}
-      <label class="tstep"><span class="tstep-lab">Số giây công đoạn <span class="small muted" style="font-weight:400;margin-left:6px">0 = tự động theo lời đọc</span></span>
-        <input type="number" data-bf="sec" min="0" max="30" step="0.5" value="${Number(b.sec) || 0}" aria-label="Số giây của ${esc(roleLabel(b.role, (BLK[b.role] || [b.role])[0]))}">
-        <span>giây</span></label></div>
+      ${b.role === "craft" ? `<label class="tstep"><span class="tstep-lab">Số giây công đoạn <span class="small muted" style="font-weight:400;margin-left:6px">0 = tự động theo lời đọc</span></span>
+        <input type="number" data-bf="sec" min="0" max="30" step="0.5" value="${Number(b.sec) || 0}" aria-label="Số giây của ${esc(roleLabel("craft", BLK.craft[0]))}">
+        <span>giây</span></label>` : ""}</div>
     <button class="tx" type="button" data-bdel="${i}" aria-label="Bỏ khối">✕</button></div>`;
 }
 
