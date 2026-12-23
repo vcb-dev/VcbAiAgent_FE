@@ -506,7 +506,7 @@ export async function render(view, ctx) {
       if (t.dataset.rseg) { st.seg = t.dataset.rseg; st.shown = 48; paint(); return; }
       if (t.dataset.crawl) { await api.researchCrawl(t.dataset.crawl); toast("Đang crawl lại kênh"); d = await api.research(); paint(); watch(); return; }
       if (t.hasAttribute("data-rvcbi")) {
-        t.disabled = true;
+        t.disabled = true; toast("Đang đọc danh sách kênh ở VCBI › Khám phá kênh…");
         try {
           const p = await api.researchVcbiPlan();
           const later = Object.entries(p.later || {}).map(([n, c]) => `${c} kênh ${n}`).join(", ");
