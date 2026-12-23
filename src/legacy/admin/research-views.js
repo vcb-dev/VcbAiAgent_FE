@@ -422,7 +422,8 @@ export function channelsView(d, st) {
         <button class="btn icon sm danger" type="button" data-rmch="${esc(c.id)}" title="Bỏ theo dõi" aria-label="Bỏ theo dõi">${I.x}</button></td></tr>`;
   };
   const sel = (v, cur, l) => `<option value="${v}" ${cur === v ? "selected" : ""}>${l}</option>`;
-  return `<div class="page rs">${alerts(d)}<section class="box pad"><h2>Thêm kênh</h2>${addForm(st, s.per_channel)}</section>
+  const vcbi = d.vcbi ? `<div class="rs-vcbi"><button class="btn" type="button" data-rvcbi>Lấy kênh từ VCBI</button><span class="small muted">Các kênh, page team đã thêm ở VCBI › Khám phá kênh. Video vẫn do TikHub lấy theo lịch crawl bên dưới.</span></div>` : "";
+  return `<div class="page rs">${alerts(d)}<section class="box pad"><h2>Thêm kênh</h2>${addForm(st, s.per_channel)}${vcbi}</section>
     ${d.channels.length ? `<section class="box"><div class="rs-chh"><h2>Kênh theo dõi <span class="mono muted">${d.channels.length}</span></h2><span class="sp"></span>
         <div class="seg sm" role="group" aria-label="Lọc nhãn kênh">${[["", "Tất cả"], ["Content", "Content"], ["Sản phẩm", "Sản phẩm"]].map(([v, l]) => `<button type="button" aria-pressed="${st.chLabel === v}" data-chl="${v}">${l}</button>`).join("")}</div>
         <select class="in" data-rf="chSort" aria-label="Xếp kênh theo">${sel("", st.chSort, "Mới thêm")}${sel("rate", st.chSort, "Tỉ lệ win")}${sel("med", st.chSort, "Mức thường")}${sel("fans", st.chSort, "Người theo dõi")}</select>
@@ -433,6 +434,7 @@ export function channelsView(d, st) {
       ${s.mode === "daily" ? `<label><span class="small muted">Giờ crawl (cách nhau dấu phẩy)</span><span class="rs-num"><input class="in" id="rs-times" value="${esc(st.times ?? (s.times || []).join(", "))}" placeholder="07:00, 19:00"><button class="btn" type="button" data-rtimes>Lưu</button></span></label>` : ""}
       <label><span class="small muted">Gọi là video win khi gấp</span><select class="in" data-rset="win_x">${[3, 5, 8, 10].map((x) => `<option value="${x}" ${+s.win_x === x ? "selected" : ""}>${x} lần mức thường của kênh</option>`).join("")}</select></label>
       <label><span class="small muted">Mặc định mỗi kênh lấy</span><span class="rs-num"><input class="in" type="number" min="5" max="300" step="1" data-rset="per_channel" value="${esc(st.perCh ?? s.per_channel)}"><span class="small muted">video</span></span></label>
+      ${d.vcbi ? `<label><span class="small muted">Tự lấy kênh mới từ VCBI</span><span class="rs-num"><button type="button" class="switch" role="switch" aria-checked="${!!s.vcbi_auto}" data-rvcbiauto aria-label="Tự lấy kênh mới từ VCBI"></button><span class="small muted">6 giờ một lần</span></span></label>` : ""}
       <label><span class="small muted">Đọc sẵn kịch bản video win</span><select class="in" data-rset="auto_read">${[[0, "Tắt"], [1, "1 video mỗi kênh, mỗi lượt"], [2, "2 video mỗi kênh, mỗi lượt"], [5, "5 video mỗi kênh, mỗi lượt"]].map(([v, l]) => `<option value="${v}" ${+(s.auto_read || 0) === v ? "selected" : ""}>${l}</option>`).join("")}</select></label></div>
       <span class="small muted">${d.next_run ? `Đang chạy: ${esc(d.next_run)}. ` : "Tự crawl đang tắt. "}Crawl 6 giờ một lần thì thấy video đang lên sớm hơn nhưng tốn lượt gọi TikHub hơn. Đọc sẵn kịch bản dùng thêm tiền AI cho mỗi video.</span></section></div>`;
 }
