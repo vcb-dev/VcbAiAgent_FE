@@ -50,11 +50,10 @@ export function renderSpeedTab(s, part, shot) {
   return `${cutBar}
     <div class="part-head" style="margin-top:12px"><h3>${esc(step)}</h3><span class="chip">shot ${shot.index + 1} · ${shot.duration.toFixed(1)}s</span></div>
     <p class="hint" style="margin:6px 0">Source của cảnh này. Kéo để chọn lấy từ giây nào đến giây nào. Ô xem bên trái phát đúng đoạn đang chọn.</p>
-    <div id="trim-stage" style="position:relative;width:100%;line-height:0">
-      <video id="trim-preview" src="${media(clip.proxy)}" muted playsinline preload="auto" style="width:100%;max-height:220px;background:#000;border-radius:6px;display:block"></video>
-      <div id="punch-pad" style="position:absolute;inset:0;display:none;cursor:crosshair;touch-action:none">
-        <div id="punch-rect" style="position:absolute;border:2px solid #fff;box-shadow:0 0 0 9999px rgba(0,0,0,.4);box-sizing:border-box;border-radius:3px;pointer-events:none"></div>
-        <div id="punch-dot" style="position:absolute;width:16px;height:16px;margin:-8px 0 0 -8px;border:2px solid #fff;border-radius:50%;background:rgba(212,175,90,.95);box-shadow:0 0 5px rgba(0,0,0,.7);pointer-events:none"></div>
+    <div id="trim-stage" style="position:relative;width:100%;line-height:0;overflow:hidden;background:#000;border-radius:6px">
+      <video id="trim-preview" src="${media(clip.proxy)}" muted playsinline preload="auto" style="width:100%;max-height:220px;background:#000;display:block;transform-origin:center center;will-change:transform"></video>
+      <div id="punch-pad" style="position:absolute;inset:0;display:none;cursor:move;touch-action:none">
+        <div id="punch-dot" style="position:absolute;width:18px;height:18px;margin:-9px 0 0 -9px;border:2px solid rgba(255,255,255,.95);border-radius:50%;box-shadow:0 0 0 1px rgba(0,0,0,.55),0 0 6px rgba(0,0,0,.6);pointer-events:none"></div>
       </div>
     </div>
     <div class="sec-title" style="margin-top:10px">Trong source</div>
@@ -71,7 +70,7 @@ export function renderSpeedTab(s, part, shot) {
     <div class="chips">${SPEEDS.map((v) => `<button class="small-btn ${Math.abs(speed - v) < 0.01 ? "on" : ""}" data-speed="${v}">${v}×</button>`).join("")}</div>
     <div class="sec-title" style="margin-top:12px">Phóng khung (punch-in)</div>
     <div class="range-row"><input id="zoom-range" type="range" min="1" max="1.4" step="0.05" value="${zoom}"><output id="zoom-out">${zoom.toFixed(2)}×</output></div>
-    <p class="hint" id="punch-hint" style="margin:6px 0 0">${zoom > 1 ? "Kéo điểm vàng trong ô xem để chọn tâm phóng (phần khung được phóng vào)." : "Tăng mức phóng > 1× rồi kéo trong ô xem để chọn tâm phóng."}</p>`;
+    <p class="hint" id="punch-hint" style="margin:6px 0 0">${zoom > 1 ? "Kéo trong ô xem để chọn tâm phóng (ví dụ kéo tới vật bên phải)." : "Kéo thanh trên để phóng khung; phóng > 1× rồi kéo trong ô xem để chọn tâm."}</p>`;
 }
 
 export function wireSpeedTab(el, part, shot) {
@@ -120,10 +119,10 @@ export function wireSpeedTab(el, part, shot) {
   out?.addEventListener("input", () => paint("out"));
   prev?.addEventListener("loadedmetadata", () => fitMax(prev.duration));
 
-  // Punch-in: khi zoom > 1, kéo trong ô xem để chọn TÂM phóng (zoom_x/zoom_y, 0..1, mặc định 0.5/0.5 = giữa).
+  // Punch-in: thanh zoom phóng LIVE ngay trên ô xem; khi zoom > 1, kéo trong ô xem để chọn TÂM phóng
+  // (zoom_x/zoom_y, 0..1, mặc định 0.5/0.5 = giữa, trùng hệt hành vi render cũ). Preview phóng quanh tâm đã chọn.
   const pad = el.querySelector("#punch-pad");
   const dot = el.querySelector("#punch-dot");
-  const rect = el.querySelector("#punch-rect");
   const hint = el.querySelector("#punch-hint");
   const num = (v, d) => (Number.isFinite(Number(v)) ? Number(v) : d);
   let zx = num(shot.selected.zoom_x, 0.5);
@@ -140,23 +139,25 @@ export function wireSpeedTab(el, part, shot) {
     const ch = vh * scale;
     return { ox: (ew - cw) / 2, oy: (eh - ch) / 2, cw, ch };
   };
-  const paintPad = () => {
-    if (!pad) return;
+  const applyPreview = () => {
+    if (!prev) return;
     const z = curZoom();
-    if (z <= 1) { pad.style.display = "none"; if (hint) hint.textContent = "Tăng mức phóng > 1× rồi kéo trong ô xem để chọn tâm phóng."; return; }
-    pad.style.display = "block";
-    if (hint) hint.textContent = "Kéo điểm vàng trong ô xem để chọn tâm phóng (phần khung được phóng vào).";
-    const cx = clampCenter(zx, z);
-    const cy = clampCenter(zy, z);
+    if (z <= 1) {
+      prev.style.transform = "";
+      if (pad) pad.style.display = "none";
+      if (hint) hint.textContent = "Kéo thanh trên để phóng khung; phóng > 1× rồi kéo trong ô xem để chọn tâm.";
+      return;
+    }
+    zx = clampCenter(zx, z);
+    zy = clampCenter(zy, z);
     const { ox, oy, cw, ch } = contentBox();
-    const rw = cw / z;
-    const rh = ch / z;
-    rect.style.left = `${ox + cx * cw - rw / 2}px`;
-    rect.style.top = `${oy + cy * ch - rh / 2}px`;
-    rect.style.width = `${rw}px`;
-    rect.style.height = `${rh}px`;
-    dot.style.left = `${ox + cx * cw}px`;
-    dot.style.top = `${oy + cy * ch}px`;
+    const fx = ox + zx * cw;                                   // tâm phóng (px trong khung)
+    const fy = oy + zy * ch;
+    prev.style.transformOrigin = `${fx.toFixed(2)}px ${fy.toFixed(2)}px`;
+    prev.style.transform = `scale(${z})`;                      // phóng quanh tâm đã chọn → thấy ngay
+    if (pad) pad.style.display = "block";
+    if (dot) { dot.style.left = `${fx.toFixed(2)}px`; dot.style.top = `${fy.toFixed(2)}px`; }
+    if (hint) hint.textContent = "Kéo trong ô xem để chọn tâm phóng (ví dụ kéo tới vật bên phải).";
   };
   const setCenterFromEvent = (e) => {
     const z = curZoom();
@@ -165,7 +166,7 @@ export function wireSpeedTab(el, part, shot) {
     const { ox, oy, cw, ch } = contentBox();
     zx = clampCenter((e.clientX - r.left - ox) / cw, z);
     zy = clampCenter((e.clientY - r.top - oy) / ch, z);
-    paintPad();
+    applyPreview();
   };
   let dragging = false;
   pad?.addEventListener("pointerdown", (e) => { dragging = true; pad.setPointerCapture?.(e.pointerId); setCenterFromEvent(e); e.preventDefault(); });
@@ -173,15 +174,12 @@ export function wireSpeedTab(el, part, shot) {
   const endDrag = () => { dragging = false; };
   pad?.addEventListener("pointerup", endDrag);
   pad?.addEventListener("pointercancel", endDrag);
-  prev?.addEventListener("loadedmetadata", paintPad);
+  prev?.addEventListener("loadedmetadata", applyPreview);
   zoomInput?.addEventListener("input", () => {
     el.querySelector("#zoom-out").textContent = `${Number(zoomInput.value).toFixed(2)}×`;
-    const z = curZoom();
-    zx = clampCenter(zx, z);
-    zy = clampCenter(zy, z);
-    paintPad();
+    applyPreview();
   });
-  paintPad();
+  applyPreview();
   el.querySelectorAll("[data-speed]").forEach((b) => b.addEventListener("click", () => {
     speedPick = Number(b.dataset.speed);
     const a = Number(inn.value);
