@@ -505,27 +505,6 @@ export async function render(view, ctx) {
       }
       if (t.dataset.rseg) { st.seg = t.dataset.rseg; st.shown = 48; paint(); return; }
       if (t.dataset.crawl) { await api.researchCrawl(t.dataset.crawl); toast("Đang crawl lại kênh"); d = await api.research(); paint(); watch(); return; }
-      if (t.hasAttribute("data-rvcbi")) {
-        t.disabled = true; toast("Đang đọc danh sách kênh ở VCBI › Khám phá kênh…");
-        try {
-          const p = await api.researchVcbiPlan();
-          const later = Object.entries(p.later || {}).map(([n, c]) => `${c} kênh ${n}`).join(", ");
-          const note = [p.had ? `${p.had} kênh đã theo dõi` : "", p.off ? `${p.off} kênh đã bỏ theo dõi trước đây` : "", later ? `${later} chưa lấy được video` : ""].filter(Boolean).join(" · ");
-          if (!p.new.length) { toast(`VCBI không có kênh mới${note ? ` (${note})` : ""}`); return; }
-          const names = p.new.slice(0, 12).map((c) => `• ${c.name || c.link} (${(PF[c.platform] || [0, 0, c.platform])[2]})`).join("\n");
-          if (!confirm(`Theo dõi ${p.new.length} kênh mới từ VCBI › Khám phá kênh?\n${names}${p.new.length > 12 ? `\n… và ${p.new.length - 12} kênh nữa` : ""}${note ? `\n\n${note}` : ""}\n\nTikHub sẽ lấy video từng kênh ngay, rồi theo lịch crawl. Mỗi kênh tốn vài lượt gọi TikHub.`)) return;
-          const r = await api.researchVcbi();
-          const bad = (r.errors || []).map((x) => `${x.name}: ${x.error}`).join("; ");
-          toast(`Đã thêm ${r.added} kênh từ VCBI${bad ? ` · ${r.errors.length} kênh chưa thêm được: ${bad.slice(0, 300)}` : ""}`, !!bad);
-          d = await api.research(); paint(); watch();
-        } finally { t.disabled = false; }
-        return;
-      }
-      if (t.hasAttribute("data-rvcbiauto")) {
-        const on = t.getAttribute("aria-checked") !== "true";
-        d.settings = await api.researchSettings({ vcbi_auto: on }); d = await api.research(); paint();
-        toast(on ? "Đã bật: 6 giờ một lần tự theo dõi các kênh mới team thêm ở VCBI" : "Đã tắt tự lấy kênh mới từ VCBI"); return;
-      }
       if (t.hasAttribute("data-rall")) { if (!confirm(`Crawl lại cả ${d.channels.length} kênh ngay bây giờ? Mỗi kênh tốn vài lượt gọi TikHub.`)) return; const x = await api.researchCrawlAll(); toast(`Đang crawl ${x.queued} kênh`); d = await api.research(); paint(); watch(); return; }
       if (t.dataset.rmch) {
         const c = d.channels.find((x) => x.id === t.dataset.rmch);
