@@ -668,7 +668,9 @@ function applySlotSeconds(draft) {
   const manual = rest.filter(typed);
   const flex = rest.filter((s) => !typed(s));
   const locked = slots.reduce((sum, s) => sum + lockedSec(s), 0);
-  const total = voiceBudget() || locked + rest.reduce((sum, s) => sum + (typed(s) || Number(s.seconds) || 0), 0);
+  // Chưa chọn kịch bản thì chưa có giây voice: giữ tổng đang có, để sửa một ô thì các ô khác chia lại phần còn lại.
+  const total = voiceBudget() || draft.total || locked + rest.reduce((sum, s) => sum + (typed(s) || Number(s.seconds) || 0), 0);
+  draft.total = total;
   let left = Math.max(0, r2(total - locked));
   const secs = new Map();
   if (manual.length) {

@@ -131,6 +131,7 @@ export const api = {
   setSource: (id, partId, body) => call(`${job(id)}/parts/${encodeURIComponent(partId)}/source`, { method: "POST", body: JSON.stringify(body) }),
   select: (id, body) => call(`${job(id)}/select`, { method: "POST", body: JSON.stringify(body) }),
   subPos: (id, body) => call(`${job(id)}/sub-pos`, { method: "POST", body: JSON.stringify(body) }),
+  subtitles: (id, cues) => call(`${job(id)}/subtitles`, { method: "POST", body: JSON.stringify({ cues }) }),
   emotion: (id, partId, emotion) => call(`${job(id)}/parts/${encodeURIComponent(partId)}/emotion`, { method: "POST", body: JSON.stringify({ emotion }) }),
   settings: (id, partial) => call(`${job(id)}/settings`, { method: "PATCH", body: JSON.stringify(partial) }),
   undo: (id) => call(`${job(id)}/undo`, { method: "POST" }),
