@@ -4,7 +4,7 @@ import { actions, currentPart, currentShot, setUi, store } from "./editor-store.
 import { ICONS } from "./editor-icons.js";
 import { esc, media, money } from "./format-helpers.js";
 import { renderTextTab, renderEffectsTab } from "./library-option-tabs.js";
-import { initScriptPanel, paintScriptAudio, scriptForm } from "./script-panel.js";
+import { initScriptPanel, paintScriptAudio, scriptForm, syncSlotSeconds } from "./script-panel.js";
 
 const TABS = [["script", "Kịch bản"], ["text", "Văn bản"], ["effects", "Hiệu ứng"]];
 // Two footage libraries: product craft source (per SKU) and HuyK character source (D:\SOURCE\HuyK\1. VN).
@@ -149,6 +149,7 @@ export function renderLibrary(s) {
   document.querySelectorAll(".lib-page").forEach((p) => p.classList.toggle("hidden", p.id !== `lib-${s.libTab}`));
   if (s.job) $("job-summary").innerHTML = summary(s.job);
   $("build-btn").disabled = !!s.busy;
+  syncSlotSeconds();                       // dựng xong: giây các ô theo đúng video đang mở
   paintScriptAudio();
   const pages = { text: renderTextTab, effects: renderEffectsTab };
   if (pages[s.libTab]) {
