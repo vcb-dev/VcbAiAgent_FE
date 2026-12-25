@@ -121,10 +121,23 @@ export function renderPlayer(s) {
   }
   if (s.seekTo != null && r?.status === "done") {
     const to = s.seekTo + 0.05;
-    if (!v.dataset.slipSrc) {
+    if (v.dataset.slipSrc) {
+      // Đang xem SOURCE (vừa kéo ngang chọn giây): bấm chọn 1 shot = quay lại bản cut rồi tua tới shot đó.
+      // Trước đây slipSrc còn set thì seek bị bỏ qua → preview đứng im ở source, chỉ có vạch timeline nhảy.
+      delete v.dataset.slipSrc;
+      delete v.dataset.slipAt;
+      const back = cutSrc();
+      if (back) {
+        v.pause();
+        v.src = back;
+        v.addEventListener("loadedmetadata", () => {
+          v.currentTime = Math.min(to, Math.max((v.duration || to) - 0.05, 0));
+        }, { once: true });
+      }
+    } else {
       if (!v.paused) v.pause();
       if (Math.abs((v.currentTime || 0) - to) > 0.08) v.currentTime = to;
-    } else if (!v.paused) v.pause();
+    }
     updatePlayhead(s.seekTo);
     s.seekTo = null;
   }

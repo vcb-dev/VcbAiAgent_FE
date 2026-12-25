@@ -1,6 +1,7 @@
 // Inspector tabs "Giọng" (emotion direction + re-voice) and "Tốc độ & khung" (speed / punch-in zoom).
 import { actions, store } from "./editor-store.js";
 import { esc, media } from "./format-helpers.js";
+import { mountPunchPreview } from "./punch-on-player.js";
 
 const EMOTION_VI = { "": "Tự nhiên", "[intrigued]": "Gợi tò mò", "[curious]": "Tò mò, hỏi", "[excited]": "Hào hứng", "[serious]": "Nghiêm túc",
   "[thoughtful]": "Trầm ngâm", "[softly, emotional]": "Nhẹ nhàng, xúc động", "[heartfelt]": "Chân thành, sâu lắng",
@@ -64,7 +65,8 @@ export function renderSpeedTab(s, part, shot) {
     <div class="sec-title" style="margin-top:12px">Tốc độ</div>
     <div class="chips">${SPEEDS.map((v) => `<button class="small-btn ${Math.abs(speed - v) < 0.01 ? "on" : ""}" data-speed="${v}">${v}×</button>`).join("")}</div>
     <div class="sec-title" style="margin-top:12px">Phóng khung (punch-in)</div>
-    <div class="range-row"><input id="zoom-range" type="range" min="1" max="1.4" step="0.05" value="${zoom}"><output id="zoom-out">${zoom.toFixed(2)}×</output></div>`;
+    <div class="range-row"><input id="zoom-range" type="range" min="1" max="1.4" step="0.05" value="${zoom}"><output id="zoom-out">${zoom.toFixed(2)}×</output></div>
+    <p class="hint" id="punch-hint" style="margin:6px 0 0">${zoom > 1 ? "Kéo ngay trên PREVIEW GIỮA để chọn tâm phóng (ví dụ kéo tới vật bên phải)." : "Kéo thanh này để phóng khung — xem trước ở preview giữa; phóng > 1× rồi kéo preview giữa để chọn tâm."}</p>`;
 }
 
 export function wireSpeedTab(el, part, shot) {
@@ -112,7 +114,19 @@ export function wireSpeedTab(el, part, shot) {
   inn?.addEventListener("input", () => paint("in"));
   out?.addEventListener("input", () => paint("out"));
   prev?.addEventListener("loadedmetadata", () => fitMax(prev.duration));
-  zoomInput?.addEventListener("input", () => { el.querySelector("#zoom-out").textContent = `${Number(zoomInput.value).toFixed(2)}×`; });
+
+  // Punch-in: phóng + chọn tâm NGAY TRÊN preview giữa (#player), không phải ô nhỏ này. Thanh zoom ở đây điều khiển;
+  // kéo preview giữa để đổi tâm. Tâm lưu vào zoom_x/zoom_y (0..1 của khung 9:16) khi bấm "Dùng đoạn này".
+  const num = (v, d) => (Number.isFinite(Number(v)) ? Number(v) : d);
+  const punch = mountPunchPreview({
+    getZoom: () => Number(zoomInput?.value) || 1,
+    zoomX: num(shot.selected.zoom_x, 0.5),
+    zoomY: num(shot.selected.zoom_y, 0.5),
+  });
+  zoomInput?.addEventListener("input", () => {
+    el.querySelector("#zoom-out").textContent = `${Number(zoomInput.value).toFixed(2)}×`;
+    punch?.refresh();
+  });
   el.querySelectorAll("[data-speed]").forEach((b) => b.addEventListener("click", () => {
     speedPick = Number(b.dataset.speed);
     const a = Number(inn.value);
@@ -133,9 +147,12 @@ export function wireSpeedTab(el, part, shot) {
     const [a, b] = paint("in");
     const span = Math.max(0.4, b - a);
     const speed = speedPick || Math.min(4, Math.max(0.4, span / Math.max(shot.duration, 0.4)));
+    const zVal = Number(zoomInput?.value || shot.selected.zoom || 1);
+    const { zx, zy } = punch?.getCenter?.() || { zx: num(shot.selected.zoom_x, 0.5), zy: num(shot.selected.zoom_y, 0.5) };
     actions.choose(part.part_id, shot.index, {
       kind: "clip", clip_id: shot.selected.clip_id, speed: Number(speed.toFixed(2)),
-      zoom: Number(zoomInput?.value || shot.selected.zoom || 1), src_in: Number(a.toFixed(2)), manual: true,
+      zoom: zVal, zoom_x: Number(zx.toFixed(3)), zoom_y: Number(zy.toFixed(3)),
+      src_in: Number(a.toFixed(2)), manual: true,
     });
   });
   showAt(Number(inn.value) || 0);

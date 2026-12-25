@@ -2,6 +2,7 @@
 import { actions, currentPart, currentShot, emit, run, setUi, store, toast } from "./editor-store.js";
 import { esc, fmtTime, media, GEN_LABEL, STATUS_CHIP, STATUS_LABEL } from "./format-helpers.js";
 import { renderSpeedTab, renderVoiceTab, wireSpeedTab, wireVoiceTab } from "./inspector-voice-speed.js";
+import { clearPunchPreview } from "./punch-on-player.js";
 import { ensureHuykVoices, mountVoiceStudio } from "./script-panel.js";
 import { openWebSearch } from "./web-search.js";
 import { api } from "./api-client.js";
@@ -185,11 +186,13 @@ export function renderInspector(s) {
   document.querySelectorAll(".insp-tab").forEach((b) => b.classList.toggle("active", b.dataset.insp === s.inspTab));
   const el = $("inspector"), part = currentPart(), shot = currentShot();
   if (s.inspTab === "voice") {
+    clearPunchPreview();
     renderVoiceStudio(s);
     lastKey = "voice";
     return;
   }
   if (!s.job || !part || !shot) {
+    clearPunchPreview();
     if (el.querySelector("#voice-studio") || !el.querySelector("p")) {
       el.innerHTML = '<p class="muted pad">Chọn một cảnh trên timeline để chỉnh.</p>';
     }
@@ -200,6 +203,7 @@ export function renderInspector(s) {
   const key = JSON.stringify([s.inspTab, s.sel, s.job.id, s.job.render.revision, s.busy, more, part.shots.map((x) => x.selected)]);
   if (key === lastKey) return;                // avoid restarting preview videos on unrelated updates
   lastKey = key;
+  clearPunchPreview();                        // đổi cảnh/tab/bản dựng: gỡ phóng khung trên preview giữa; tab "Cắt & khung" sẽ bật lại
   const tabs = { scene: () => sceneTab(s.job, part, shot), voice: () => renderVoiceTab(s, part), speed: () => renderSpeedTab(s, part, shot) };
   el.innerHTML = tabs[s.inspTab]();
   if (s.inspTab === "scene") wireScene(el, part, shot);
