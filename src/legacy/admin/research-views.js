@@ -4,7 +4,8 @@ import { esc, topicName } from "./admin-api.js";
 import * as DR from "./date-range.js";
 
 export const PF = { tiktok: ["TT", "#E11D48", "TikTok"], douyin: ["DY", "#7C3AED", "Douyin"], instagram: ["IG", "#C13584", "Instagram"],
-  youtube: ["YT", "#CC0000", "YouTube"], xiaohongshu: ["XHS", "#E0245E", "Xiaohongshu"], facebook: ["FB", "#1877F2", "Facebook"] };
+  youtube: ["YT", "#CC0000", "YouTube"], xiaohongshu: ["XHS", "#E0245E", "Xiaohongshu"],
+  kuaishou: ["KS", "#C2410C", "Kuaishou"], bilibili: ["BL", "#0E7490", "Bilibili"], facebook: ["FB", "#1877F2", "Facebook"] };
 export const FAMN = { A1: "Thu hút · kiến thức lạ", A2: "Kiến thức nghề", A3: "Câu chuyện thật", A4: "Chế tác · chốt đơn", A5: "Dấu ấn thương hiệu" };
 export const MARK = { todo: "Để dành", doing: "Đang làm", done: "Đã làm", skip: "Bỏ qua" };
 export const TABS = [["", "Hôm nay"], ["videos", "Video"], ["formula", "Công thức thắng"], ["lessons", "Bài học"], ["discover", "Khám phá"], ["channels", "Kênh"]];

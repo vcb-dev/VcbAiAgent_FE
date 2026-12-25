@@ -214,7 +214,7 @@ export async function render(view, ctx) {
   const order = () => (st.tab === "videos" ? rows(d, st).r : st.tab === "" ? (d.today || []) : []).map((x) => x.key);
   const detect = () => {
     const x = (el.querySelector("#rs-link")?.value || "").toLowerCase();
-    const p = /facebook|fb\.com/.test(x) ? "facebook" : /douyin/.test(x) ? "douyin" : /instagram/.test(x) ? "instagram" : /youtu/.test(x) ? "youtube" : /xiaohongshu|xhslink|rednote|xhs\.cn/.test(x) ? "xiaohongshu" : x ? "tiktok" : "";
+    const p = /facebook|fb\.com/.test(x) ? "facebook" : /douyin/.test(x) ? "douyin" : /instagram/.test(x) ? "instagram" : /youtu/.test(x) ? "youtube" : /xiaohongshu|xhslink|rednote|xhs\.cn/.test(x) ? "xiaohongshu" : /kuaishou/.test(x) ? "kuaishou" : /bilibili|b23\.tv/.test(x) ? "bilibili" : x ? "tiktok" : "";
     el.querySelectorAll(".rs-pfchip").forEach((c) => c.classList.toggle("on", c.dataset.p === p));
   };
   let io = null;
