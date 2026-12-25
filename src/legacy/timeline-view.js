@@ -60,7 +60,7 @@ export function renderTimeline(container, s) {
   const ticks = Array.from({ length: Math.ceil(TT / step) + 1 }, (_, i) => `<span style="left:${i * step * pxPerSec}px">${i * step}s</span>`).join("");
   const labels = slotLabels(job.parts);
   const parts = job.parts.map((p, i) => block(`part ${p.status}`, p.start, p.duration,
-    `<span class="pt-l"><b>${esc(labels[i])}</b>${a2Badge(p)}</span>${voOf(job, p) && p.duration * pxPerSec > 125 ? `<span class="pt-vo" title="Thời lượng giọng đọc của đoạn">🎙${voOf(job, p).duration.toFixed(1)}s</span>` : ""}<i class="pt-caret" aria-hidden="true">▾</i>`,
+    `<span class="pt-l"><b>${esc(labels[i])}</b>${a2Badge(p, job)}</span>${voOf(job, p) && p.duration * pxPerSec > 125 ? `<span class="pt-vo" title="Thời lượng giọng đọc của đoạn">🎙${voOf(job, p).duration.toFixed(1)}s</span>` : ""}<i class="pt-caret" aria-hidden="true">▾</i>`,
     `data-part="${p.part_id}" data-shot="0" data-src="1" draggable="true" title="${esc(labels[i])} · bấm để đổi cảnh · kéo để đổi thứ tự khối"`)).join("");
   const shots = job.timeline.shots.map((sh) => shotBlock(job, sh, s.sel)).join("")
     + (outro ? block("shot outro", T, outro.duration, `<span class="tag">OUTRO · ${esc(outro.label)}</span>`, `data-seek="${T}" title="Outro tự ghép · ${outro.duration.toFixed(1)}s · bấm để xem outro"`,
@@ -331,12 +331,21 @@ const A5_FOOTAGE_ROLES = new Set(["craft", "product_hero", "product_final"]);
 const A2_ST = { ok: "Cảnh đạt", weak: "Hình chưa khớp lắm", missing: "Chưa có hình khớp", ai: "Đang dùng ảnh AI" };
 const A2_TIER = { kho: "Kho ảnh / video", vcbi: "VCBI", web: "nguồn web", ai: "ảnh AI", huyk: "footage xưởng HuyK",
   research: "đoạn video đối thủ" };
-function a2Badge(p) {
+// người dựng đã tự chọn hình cho đoạn này? AI luôn trả choices ({} khi chưa chọn), nên A5 phải xem có gì bên trong
+const picked = (job, p) => (job.family === "A5" ? Object.keys(p.choices || {}).length > 0 : !!p.choices);
+/** A5: hình ĐANG chiếu ở đoạn này là gì, khi khác với hình bộ tìm nguồn ghi lại (HuyK nhép câu mở đầu, đoạn cắt đối thủ). */
+function a5Showing(job, p) {
+  const id = job.family === "A5" ? p.shots?.[0]?.selected?.clip_id : null;
+  if (!id) return "";
+  if (p.moi_heygen?.clip_id === id) return "HuyK nhép đúng câu này (HeyGen)";
+  return p.role === "craft" && p.a2?.footage?.tier === "research" && id.startsWith("w_") ? "Đang chiếu đoạn cắt từ video đối thủ, vì Kho của mã không có thao tác này" : "";
+}
+function a2Badge(p, job) {
   if (p.huyk_overlay?.kieu === "man_hinh") {               // HuyK HeyGen ngồi trước màn hình chiếu hình minh hoạ
     return `<span class="tl-a2 screen" title="HuyK (HeyGen) nhép đúng giọng câu này, ngồi trước màn hình chiếu hình minh hoạ · bấm để đổi hình trên màn hình">HuyK · màn hình</span>`;
   }
   const f = p.a2?.footage;
-  if (!f || f.status === "ok" || p.choices) return "";      // người dựng đã tự chọn hình: không còn là cảnh thiếu
+  if (!f || f.status === "ok" || picked(job, p) || a5Showing(job, p)) return "";      // người dựng đã tự chọn hình: không còn là cảnh thiếu
   if (p.a2_talk) {                                         // (cách cũ VCB_A2_HUYK_FILL=1) HuyK nói câu này thay vì thẻ trống
     return `<span class="tl-a2 talk" title="Chưa có hình đúng câu này nên HuyK nói trên camera · bấm để chọn hình / cào thêm từ VCBI">HuyK nói</span>`;
   }
@@ -366,7 +375,7 @@ function followCrawl(jobId, partId) {
 
 // Cả video: tìm lại hình cho mọi cảnh thiếu / yếu (hình chung về đối tượng của bài, dùng lại hình đạt của cảnh xa)
 let refillTimer = null;
-const weakCount = (job) => (job.parts || []).filter((p) => ["missing", "weak"].includes(p.a2?.footage?.status) && !p.choices).length;
+const weakCount = (job) => (job.parts || []).filter((p) => ["missing", "weak"].includes(p.a2?.footage?.status) && !picked(job, p) && !a5Showing(job, p)).length;
 function followRefill(jobId) {
   clearInterval(refillTimer);
   refillTimer = setInterval(async () => {
@@ -410,7 +419,7 @@ async function openSourceMenu(job, partId) {
   const vo = voOf(job, part);
   const head = `<div class="tl-src-vo"><span>🎙 Giọng đoạn này <b>${vo ? vo.duration.toFixed(1) : "—"}s</b> · ${fmtTime(part.start)} → ${fmtTime(part.start + part.duration)}</span>
     <span class="tl-src-bar"><i style="left:${vo ? Math.max(0, ((vo.start - part.start) / part.duration) * 100) : 0}%;width:${vo ? Math.min(100, (vo.duration / part.duration) * 100) : 0}%"></i></span>
-    <small>Cảnh mới tự cắt đúng ${part.duration.toFixed(1)}s theo giọng, không lệch</small></div>`;
+    <small>${a5Showing(job, part) ? `${esc(a5Showing(job, part))}. ` : ""}Cảnh mới tự cắt đúng ${part.duration.toFixed(1)}s theo giọng, không lệch</small></div>`;
   menu.innerHTML = head + opts.map((o, i) => `<button type="button" role="option" class="tl-src-o${cur(o) ? " on" : ""}" data-o="${i}" aria-selected="${cur(o)}"
       title="${esc(o.sub || "")}"><span>${esc(o.label)}</span>${o.n != null ? `<i>${o.n} clip</i>` : ""}</button>`).join("");
   placeMenu();
@@ -461,7 +470,7 @@ async function openIllusMenu(job, partId) {
   const running = a2?.crawl?.state === "running";
   // A5 (22/12/2026): dựng qua bộ tìm nguồn của A2 (Kho → web + video MXH đã cào), không thuộc chế độ Claude dựng của A2
   const a2Html = a2 && (job.family === "A5" || store.boot?.a2_video_mode !== "claude") ? `<div class="ill-sec"><div class="ill-a2">
-      <span>${esc(A2_ST[f.status] || "Footage theo nội dung")}${f.best ? ` · khớp <b>${f.best}%</b>` : ""}${f.tier ? ` · ${esc(A2_TIER[f.tier] || f.tier)}` : ""}</span>
+      <span>${a5Showing(job, part) ? esc(a5Showing(job, part)) : `${esc(A2_ST[f.status] || "Footage theo nội dung")}${f.best ? ` · khớp <b>${f.best}%</b>` : ""}${f.tier ? ` · ${esc(A2_TIER[f.tier] || f.tier)}` : ""}`}</span>
       <input id="a2-kw" class="ill-in" aria-label="Từ khoá cào thêm trên VCBI" value="${esc((a2.kw?.vi || [])[0] || "")}" placeholder="Từ khoá cào (tiếng Việt)">
       <button type="button" class="export-btn" data-a2crawl ${a2.vcbi && !running ? "" : "disabled"}
         title="Cào video mới trên VCBI (Douyin, TikTok, Xiaohongshu) rồi tự đặt hình khớp nhất — tốn phí TikHub">${running ? "Đang cào…" : "⟳ Cào thêm từ VCBI"}</button>
