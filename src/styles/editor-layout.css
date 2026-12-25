@@ -81,6 +81,10 @@ textarea { resize: vertical; line-height: 1.55; }
 #sub-drag .sd-edge[data-edge="t"], #sub-drag .sd-edge[data-edge="b"] { width: 18px; height: 7px; left: 50%; cursor: ns-resize; }
 #sub-drag .sd-edge[data-edge="t"] { top: -6px; transform: translateX(-50%); }
 #sub-drag .sd-edge[data-edge="b"] { bottom: -6px; transform: translateX(-50%); }
+.sd-guide { display: none; position: absolute; z-index: 5; background: #ff4fd8; box-shadow: 0 0 2px rgba(0,0,0,.55); pointer-events: none; }
+.sd-guide.on { display: block; }
+.sd-guide[data-axis="x"] { left: 50%; top: 0; bottom: 0; width: 2px; margin-left: -1px; }
+.sd-guide[data-axis="y"] { top: 50%; left: 0; right: 0; height: 2px; margin-top: -1px; }
 #sub-drag.white { color: #161616; background: #fff; }
 #sub-drag.yellow { color: #161616; background: #ffe14a; }
 #sub-drag.gold { color: #ffe566; background: rgba(0,0,0,.86); }

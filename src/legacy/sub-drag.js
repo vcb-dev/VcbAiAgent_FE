@@ -8,6 +8,7 @@ const X0 = 360, Y0 = 1280 - 150;
 const CLX = [90, 630], CLY = [180, 1250];
 const SUB_PX = { sm: 32, md: 40, lg: 52 };
 const SUB_STYLES = ["box", "white", "yellow", "gold", "outline", "stroke_yellow", "shadow", "plain", "ink", "kenh"];
+const SNAP_PX = 6;   // cách tâm khung chừng này px trên màn hình thì hút vào giữa
 const W_MIN = 140, W_MAX = 620, FS_MIN = 18, FS_MAX = 120;
 const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
 // A4 (giống a4_video_rules.applies ở server): tuyến A4 hoặc template A4. Trước đây chỉ xét template_id bắt đầu bằng "A4",
@@ -83,6 +84,21 @@ function place(h, off, wrap) {
   }
 }
 
+// Vạch căn giữa kiểu Canva: gạch dọc khi chữ ở giữa theo chiều ngang, gạch ngang khi ở giữa theo chiều dọc.
+function guides(wrap, x, y) {
+  for (const [axis, on] of [["x", x], ["y", y]]) {
+    let g = wrap.querySelector(`.sd-guide[data-axis="${axis}"]`);
+    if (!g) {
+      if (!on) continue;
+      g = document.createElement("i");
+      g.className = "sd-guide";
+      g.dataset.axis = axis;
+      wrap.appendChild(g);
+    }
+    g.classList.toggle("on", !!on);
+  }
+}
+
 function remember(at, box) {
   const job = store.job;
   if (!job) return;
@@ -127,6 +143,15 @@ function wireDrag(h, wrap, v) {
     if (mode === "move") {
       box.dx = Math.round(clamp(base.dx + mx, minDx, maxDx));
       box.dy = Math.round(clamp(base.dy + my, minDy, maxDy));
+      // Toạ độ dọc neo ở đáy khung chữ, nên tâm khung chữ = tâm video khi đáy nằm thấp hơn tâm nửa chiều cao chữ.
+      const midDx = 360 - X0;
+      const midX = Math.abs(box.dx - midDx) <= SNAP_PX / r.width * 720;
+      if (midX) box.dx = midDx;
+      place(h, box, wrap);   // đặt trước rồi mới đo: chữ có thể xuống dòng khác khi khung dịch ngang
+      const midDy = Math.round(640 + h.offsetHeight / r.height * 1280 / 2 - Y0);
+      const midY = Math.abs(box.dy - midDy) <= SNAP_PX / r.height * 1280;
+      if (midY) box.dy = midDy;
+      guides(wrap, midX, midY);
     } else if (mode === "l" || mode === "r") {
       const grow = mode === "r" ? mx : -mx;
       box.w = Math.round(clamp(base.w + grow * 2, W_MIN, W_MAX));
@@ -142,6 +167,7 @@ function wireDrag(h, wrap, v) {
   const end = (e) => {
     if (!dragging) return;
     dragging = false;
+    guides(wrap, false, false);
     h.classList.add("on");
     h.classList.remove("dragging", "sizing");
     try { h.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
