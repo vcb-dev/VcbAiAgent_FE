@@ -2,6 +2,8 @@
 import { actions, currentPart, currentShot, emit, run, setUi, store, toast } from "./editor-store.js";
 import { esc, fmtTime, media, GEN_LABEL, STATUS_CHIP, STATUS_LABEL } from "./format-helpers.js";
 import { renderSpeedTab, renderVoiceTab, wireSpeedTab, wireVoiceTab } from "./inspector-voice-speed.js";
+import { keepPending, onCaptionRepaint, renderCaptions } from "./caption-panel.js";
+import { slotLabels } from "./timeline-view.js";
 import { clearPunchPreview } from "./punch-on-player.js";
 import { ensureHuykVoices, mountVoiceStudio } from "./script-panel.js";
 import { openWebSearch } from "./web-search.js";
@@ -10,7 +12,7 @@ import { api } from "./api-client.js";
 // A4 (công thức chế tác): panel Cảnh cho tải source riêng thay 1 đoạn, không dùng "Tìm hình trên mạng" như A1/A2.
 const isA4Job = (job) => (job?.template_id || "").toUpperCase().startsWith("A4");
 
-const TABS = [["scene", "Cảnh"], ["voice", "Giọng"], ["speed", "Cắt & khung"]];
+const TABS = [["scene", "Cảnh"], ["voice", "Giọng"], ["subs", "Phụ đề"], ["speed", "Cắt & khung"]];
 const SCOPE_BADGE = { product: "ĐÚNG SPU", shared: "CHUNG VCB", collected: "SƯU TẦM", web: "TỪ MẠNG", remix: "VIDEO GỐC" };
 const PAGE = 6;
 const shownExtra = new Map();
@@ -160,6 +162,7 @@ function wireScene(el, part, shot) {
 
 export function initInspector() {
   lastKey = "";
+  onCaptionRepaint(() => renderInspector(store));
   $("insp-tabs").innerHTML = TABS.map(([id, label]) => `<button class="insp-tab" data-insp="${id}">${label}</button>`).join("");
   $("insp-tabs").querySelectorAll("[data-insp]").forEach((b) => b.addEventListener("click", () => setUi({ inspTab: b.dataset.insp })));
 }
@@ -183,6 +186,7 @@ function renderVoiceStudio(s) {
 }
 
 export function renderInspector(s) {
+  keepPending();
   document.querySelectorAll(".insp-tab").forEach((b) => b.classList.toggle("active", b.dataset.insp === s.inspTab));
   const el = $("inspector"), part = currentPart(), shot = currentShot();
   if (s.inspTab === "voice") {
@@ -197,6 +201,12 @@ export function renderInspector(s) {
       el.innerHTML = '<p class="muted pad">Chọn một cảnh trên timeline để chỉnh.</p>';
     }
     lastKey = "";
+    return;
+  }
+  if (s.inspTab === "subs") {
+    clearPunchPreview();
+    renderCaptions(el, s, slotLabels(s.job.parts));
+    lastKey = "subs";
     return;
   }
   const more = shownExtra.get(`${part.part_id}:${shot.index}`) || PAGE;

@@ -145,7 +145,7 @@ export async function startStudio() {
   document.addEventListener("click", (e) => {
     const b = e.target.closest("[data-mpane]");
     if (b) setPane(b.dataset.mpane);
-    else if (e.target.closest("#timeline .tl-block[data-shot]") && matchMedia("(max-width: 700px)").matches) setPane("insp");
+    else if (e.target.closest("#timeline .tl-block[data-shot], #timeline .tl-block[data-cue]") && matchMedia("(max-width: 700px)").matches) setPane("insp");
   }, { signal: sig });
   refreshRailBadges();
   api.outros().then((r) => {

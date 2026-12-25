@@ -3,6 +3,7 @@ import { actions, applyJob, run, setUi, store, toast } from "./editor-store.js";
 import { openWebSearch } from "./web-search.js";
 import { api } from "./api-client.js";
 import { esc, fmtTime, media, GEN_LABEL } from "./format-helpers.js";
+import { openCaption } from "./caption-panel.js";
 import { uploadFiles } from "./library-panel.js";
 
 let pxPerSec = 20;
@@ -65,7 +66,8 @@ export function renderTimeline(container, s) {
   const shots = job.timeline.shots.map((sh) => shotBlock(job, sh, s.sel)).join("")
     + (outro ? block("shot outro", T, outro.duration, `<span class="tag">OUTRO · ${esc(outro.label)}</span>`, `data-seek="${T}" title="Outro tự ghép · ${outro.duration.toFixed(1)}s · bấm để xem outro"`,
       `background-image:url('${media(outro.thumb)}');cursor:pointer`) : "");
-  const subs = job.timeline.subtitles.map((c) => block("sub", c.start, c.end - c.start, esc(c.text))).join("");
+  const subs = job.timeline.subtitles.map((c, i) => block(`sub${s.inspTab === "subs" && s.subSel === i ? " active" : ""}`, c.start, c.end - c.start, esc(c.text),
+    `data-cue="${i}" title="${esc(c.text)} · bấm để sửa phụ đề"`)).join("");
   const vo = job.timeline.vo.map((v) => block("voice", v.start, v.duration, `🎙 ${v.direction ? esc(v.direction) : ""} ${v.duration.toFixed(1)}s`)).join("");
   const logo = (job.lang === "vi" && cfg.logo !== false ? job.timeline.logo : []).map((l) => block("logo", l.start, l.end - l.start, "◆ logo HuyK")).join("");
   const music = block("music", 0, T, `♪ ${esc(s.boot.music.find((m) => m.id === cfg.music_track)?.name || "nhạc nền")} · ${Math.round((cfg.music_volume ?? 0.32) * 100)}% · tự hạ khi có giọng`);
@@ -90,6 +92,7 @@ export function renderTimeline(container, s) {
     setUi(patch, "seek");
     if (el.dataset.src) openSourceMenu(job, el.dataset.part);
   }));
+  container.querySelectorAll(".tl-block[data-cue]").forEach((el) => el.addEventListener("click", () => openCaption(Number(el.dataset.cue))));
   // Khối Outro không phải 1 "phần" kịch bản (ghép ở cuối khi dựng) → cho bấm để tua player tới outro mà xem
   container.querySelectorAll(".tl-block.outro[data-seek]").forEach((el) => el.addEventListener("click", () =>
     setUi({ seekTo: Number(el.dataset.seek) }, "seek")));
@@ -277,10 +280,11 @@ export function markTimelineActive(s) {
   const root = document.getElementById("timeline");
   const sel = s?.sel;
   if (!root || !sel) return;
-  root.querySelectorAll(".tl-block.active").forEach((el) => el.classList.remove("active"));
+  root.querySelectorAll(s.inspTab === "subs" ? ".tl-block.active:not(.sub)" : ".tl-block.active").forEach((el) => el.classList.remove("active"));
   root.querySelectorAll(`.tl-block[data-part="${CSS.escape(sel.part)}"][data-shot="${sel.shot}"]`).forEach((el) => el.classList.add("active"));
   const part = s.job?.parts?.find((p) => p.part_id === sel.part);
-  const start = part?.shots?.[sel.shot]?.start ?? part?.start;
+  const cue = s.inspTab === "subs" ? s.job?.timeline?.subtitles?.[s.subSel] : null;      // đang sửa phụ đề: vạch đứng ở dòng đó
+  const start = cue?.start ?? part?.shots?.[sel.shot]?.start ?? part?.start;
   if (start != null) updatePlayhead(start);
 }
 
@@ -291,7 +295,7 @@ const SLOT_NAME = {
 };
 
 /** Cùng tên ô với template đã chọn: Chế tác 1, Chế tác 2, HuyK… */
-function slotLabels(parts) {
+export function slotLabels(parts) {
   let craft = 0;
   return (parts || []).map((p) => {
     if (p.role === "craft") return `Chế tác ${++craft}`;
