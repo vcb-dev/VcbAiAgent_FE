@@ -72,7 +72,8 @@ export function renderTimeline(container, s) {
   container.innerHTML = `<div class="tl-inner" style="width:${width + HEAD + 20}px">
     <div class="tl-ruler" style="width:${width}px">${ticks}</div>
     ${row(job.lipsync?.status === "pending" ? '<span class="is-busy" title="HeyGen đang tạo HuyK nhép miệng (vài phút), xong video tự dựng lại có HuyK">Đang tạo HuyK nhép miệng…</span>'
-      : job.web_pending ? '<span class="is-busy" title="AI đang tìm hình trên mạng / vẽ ảnh AI cho các đoạn minh hoạ, xong sẽ tự dựng lại">Đang tìm hình…</span>' : "Phần kịch bản", parts, "parts")}
+      : job.web_pending ? '<span class="is-busy" title="AI đang tìm hình trên mạng / vẽ ảnh AI cho các đoạn minh hoạ, xong sẽ tự dựng lại">Đang tìm hình…</span>'
+      : job.family === "A5" && job.lipsync?.status === "error" ? `<span title="${esc((job.lipsync.errors || []).join(" · ") || "HeyGen lỗi")} · câu mở đầu giữ hình đang có">HuyK nhép miệng lỗi</span>` : "Phần kịch bản", parts, "parts")}
     ${row("Văn bản", subs, "", ["subtitles", cfg.subtitles !== false, ["👁", "🚫"]])}
     ${row("Hình chính", shots, "main")}
     ${row("Lồng tiếng", vo)}
