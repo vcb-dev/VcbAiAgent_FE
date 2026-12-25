@@ -76,7 +76,12 @@ function poll() {
       // stopped there and the Studio stayed on "Đang lồng tiếng…" with the plan before the voice)
       const changed = st.revision !== store.job.render.revision || st.status !== store.job.render.status
         || (st.lipsync || null) !== (store.job.lipsync?.status || null) || !!st.pending !== jobPending(store.job);
+      if (st.now) store.clockSkew = st.now - Date.now() / 1000;          // đồng hồ máy người dùng lệch server: thanh % vẫn đúng
       if (changed) setJob(await api.getJob(id));
+      else if (st.status === "rendering") {                             // tới lượt dựng: tính giờ lại từ lúc bắt đầu thật
+        const r = store.job.render;
+        if (!!st.queued !== !!r.queued || st.started !== r.started) { Object.assign(r, { queued: st.queued, started: st.started, eta: st.eta }); emit(); }
+      }
       // keep following while pictures / HeyGen HuyK are still coming: each of them triggers one more render.
       // Stop after 5 quiet ticks, not the first: a finished voice can be saved a moment before its render starts.
       if (st.status !== "rendering" && !st.pending) {
@@ -180,6 +185,7 @@ export const actions = {
   source: (partId, role, craftStep, huykAction, craftOrigin) => run("Đang đổi cảnh source", () => api.setSource(store.job.id, partId, { role, craft_step: craftStep || null, huyk_action: huykAction || null, craft_origin: craftOrigin || null })),
   renderHd: () => run("Đang render bản HD 720×1280", () => api.renderHd(store.job.id)),
   split: (partId, shotIndex) => run("Đang tách shot", () => api.split(store.job.id, { part_id: partId, shot_index: shotIndex })),
+  zoomMove: (partId, shotIndex, on) => run(on ? "Đang thêm chuyển động zoom" : "Đang bỏ chuyển động zoom", () => api.zoomMove(store.job.id, { part_id: partId, shot_index: shotIndex, on })),
   deleteShot: (partId, shotIndex) => run("Đang xoá shot", () => api.deleteShot(store.job.id, { part_id: partId, shot_index: shotIndex })),
   outro: (clipId) => run(clipId ? "Đang đổi outro" : "Đang bỏ outro", () => api.setOutro(store.job.id, clipId)),
   resize: (partId, shotIndex, duration) => run("Đang chỉnh độ dài shot", () => api.resize(store.job.id, { part_id: partId, shot_index: shotIndex, duration })),

@@ -20,7 +20,7 @@ function shotBlock(job, shot, active) {
   const attrs = `data-part="${shot.part_id}" data-shot="${shot.index}" title="${fmtTime(shot.start)} · ${shot.duration.toFixed(1)}s"`;
   if (sel.kind === "clip") {
     const clip = job.clips[sel.clip_id] || {};
-    const fx = [sel.speed && Math.abs(sel.speed - 1) > 0.01 ? `${sel.speed}×` : "", sel.zoom ? `⊕${sel.zoom}` : ""].filter(Boolean).join(" ");
+    const fx = [sel.speed && Math.abs(sel.speed - 1) > 0.01 ? `${sel.speed}×` : "", sel.zoom > 1 ? `⊕${sel.zoom}` : "", sel.zoom_move ? `↗${Math.round(sel.zoom_move * 100)}%` : ""].filter(Boolean).join(" ");
     const part = job.parts.find((p) => p.part_id === shot.part_id);
     const trimmable = part && part.shots.length > 1 && part.shots.every((x) => x.selected.kind === "clip");
     const lib = clip.library === "huyk" ? "huyk" : clip.library === "upload" ? "upload" : clip.rights === "collected" ? "collected" : "";
@@ -191,7 +191,7 @@ export function renderTimeline(container, s) {
         if (!moved) return;
         el.dataset.slipped = "1";
         actions.choose(partId, idx, {
-          kind: "clip", clip_id: sel.clip_id, speed: sel.speed, zoom: sel.zoom,
+          kind: "clip", clip_id: sel.clip_id, speed: sel.speed, zoom: sel.zoom, zoom_x: sel.zoom_x, zoom_y: sel.zoom_y,
           src_in: Number(srcIn.toFixed(2)), manual: true,
         });
       };

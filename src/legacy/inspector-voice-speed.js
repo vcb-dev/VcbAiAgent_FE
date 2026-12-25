@@ -34,6 +34,31 @@ export function wireVoiceTab(el, part) {
   });
 }
 
+// Chuyển động zoom 110%: xem thử ngay trên ô video của tab này. Lưu và dựng lại vẽ lại tab giữa chừng, nên nhớ lúc bắt đầu
+// để phần xem thử chạy tiếp chứ không quay về đầu.
+const ZOOM_MOVE = 1.1;
+let movePlay = null;   // { key, t0 }
+const moveKey = (part, shot) => `${store.job?.id}|${part.part_id}|${shot.index}|${shot.selected.clip_id}`;
+
+function playMove(prev, part, shot) {
+  if (!prev || movePlay?.key !== moveKey(part, shot)) return;
+  const ms = Math.max(shot.duration, 0.4) * 1000;
+  const from = Date.now() - movePlay.t0;
+  if (from >= ms) { movePlay = null; return; }
+  const speed = shot.selected.speed || 1;
+  const start = () => {
+    prev.playbackRate = Math.min(4, Math.max(0.25, speed));
+    prev.currentTime = (Number(shot.selected.src_in) || 0) + (from / 1000) * speed;
+    prev.play().catch(() => {});
+    prev.getAnimations().forEach((x) => x.cancel());           // bấm xem lại giữa chừng: bỏ lượt cũ, kẻo nó hết giờ làm dừng video
+    const anim = prev.animate([{ transform: "scale(1)" }, { transform: `scale(${ZOOM_MOVE})` }], { duration: ms, easing: "linear" });
+    anim.currentTime = from;
+    anim.onfinish = () => { prev.pause(); prev.playbackRate = 1; movePlay = null; };
+  };
+  if (prev.readyState >= 1) start();
+  else prev.addEventListener("loadedmetadata", start, { once: true });
+}
+
 export function renderSpeedTab(s, part, shot) {
   const sel = shot.selected;
   const step = part.craft_label || (part.craft_step ? part.craft_step.replace(/_/g, " ") : part.role_label);
@@ -51,7 +76,7 @@ export function renderSpeedTab(s, part, shot) {
   return `${cutBar}
     <div class="part-head" style="margin-top:12px"><h3>${esc(step)}</h3><span class="chip">shot ${shot.index + 1} · ${shot.duration.toFixed(1)}s</span></div>
     <p class="hint" style="margin:6px 0">Source của cảnh này. Kéo để chọn lấy từ giây nào đến giây nào. Ô xem bên trái phát đúng đoạn đang chọn.</p>
-    <video id="trim-preview" src="${media(clip.proxy)}" muted playsinline preload="auto" style="width:100%;max-height:220px;background:#000;border-radius:6px"></video>
+    <div style="overflow:hidden;border-radius:6px;background:#000"><video id="trim-preview" src="${media(clip.proxy)}" muted playsinline preload="auto" style="display:block;width:100%;max-height:220px"></video></div>
     <div class="sec-title" style="margin-top:10px">Trong source</div>
     <div class="trim-row"><span class="hint">Từ</span><input id="trim-in" type="range" min="${lo}" max="${guessEnd.toFixed(2)}" step="0.1" value="${srcIn.toFixed(2)}">
       <output id="trim-in-lbl">${srcIn.toFixed(1)}s</output></div>
@@ -66,7 +91,12 @@ export function renderSpeedTab(s, part, shot) {
     <div class="chips">${SPEEDS.map((v) => `<button class="small-btn ${Math.abs(speed - v) < 0.01 ? "on" : ""}" data-speed="${v}">${v}×</button>`).join("")}</div>
     <div class="sec-title" style="margin-top:12px">Phóng khung (punch-in)</div>
     <div class="range-row"><input id="zoom-range" type="range" min="1" max="1.4" step="0.05" value="${zoom}"><output id="zoom-out">${zoom.toFixed(2)}×</output></div>
-    <p class="hint" id="punch-hint" style="margin:6px 0 0">${zoom > 1 ? "Kéo ngay trên PREVIEW GIỮA để chọn tâm phóng (ví dụ kéo tới vật bên phải)." : "Kéo thanh này để phóng khung — xem trước ở preview giữa; phóng > 1× rồi kéo preview giữa để chọn tâm."}</p>`;
+    <p class="hint" id="punch-hint" style="margin:6px 0 0">${zoom > 1 ? "Kéo ngay trên PREVIEW GIỮA để chọn tâm phóng (ví dụ kéo tới vật bên phải)." : "Kéo thanh này để phóng khung — xem trước ở preview giữa; phóng > 1× rồi kéo preview giữa để chọn tâm."}</p>
+    <div class="chips" style="margin-top:8px">
+      <button class="small-btn ${sel.zoom_move ? "on" : ""}" type="button" id="zoom-move" aria-pressed="${!!sel.zoom_move}" ${store.busy ? "disabled" : ""}>Zoom 110%</button>
+      ${sel.zoom_move ? '<button class="small-btn" type="button" id="zoom-move-play">▶ Xem chuyển động</button>' : ""}
+    </div>
+    <p class="hint" style="margin:6px 0 0">${sel.zoom_move ? "Đang bật: hình phóng dần 100% → 110% trong cả cảnh. Bấm lại để bỏ." : "Hình phóng dần 100% → 110% trong cả cảnh."}</p>`;
 }
 
 export function wireSpeedTab(el, part, shot) {
@@ -155,5 +185,13 @@ export function wireSpeedTab(el, part, shot) {
       src_in: Number(a.toFixed(2)), manual: true,
     });
   });
-  showAt(Number(inn.value) || 0);
+  const startMove = () => { movePlay = { key: moveKey(part, shot), t0: Date.now() }; };
+  el.querySelector("#zoom-move")?.addEventListener("click", () => {
+    const on = !shot.selected.zoom_move;
+    if (on) startMove(); else movePlay = null;
+    actions.zoomMove(part.part_id, shot.index, on);          // vẽ lại tab ngay → playMove chạy ở cuối hàm này
+  });
+  el.querySelector("#zoom-move-play")?.addEventListener("click", () => { startMove(); playMove(prev, part, shot); });
+  if (movePlay?.key === moveKey(part, shot)) playMove(prev, part, shot);
+  else showAt(Number(inn.value) || 0);
 }
