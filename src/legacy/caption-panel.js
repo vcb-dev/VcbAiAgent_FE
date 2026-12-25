@@ -14,18 +14,27 @@ let seq = 0;
 let lastKey = "";
 let focusOn = null;            // { i, at }: đặt con trỏ sau khi vẽ lại
 
-const partAt = (job, t) => [...job.parts].reverse().find((p) => p.start <= t + 0.03) || job.parts[0];
-const inPart = (c, p) => Math.min(c.end, p.start + p.duration) - Math.max(c.start, p.start) > 0.15 || (c.start >= p.start && c.end <= p.start + p.duration);
+/** Công đoạn của một dòng: nơi dòng nằm nhiều nhất. Dòng vắt qua hai công đoạn chỉ hiện ở một nơi. */
+function ownerOf(job, c) {
+  const inside = (p) => Math.min(c.end, p.start + p.duration) - Math.max(c.start, p.start);
+  return job.parts.reduce((best, p) => (inside(p) > inside(best) + 0.005 ? p : best), job.parts[0]);
+}
+
+/** Chọn công đoạn chứa dòng i (tách / gộp có thể đưa dòng sang công đoạn bên cạnh). */
+function selOf(i) {
+  const c = cues()[i];
+  if (!c) return store.sel;
+  const part = ownerOf(store.job, c), t = Math.max(c.start, part.start);
+  return { part: part.part_id, shot: Math.max(part.shots.findIndex((s) => t < s.start + s.duration - 0.03), 0) };
+}
 
 /** Bấm một dòng trên timeline: tua tới đó, mở tab Phụ đề ở đúng công đoạn. */
 export function openCaption(i) {
   const job = store.job, c = cues()[i];
   if (!job || !c) return;
-  const part = partAt(job, c.start);
-  const shot = part.shots.findIndex((s) => c.start < s.start + s.duration - 0.03);
   focusOn = { i, at: null };
   lastKey = "";
-  setUi({ inspTab: "subs", subSel: i, sel: { part: part.part_id, shot: Math.max(shot, 0) }, seekTo: c.start + 0.05 }, "seek");
+  setUi({ inspTab: "subs", subSel: i, sel: selOf(i), seekTo: c.start + 0.05 }, "seek");
   mark(i);
 }
 
@@ -66,10 +75,10 @@ function note(t) {
   if (el) el.textContent = t;
 }
 
-function put(next, { repaint = true, now = false } = {}) {
+function put(next, { repaint = true, now = false, sel = null } = {}) {
   pending = { id: store.job.id, cues: next };
   store.job.timeline.subtitles = next;
-  if (repaint) { lastKey = ""; emit(); }
+  if (repaint) { store.sel = sel || selOf(focusOn?.i ?? store.subSel); lastKey = ""; emit(); }
   syncSubDrag();
   clearTimeout(timer);
   if (now || next.every((c) => c.text.trim())) save(now);    // ô đang xoá trắng để gõ lại: đợi gõ xong hoặc rời ô
@@ -99,8 +108,9 @@ function split(i, at) {
 }
 
 function remove(i) {
+  const sel = store.sel;                                     // xoá thì ở yên công đoạn đang xem
   store.subSel = Math.max(0, i - 1);
-  put(cues().filter((_, n) => n !== i), { now: true });
+  put(cues().filter((_, n) => n !== i), { now: true, sel });
 }
 
 async function reset() {
@@ -137,11 +147,11 @@ export function renderCaptions(el, s, labels) {
   let head = null;
   const body = job.voice_pending ? '<p class="hint">Đang lồng tiếng. Có giọng đọc xong mới sửa được phụ đề.</p>'
     : rows.map((i) => {
-      const p = partAt(job, list[i].start);
+      const p = ownerOf(job, list[i]);
       const h = whole && p !== head ? `<div class="sec-title">${esc(labels[job.parts.indexOf(p)])}</div>` : "";
       head = p;
       return h + rowHtml(list[i], i, list.length);
-    }).join("") || '<p class="hint">Công đoạn này không có phụ đề.</p>';
+    }).join("") || '<p class="hint">Công đoạn này không có dòng riêng. Bấm "Cả video" để xem các dòng bên cạnh.</p>';
   el.innerHTML = `<div class="cap"><div class="part-head"><h3>${whole ? "Phụ đề cả video" : `Phụ đề · ${esc(labels[job.parts.indexOf(part)])}`}</h3><span id="cap-note" class="hint" role="status"></span></div>
     <div class="cap-bar"><button type="button" class="small-btn${whole ? "" : " on"}" data-cap-scope="0">Công đoạn này</button>
       <button type="button" class="small-btn${whole ? " on" : ""}" data-cap-scope="1">Cả video</button>
@@ -161,7 +171,7 @@ export function renderCaptions(el, s, labels) {
 }
 
 function rowsOf(list, part) {
-  return list.map((_, i) => i).filter((i) => whole || inPart(list[i], part));
+  return list.map((_, i) => i).filter((i) => whole || ownerOf(store.job, list[i]) === part);
 }
 
 function wire(el) {
@@ -169,7 +179,7 @@ function wire(el) {
   root.addEventListener("mousedown", (e) => { if (e.target.closest("[data-cap-act='split']")) e.preventDefault(); });    // giữ con trỏ trong ô chữ
   root.addEventListener("click", (e) => {
     const scope = e.target.closest("[data-cap-scope]");
-    if (scope) { whole = scope.dataset.capScope === "1"; lastKey = ""; focusOn = { i: store.subSel, at: null }; renderCaptionsAgain(); return; }
+    if (scope) { whole = scope.dataset.capScope === "1"; if (!whole && cues()[store.subSel]) store.sel = selOf(store.subSel); lastKey = ""; focusOn = { i: store.subSel, at: null }; renderCaptionsAgain(); return; }
     if (e.target.closest("[data-cap-reset]")) { reset(); return; }
     const act = e.target.closest("[data-cap-act]")?.dataset.capAct;
     if (!act) return;
