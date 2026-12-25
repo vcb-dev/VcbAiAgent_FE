@@ -76,7 +76,12 @@ function poll() {
       // stopped there and the Studio stayed on "Đang lồng tiếng…" with the plan before the voice)
       const changed = st.revision !== store.job.render.revision || st.status !== store.job.render.status
         || (st.lipsync || null) !== (store.job.lipsync?.status || null) || !!st.pending !== jobPending(store.job);
+      if (st.now) store.clockSkew = st.now - Date.now() / 1000;          // đồng hồ máy người dùng lệch server: thanh % vẫn đúng
       if (changed) setJob(await api.getJob(id));
+      else if (st.status === "rendering") {                             // tới lượt dựng: tính giờ lại từ lúc bắt đầu thật
+        const r = store.job.render;
+        if (!!st.queued !== !!r.queued || st.started !== r.started) { Object.assign(r, { queued: st.queued, started: st.started, eta: st.eta }); emit(); }
+      }
       // keep following while pictures / HeyGen HuyK are still coming: each of them triggers one more render.
       // Stop after 5 quiet ticks, not the first: a finished voice can be saved a moment before its render starts.
       if (st.status !== "rendering" && !st.pending) {

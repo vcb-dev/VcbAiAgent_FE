@@ -73,7 +73,12 @@ function tickBar(r) {
   const upd = () => {
     const bar = $("ov-bar"), eta = $("ov-eta");
     if (!bar) return;
-    const el = Math.max(0, Date.now() / 1000 - r.started), tot = Math.max(r.eta || 30, 4);
+    const el = Math.max(0, Date.now() / 1000 + (store.clockSkew || 0) - r.started), tot = Math.max(r.eta || 30, 4);
+    if (r.queued && el > 2) {                       // chỉ báo khi chờ thật, không nháy lúc server rảnh
+      bar.style.width = "0%";
+      if (eta) eta.textContent = `Đang chờ tới lượt · server đang dựng video khác (${Math.round(el)} giây)`;
+      return;
+    }
     const pct = Math.min(95, (el / tot) * 95);
     bar.style.width = `${pct}%`;
     if (eta) eta.textContent = el < tot ? `${Math.round(pct)}% · còn khoảng ${Math.max(1, Math.round(tot - el))} giây` : `${Math.round(pct)}% · sắp xong…`;

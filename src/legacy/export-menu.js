@@ -111,7 +111,7 @@ function progress() {
   if (rendering) {
     const el = st?.started && st?.now ? st.now - st.started : 0;
     pct = Math.min(92, Math.max(3, (el / Math.max(st?.eta || 60, 5)) * 92));
-    label = `Đang render bản HD 720×1280 · ${Math.round(pct)}%${st?.eta ? ` · còn khoảng ${Math.max(1, Math.round((st.eta - el)))} giây` : ""}`;
+    label = st?.queued && el > 2 ? "Đang chờ tới lượt · server đang dựng video khác" : `Đang render bản HD 720×1280 · ${Math.round(pct)}%${st?.eta ? ` · còn khoảng ${Math.max(1, Math.round((st.eta - el)))} giây` : ""}`;
   } else if (sh.state === "running" || (sh.state === "waiting" && st?.status === "done")) {
     pct = 95; label = "Đang chép file, xếp lịch đăng, gửi Telegram";
   }
