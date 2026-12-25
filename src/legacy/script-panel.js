@@ -1034,6 +1034,7 @@ function showSteps() {
 
 async function makeVoice(btn) {
   const script = $("script-input").value.trim();
+  if (!script) { toast("Vui lòng chọn kịch bản"); return; }
   if (script.length < 10) { toast("Kịch bản quá ngắn"); return; }
   btn.disabled = true; btn.textContent = "⏳ Đang tạo…";
   try {
@@ -1236,6 +1237,7 @@ export async function initScriptPanel(signal) {
     paintA4();
   }).catch(() => {});
   $("build-btn").addEventListener("click", () => {
+    if (!$("script-input").value.trim()) { toast("Vui lòng chọn kịch bản"); return; }   // chưa chọn kịch bản mà bấm dựng
     const useVoice = st.voice && !voiceStale();
     if (st.voice && !useVoice && !confirm("Kịch bản đã sửa sau khi tạo voice. Dựng không dùng voice này (tự lồng tiếng lại)?")) return;
     if (isA2Line()) {                    // A2: server dùng công thức A2 nội bộ, footage theo nội dung từng cảnh
