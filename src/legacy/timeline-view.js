@@ -354,6 +354,7 @@ function a2Badge(p, job) {
   if (p.a2_talk) {                                         // (cách cũ VCB_A2_HUYK_FILL=1) HuyK nói câu này thay vì thẻ trống
     return `<span class="tl-a2 talk" title="Chưa có hình đúng câu này nên HuyK nói trên camera · bấm để chọn hình / cào thêm từ VCBI">HuyK nói</span>`;
   }
+  if (job.family === "A5" && p.role === "huyk_talk") return "";      // A5: câu HuyK nói chiếu HuyK, không phải cảnh thiếu
   if (p.a5_huyk) {                                         // A5: chưa có hình đúng câu, chiếu HuyK làm nghề
     return `<span class="tl-a2 weak" title="Chưa có hình đúng câu này nên đang chiếu HuyK làm nghề · bấm để chọn hình / cào thêm từ VCBI">HuyK làm nghề</span>`;
   }
