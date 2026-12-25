@@ -123,6 +123,7 @@ export const api = {
   renderHd: (id) => call(`${job(id)}/render-hd`, { method: "POST" }),
   split: (id, body) => call(`${job(id)}/split`, { method: "POST", body: JSON.stringify(body) }),
   deleteShot: (id, body) => call(`${job(id)}/delete-shot`, { method: "POST", body: JSON.stringify(body) }),
+  zoomMove: (id, body) => call(`${job(id)}/zoom-move`, { method: "POST", body: JSON.stringify(body) }),
   voiceTrack: (id, audio) => call(`${job(id)}/voice-track`, { method: "POST", body: JSON.stringify({ audio }) }),
   illusOptions: (id, partId) => call(`${job(id)}/parts/${encodeURIComponent(partId)}/illus`),
   fill: (id, partId, clipId) => call(`${job(id)}/parts/${encodeURIComponent(partId)}/fill`, { method: "POST", body: JSON.stringify({ clip_id: clipId }) }),

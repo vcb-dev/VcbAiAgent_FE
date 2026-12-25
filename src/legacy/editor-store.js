@@ -180,6 +180,7 @@ export const actions = {
   source: (partId, role, craftStep, huykAction, craftOrigin) => run("Đang đổi cảnh source", () => api.setSource(store.job.id, partId, { role, craft_step: craftStep || null, huyk_action: huykAction || null, craft_origin: craftOrigin || null })),
   renderHd: () => run("Đang render bản HD 720×1280", () => api.renderHd(store.job.id)),
   split: (partId, shotIndex) => run("Đang tách shot", () => api.split(store.job.id, { part_id: partId, shot_index: shotIndex })),
+  zoomMove: (partId, shotIndex, on) => run(on ? "Đang thêm chuyển động zoom" : "Đang bỏ chuyển động zoom", () => api.zoomMove(store.job.id, { part_id: partId, shot_index: shotIndex, on })),
   deleteShot: (partId, shotIndex) => run("Đang xoá shot", () => api.deleteShot(store.job.id, { part_id: partId, shot_index: shotIndex })),
   outro: (clipId) => run(clipId ? "Đang đổi outro" : "Đang bỏ outro", () => api.setOutro(store.job.id, clipId)),
   resize: (partId, shotIndex, duration) => run("Đang chỉnh độ dài shot", () => api.resize(store.job.id, { part_id: partId, shot_index: shotIndex, duration })),

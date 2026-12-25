@@ -47,7 +47,9 @@ export function mountPunchPreview(opts) {
     if (!(z > 1)) { player.style.transform = ""; pad.style.display = "none"; return; }
     const cx = clampCenter(state.zx, z);
     const cy = clampCenter(state.zy, z);
-    player.style.transformOrigin = `${(cx * 100).toFixed(2)}% ${(cy * 100).toFixed(2)}%`;
+    // Server cắt khung có TÂM ở (cx, cy); CSS thì giữ yên điểm gốc, nên phải đổi tâm sang điểm gốc mới ra đúng khung đó.
+    const origin = (c) => `${(((c * z - 0.5) / (z - 1)) * 100).toFixed(2)}%`;
+    player.style.transformOrigin = `${origin(cx)} ${origin(cy)}`;
     player.style.transform = `scale(${z})`;
     pad.style.display = "block";
     dot.style.left = `${(cx * 100).toFixed(2)}%`;
