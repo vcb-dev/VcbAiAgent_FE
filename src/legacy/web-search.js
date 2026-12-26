@@ -65,7 +65,7 @@ function paint() {
       : items.length ? `<div class="ws-grid">${items.map((x, i) => card(x, i)).join("")}</div>` : '<div class="ws-busy"><b>Chưa có hình</b><small>Sửa từ khoá rồi bấm Tìm lại, hoặc dán link.</small></div>'}</div>
     <footer class="ws-foot">${cur ? `<div class="ws-cur"><b>${esc(cur.title || cur.via)}</b><small>${esc(cur.via || "")}${cur.license ? " · " + esc(cur.license) : ""}${cur.page ? ` · <a href="${esc(cur.page)}" target="_blank" rel="noopener">mở trang nguồn</a>` : ""}</small>${cur.why ? `<small class="ws-why">${esc(cur.why)}</small>` : ""}</div>
       ${cur.kind === "video" && !cur.local ? `<label class="ws-start">Bắt đầu từ giây<input id="ws-start" class="ws-in" inputmode="decimal" placeholder="tự chọn" value="${esc(S.start)}"></label>` : ""}` : '<div class="ws-cur"></div>'}
-      <button type="button" class="xp-cancel" data-wsgen ${S.busy ? "disabled" : ""} title="Gemini vẽ một ảnh minh hoạ đúng câu thoại này">Tạo ảnh bằng AI</button>
+      ${S.job?.family === "A5" ? "" : `<button type="button" class="xp-cancel" data-wsgen ${S.busy ? "disabled" : ""} title="Gemini vẽ một ảnh minh hoạ đúng câu thoại này">Tạo ảnh bằng AI</button>`}
       <button type="button" class="xp-cancel" data-wsclose>Huỷ</button>
       <button type="button" class="export-btn" data-wsuse ${cur && !S.busy ? "" : "disabled"}>Dùng hình này</button></footer>
   </section>`;
@@ -108,6 +108,7 @@ async function fromLink() {
 
 /** Gemini draws one picture for this line; it goes on the shot straight away. */
 async function genAi() {
+  if (S.job?.family === "A5") return;            // A5 (chủ tuyến 22/12/2026): chỉ hình thật, không vẽ ảnh AI
   const { part, shot } = S;
   S.busy = "AI đang vẽ ảnh minh hoạ cho câu này"; S.err = ""; paint();
   try {

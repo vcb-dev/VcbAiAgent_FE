@@ -302,7 +302,8 @@ async function applyLang() {
       const tr = await api.contentTranslation(c.id, lang);   // same language: the script without the self-intro line
       if (seq !== st.trSeq) return;
       $("script-input").value = tr.script;
-      $("content-meta").innerHTML = `${same ? "" : `<b>${esc(tr.title)}</b> · `}${esc(c.topic)}${c.kind ? ` · dùng chung mọi ${esc(c.kind)}` : ""}`;
+      $("content-meta").innerHTML = `${same ? "" : `<b>${esc(tr.title)}</b> · `}${esc(c.topic)}${c.kind ? ` · dùng chung mọi ${esc(c.kind)}` : ""}`
+        + a5MetaTail(c);
     } catch (err) {
       if (seq !== st.trSeq) return;
       $("script-input").value = c.script;
@@ -322,11 +323,39 @@ function pickContent(id) {
     applyLang();
     if (c.sku && store.boot.products.some((p) => p.sku === c.sku)) $("product-select").value = c.sku;
     $("content-meta").innerHTML = `${esc(c.topic)}${c.kind ? ` · dùng chung mọi ${esc(c.kind)}` : ""}`
-      + (c.format === "remix" ? ` · viết lại từ video Kho${c.remix?.lines ? `, ${c.remix.lines_matched || 0}/${c.remix.lines} câu chiếu đoạn video gốc` : ""}` : "");
+      + (c.format === "remix" ? ` · viết lại từ video Kho${c.remix?.lines ? `, ${c.remix.lines_matched || 0}/${c.remix.lines} câu chiếu đoạn video gốc` : ""}` : "")
+      + a5MetaTail(c);
     $("content-fam").innerHTML = `<span class="fam ${esc(c.family)}">${esc(c.family)}</span>`;
     const a1 = c.family === "A1" && (store.boot?.templates || []).find((t) => isA1Template(t) && !needsProduct(t));
     if (a1 && !isA1Template(selectedTemplate())) {         // A1 script: open on the A1 template, not A4's
       $("template-select").value = a1.id;
+      $("template-select").dispatchEvent(new Event("change"));
+    }
+    // bài A5: mở trên template của khuôn bài (6 khuôn, 22/12/2026); bài chưa có khuôn: template A5 đầu tiên, không phải
+    // A4. Template A5 người dùng tự chọn được giữ khi bài chưa có khuôn; template A5 máy tự đặt (st.autoA5) thì không.
+    const pre = selectedTemplate();
+    const autoA5 = !!pre && pre.id === st.autoA5 && isA5Template(pre);
+    if (c.family === "A5") {
+      const a5s = (store.boot?.templates || []).filter((t) => isA5Template(t));
+      const own = a5s.find((t) => t.id === A5_KHUON_TPL[a5Khuon(c)]);
+      const a5 = own || (!isA5Template(pre) || autoA5 ? a5s[0] : null);
+      if (a5 && a5.id !== pre?.id) {
+        if (!isA5Template(pre)) st.beforeA5 = $("template-select").value;
+        $("template-select").value = a5.id;
+        $("template-select").dispatchEvent(new Event("change"));
+        st.autoA5 = a5.id;
+      }
+    } else if (autoA5 && c.family !== "A1" && c.family !== "A4"
+               && [...$("template-select").options].some((o) => o.value === st.beforeA5)) {
+      $("template-select").value = st.beforeA5;           // bài A2 / A3 mở sau bài A5: về template đang chọn trước đó
+      $("template-select").dispatchEvent(new Event("change"));
+      st.autoA5 = "";
+    }
+    const cur = selectedTemplate();
+    const a4 = c.family === "A4" && cur && isA5Template(cur)
+      && (store.boot?.templates || []).find((t) => (t.lines || []).includes("A4"));
+    if (a4) {                                               // bài A4 mở sau bài A5: về template A4 (template A1 giữ như main)
+      $("template-select").value = a4.id;
       $("template-select").dispatchEvent(new Event("change"));
     }
     paintContentDur();
@@ -452,12 +481,23 @@ function selectedTemplate() {
 // Tuyến of the build. An A1 template (or an A1 script before a template is picked) builds on the A1 line: one line of
 // voice per block, the ⟲ blocks repeat until the voice ends, pictures found for the lines — not the A4 slot editor.
 const isA1Template = (t) => (t?.lines || []).includes("A1") && !(t?.lines || []).includes("A4");
+// A5 Hero tổng hợp (22/12/2026): template riêng của tuyến A5, dựng như A1 (mỗi câu một cảnh, hình minh hoạ theo câu),
+// không qua ô chế tác của A4.
+const isA5Template = (t) => (t?.lines || []).includes("A5") && !(t?.lines || []).includes("A4") && t?.family !== "A4";
+// Khuôn kịch bản A5 (máy viết ghi ở gen_meta.khuon) → template của khuôn (AI video_templates.A5_KHUON).
+const A5_KHUON_TPL = { hoi_dap: "A5_HOI_DAP", chuyen_khach: "A5_CHUYEN_KHACH", su_co: "A5_SU_CO", nghe: "A5_NGHE",
+  van_hoa: "A5_VAN_HOA", boc_phot: "A5_BOC_PHOT" };
+const a5Khuon = (c) => c?.khuon || c?.gen_meta?.khuon || "";
+const A5_KHUON_TEN = { hoi_dap: "Hỏi–đáp", chuyen_khach: "Chuyện khách", su_co: "Sự cố", nghe: "Nghề",
+  van_hoa: "Thương hiệu / văn hoá", boc_phot: "Thử thật giả" };
+// Nhãn khuôn A5 cuối dòng thông tin bài: pickContent lẫn applyLang (ghi lại dòng này khi có lời theo ngôn ngữ) đều gắn.
+const a5MetaTail = (c) => (c.family === "A5" && A5_KHUON_TEN[a5Khuon(c)] ? ` · khuôn ${A5_KHUON_TEN[a5Khuon(c)]}` : "");
 const PRODUCT_BLOCKS = new Set(["product_hero", "product_final", "craft"]);
 const needsProduct = (t) => (t?.sequence || []).some((b) => PRODUCT_BLOCKS.has(b.role));   // e.g. A1 · Sản phẩm độc đáo
 function lineOf() {
   const tpl = selectedTemplate();
-  if (tpl) return isA1Template(tpl) ? "A1" : "A4";
-  return st.content?.family === "A1" ? "A1" : "A4";
+  if (tpl) return isA1Template(tpl) ? "A1" : isA5Template(tpl) ? "A5" : "A4";
+  return st.content?.family === "A1" ? "A1" : st.content?.family === "A5" ? "A5" : "A4";
 }
 
 const BLOCK_NAME = { hook: "Hook", huyk_talk: "HuyK", content_illustration: "Minh hoạ", outro: "Outro", craft: "Chế tác",
@@ -467,7 +507,10 @@ function paintA1(root, tpl) {
   const seq = tpl.sequence || [];
   const withProduct = needsProduct(tpl);
   const missing = withProduct && !productOf();
-  root.innerHTML = `<div class="hint">Theo template <b>${esc(tpl.label)}</b> · tuyến A1 · mỗi câu lời là một cảnh, khối ⟲ lặp lần lượt tới hết lời. ${withProduct
+  const a5 = lineOf() === "A5";
+  root.innerHTML = `<div class="hint">Theo template <b>${esc(tpl.label)}</b> · tuyến ${a5 ? "A5" : "A1"} · mỗi câu lời là một cảnh, khối ⟲ lặp lần lượt tới hết lời. ${a5
+      ? "Kịch bản từ Kho content giữ vai từng câu người viết đã đặt. Hình minh hoạ tự tìm theo câu; chế tác chỉ khi gắn mã sản phẩm."
+      : withProduct
       ? "Hình lấy từ footage thật của sản phẩm (cận sản phẩm, chế tác)."
       : "Ảnh minh hoạ tự tìm theo câu, không cần gắn sản phẩm."}</div>${missing ? '<div class="hint warn">Template này cần gắn mã sản phẩm có footage — chọn ở ô sản phẩm phía trên.</div>' : ""}${seq.map((b) => {
     const name = BLOCK_NAME[b.role] || b.role;
@@ -803,7 +846,7 @@ function paintA4() {
     root.innerHTML = `<div class="hint">Chọn template để hiện các cảnh và thời lượng đúng các khối của template.</div>`;
     return;
   }
-  if (lineOf() === "A1" && tpl.sequence?.length) { paintA1(root, tpl); return; }
+  if ((lineOf() === "A1" || lineOf() === "A5") && tpl.sequence?.length) { paintA1(root, tpl); return; }
   if (!draft) {
     root.innerHTML = `<div class="hint">Template này chưa có trình tự cảnh.</div>`;
     return;
@@ -1214,7 +1257,7 @@ export async function initScriptPanel(signal) {
   contentOptions();
   $("script-input").addEventListener("input", paintVoice);
   $("product-select").addEventListener("change", () => { showSteps(); });
-  $("template-select").addEventListener("change", () => { st.a4 = null; showSteps(); });
+  $("template-select").addEventListener("change", (e) => { st.a4 = null; if (e.isTrusted) st.autoA5 = ""; showSteps(); });
   $("a4-route").addEventListener("change", onA4Change);
   $("a4-route").addEventListener("click", onA4Click);
   $("a2-opts").addEventListener("change", (e) => {
@@ -1269,7 +1312,7 @@ export async function initScriptPanel(signal) {
       settings: { ...(store.draftSettings || {}), ...(voiceId ? { voice_id: voiceId } : {}) },
       // fast 360p draft while editing; HD from the Xuất menu. A1 is built on pictures found for its lines.
       // A1 bản tin: AI pictures follow its own rules (data/a1-news.json → hinh → anh_minh_hoa → anh_ai)
-      preview: true, web_search: line === "A1", ai_images: st.content?.format === "ban_tin" ? null : false });
+      preview: true, web_search: line === "A1" || line === "A5", ai_images: st.content?.format === "ban_tin" ? null : false });
   });
   paintScriptAudio();
   api.content({ take: 500, lite: false }).then((lib) => {

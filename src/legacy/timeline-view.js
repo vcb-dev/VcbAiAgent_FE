@@ -61,7 +61,7 @@ export function renderTimeline(container, s) {
   const ticks = Array.from({ length: Math.ceil(TT / step) + 1 }, (_, i) => `<span style="left:${i * step * pxPerSec}px">${i * step}s</span>`).join("");
   const labels = slotLabels(job.parts);
   const parts = job.parts.map((p, i) => block(`part ${p.status}`, p.start, p.duration,
-    `<span class="pt-l"><b>${esc(labels[i])}</b>${a2Badge(p)}</span>${voOf(job, p) && p.duration * pxPerSec > 125 ? `<span class="pt-vo" title="Thời lượng giọng đọc của đoạn">🎙${voOf(job, p).duration.toFixed(1)}s</span>` : ""}<i class="pt-caret" aria-hidden="true">▾</i>`,
+    `<span class="pt-l"><b>${esc(labels[i])}</b>${a2Badge(p, job)}</span>${voOf(job, p) && p.duration * pxPerSec > 125 ? `<span class="pt-vo" title="Thời lượng giọng đọc của đoạn">🎙${voOf(job, p).duration.toFixed(1)}s</span>` : ""}<i class="pt-caret" aria-hidden="true">▾</i>`,
     `data-part="${p.part_id}" data-shot="0" data-src="1" draggable="true" title="${esc(labels[i])} · bấm để đổi cảnh · kéo để đổi thứ tự khối"`)).join("");
   const shots = job.timeline.shots.map((sh) => shotBlock(job, sh, s.sel)).join("")
     + (outro ? block("shot outro", T, outro.duration, `<span class="tag">OUTRO · ${esc(outro.label)}</span>`, `data-seek="${T}" title="Outro tự ghép · ${outro.duration.toFixed(1)}s · bấm để xem outro"`,
@@ -74,7 +74,8 @@ export function renderTimeline(container, s) {
   container.innerHTML = `<div class="tl-inner" style="width:${width + HEAD + 20}px">
     <div class="tl-ruler" style="width:${width}px">${ticks}</div>
     ${row(job.lipsync?.status === "pending" ? '<span class="is-busy" title="HeyGen đang tạo HuyK nhép miệng (vài phút), xong video tự dựng lại có HuyK">Đang tạo HuyK nhép miệng…</span>'
-      : job.web_pending ? '<span class="is-busy" title="AI đang tìm hình trên mạng / vẽ ảnh AI cho các đoạn minh hoạ, xong sẽ tự dựng lại">Đang tìm hình…</span>' : "Phần kịch bản", parts, "parts")}
+      : job.web_pending ? '<span class="is-busy" title="AI đang tìm hình trên mạng / vẽ ảnh AI cho các đoạn minh hoạ, xong sẽ tự dựng lại">Đang tìm hình…</span>'
+      : job.family === "A5" && job.lipsync?.status === "error" ? `<span title="${esc((job.lipsync.errors || []).join(" · ") || "HeyGen lỗi")} · câu mở đầu giữ hình đang có">HuyK nhép miệng lỗi</span>` : "Phần kịch bản", parts, "parts")}
     ${row("Văn bản", subs, "", ["subtitles", cfg.subtitles !== false, ["👁", "🚫"]])}
     ${row("Hình chính", shots, "main")}
     ${row("Lồng tiếng", vo)}
@@ -329,18 +330,33 @@ function placeMenu() {
 }
 
 const ILLUS_FAMS = ["A1", "A2", "A3"];
+const A5_FOOTAGE_ROLES = new Set(["craft", "product_hero", "product_final"]);
 
 // ---- Tuyến A2: trạng thái footage từng cảnh + cào thêm video trên VCBI (người dùng bấm, tốn phí TikHub) ----
 const A2_ST = { ok: "Cảnh đạt", weak: "Hình chưa khớp lắm", missing: "Chưa có hình khớp", ai: "Đang dùng ảnh AI" };
-const A2_TIER = { kho: "Kho ảnh / video", vcbi: "VCBI", web: "nguồn web", ai: "ảnh AI", huyk: "footage xưởng HuyK" };
-function a2Badge(p) {
+const A2_TIER = { kho: "Kho ảnh / video", vcbi: "VCBI", web: "nguồn web", ai: "ảnh AI", huyk: "footage xưởng HuyK",
+  research: "đoạn video đối thủ" };
+// người dựng đã tự chọn hình cho đoạn này? AI luôn trả choices ({} khi chưa chọn), nên A5 phải xem có gì bên trong
+const picked = (job, p) => (job.family === "A5" ? Object.keys(p.choices || {}).length > 0 : !!p.choices);
+/** A5: hình ĐANG chiếu ở đoạn này là gì, khi khác với hình bộ tìm nguồn ghi lại (HuyK nhép câu mở đầu, đoạn cắt đối thủ). */
+function a5Showing(job, p) {
+  const id = job.family === "A5" ? p.shots?.[0]?.selected?.clip_id : null;
+  if (!id) return "";
+  if (p.moi_heygen?.clip_id === id) return "HuyK nhép đúng câu này (HeyGen)";
+  return p.role === "craft" && p.a2?.footage?.tier === "research" && id.startsWith("w_") ? "Đang chiếu đoạn cắt từ video đối thủ, vì Kho của mã không có thao tác này" : "";
+}
+function a2Badge(p, job) {
   if (p.huyk_overlay?.kieu === "man_hinh") {               // HuyK HeyGen ngồi trước màn hình chiếu hình minh hoạ
     return `<span class="tl-a2 screen" title="HuyK (HeyGen) nhép đúng giọng câu này, ngồi trước màn hình chiếu hình minh hoạ · bấm để đổi hình trên màn hình">HuyK · màn hình</span>`;
   }
   const f = p.a2?.footage;
-  if (!f || f.status === "ok" || p.choices) return "";      // người dựng đã tự chọn hình: không còn là cảnh thiếu
+  if (!f || f.status === "ok" || picked(job, p) || a5Showing(job, p)) return "";      // người dựng đã tự chọn hình: không còn là cảnh thiếu
   if (p.a2_talk) {                                         // (cách cũ VCB_A2_HUYK_FILL=1) HuyK nói câu này thay vì thẻ trống
     return `<span class="tl-a2 talk" title="Chưa có hình đúng câu này nên HuyK nói trên camera · bấm để chọn hình / cào thêm từ VCBI">HuyK nói</span>`;
+  }
+  if (job.family === "A5" && p.role === "huyk_talk") return "";      // A5: câu HuyK nói chiếu HuyK, không phải cảnh thiếu
+  if (p.a5_huyk) {                                         // A5: chưa có hình đúng câu, chiếu HuyK làm nghề
+    return `<span class="tl-a2 weak" title="Chưa có hình đúng câu này nên đang chiếu HuyK làm nghề · bấm để chọn hình / cào thêm từ VCBI">HuyK làm nghề</span>`;
   }
   if (p.a2_fill) {                                         // chưa có hình đúng câu: chạy hình của câu gần nhất (không chèn HuyK)
     return `<span class="tl-a2 weak" title="Chưa có hình đúng câu này nên đang chạy hình minh hoạ của câu gần nhất · bấm để chọn hình / cào thêm từ VCBI">mượn hình</span>`;
@@ -368,7 +384,7 @@ function followCrawl(jobId, partId) {
 
 // Cả video: tìm lại hình cho mọi cảnh thiếu / yếu (hình chung về đối tượng của bài, dùng lại hình đạt của cảnh xa)
 let refillTimer = null;
-const weakCount = (job) => (job.parts || []).filter((p) => ["missing", "weak"].includes(p.a2?.footage?.status) && !p.choices).length;
+const weakCount = (job) => (job.parts || []).filter((p) => ["missing", "weak"].includes(p.a2?.footage?.status) && !picked(job, p) && !a5Showing(job, p)).length;
 function followRefill(jobId) {
   clearInterval(refillTimer);
   refillTimer = setInterval(async () => {
@@ -390,8 +406,9 @@ async function openSourceMenu(job, partId) {
   if (openPid === partId) { closeSourceMenu(); return; }   // second click on the same block closes it
   closeSourceMenu();
   if (store.busy) return;
-  if (ILLUS_FAMS.includes(job.family)) return openIllusMenu(job, partId);
   const part = job.parts.find((p) => p.part_id === partId);
+  // A5 (template A5, 22/12/2026): hình minh hoạ là chính; ô chế tác / thành phẩm của mã gắn bài vẫn chọn footage
+  if (ILLUS_FAMS.includes(job.family) || (job.family === "A5" && !A5_FOOTAGE_ROLES.has(part?.role))) return openIllusMenu(job, partId);
   openPid = partId;
   const menu = document.createElement("div");
   menu.id = "tl-src";
@@ -411,7 +428,7 @@ async function openSourceMenu(job, partId) {
   const vo = voOf(job, part);
   const head = `<div class="tl-src-vo"><span>🎙 Giọng đoạn này <b>${vo ? vo.duration.toFixed(1) : "—"}s</b> · ${fmtTime(part.start)} → ${fmtTime(part.start + part.duration)}</span>
     <span class="tl-src-bar"><i style="left:${vo ? Math.max(0, ((vo.start - part.start) / part.duration) * 100) : 0}%;width:${vo ? Math.min(100, (vo.duration / part.duration) * 100) : 0}%"></i></span>
-    <small>Cảnh mới tự cắt đúng ${part.duration.toFixed(1)}s theo giọng, không lệch</small></div>`;
+    <small>${a5Showing(job, part) ? `${esc(a5Showing(job, part))}. ` : ""}Cảnh mới tự cắt đúng ${part.duration.toFixed(1)}s theo giọng, không lệch</small></div>`;
   menu.innerHTML = head + opts.map((o, i) => `<button type="button" role="option" class="tl-src-o${cur(o) ? " on" : ""}" data-o="${i}" aria-selected="${cur(o)}"
       title="${esc(o.sub || "")}"><span>${esc(o.label)}</span>${o.n != null ? `<i>${o.n} clip</i>` : ""}</button>`).join("");
   placeMenu();
@@ -460,8 +477,9 @@ async function openIllusMenu(job, partId) {
   d.store = a2?.store || [];
   const f = a2?.footage || {};
   const running = a2?.crawl?.state === "running";
-  const a2Html = a2 && store.boot?.a2_video_mode !== "claude" ? `<div class="ill-sec"><div class="ill-a2">
-      <span>${esc(A2_ST[f.status] || "Footage theo nội dung")}${f.best ? ` · khớp <b>${f.best}%</b>` : ""}${f.tier ? ` · ${esc(A2_TIER[f.tier] || f.tier)}` : ""}</span>
+  // A5 (22/12/2026): dựng qua bộ tìm nguồn của A2 (Kho → web + video MXH đã cào), không thuộc chế độ Claude dựng của A2
+  const a2Html = a2 && (job.family === "A5" || store.boot?.a2_video_mode !== "claude") ? `<div class="ill-sec"><div class="ill-a2">
+      <span>${a5Showing(job, part) ? esc(a5Showing(job, part)) : `${esc(A2_ST[f.status] || "Footage theo nội dung")}${f.best ? ` · khớp <b>${f.best}%</b>` : ""}${f.tier ? ` · ${esc(A2_TIER[f.tier] || f.tier)}` : ""}`}</span>
       <input id="a2-kw" class="ill-in" aria-label="Từ khoá cào thêm trên VCBI" value="${esc((a2.kw?.vi || [])[0] || "")}" placeholder="Từ khoá cào (tiếng Việt)">
       <button type="button" class="export-btn" data-a2crawl ${a2.vcbi && !running ? "" : "disabled"}
         title="Cào video mới trên VCBI (Douyin, TikTok, Xiaohongshu) rồi tự đặt hình khớp nhất — tốn phí TikHub">${running ? "Đang cào…" : "⟳ Cào thêm từ VCBI"}</button>
@@ -472,14 +490,16 @@ async function openIllusMenu(job, partId) {
       <span class="ill-st"><b>Kho ảnh / video</b><small>cùng chủ đề / main topic, tên thư mục / file khớp câu</small></span>
       <div class="ill-grid">${d.store.map((x, i) => tile(x, i, "store")).join("") || '<small class="ill-empty">Kho chưa có hình khớp cảnh này</small>'}</div></div>` : "";
   if (running) followCrawl(job.id, partId);
+  // A5 (chủ tuyến 22/12/2026): chỉ hình thật — không Kho Minh hoạ AI, không vẽ ảnh AI
+  const noAi = job.family === "A5";
   menu.querySelector(".ill-body").innerHTML = `<div class="ill-scroll">${a2Html}
-      <div class="ill-sec"><span class="ill-st"><b>Kho Minh hoạ AI${d.topic ? " · " + esc(d.topic) : ""}</b><small>${d.topic ? "khớp chủ đề" : "chưa có chủ đề khớp · ảnh mới nhất"}</small></span>
-        <div class="ill-grid">${d.kho.map((x, i) => tile(x, i, "kho")).join("") || '<small class="ill-empty">Kho Minh hoạ AI chưa có ảnh</small>'}</div></div>
+      ${noAi ? "" : `<div class="ill-sec"><span class="ill-st"><b>Kho Minh hoạ AI${d.topic ? " · " + esc(d.topic) : ""}</b><small>${d.topic ? "khớp chủ đề" : "chưa có chủ đề khớp · ảnh mới nhất"}</small></span>
+        <div class="ill-grid">${d.kho.map((x, i) => tile(x, i, "kho")).join("") || '<small class="ill-empty">Kho Minh hoạ AI chưa có ảnh</small>'}</div></div>`}
       <div class="ill-sec"><span class="ill-st"><b>Hình trên mạng AI đã tìm</b><small>xếp theo độ khớp</small></span>
         <div class="ill-grid">${d.web.map((x, i) => tile(x, i, "web")).join("") || '<small class="ill-empty">Chưa có · bấm “Tìm thêm trên mạng”</small>'}</div></div></div>
-    <div class="ill-gen"><div class="ill-genrow"><input id="ill-prompt" class="ill-in" aria-label="Mô tả ảnh AI" value="${esc(see)}" placeholder="Mô tả ảnh cần vẽ (để trống: AI tự đọc câu thoại)">
-      <button type="button" class="export-btn" data-gen>✦ Tạo ảnh AI</button></div>
-      <span class="ill-foot"><small>Ảnh AI Gemini ~1.000đ · không bản quyền</small><button type="button" class="ill-link" data-more>Tìm thêm trên mạng / dán link…</button></span></div>`;
+    <div class="ill-gen">${noAi ? "" : `<div class="ill-genrow"><input id="ill-prompt" class="ill-in" aria-label="Mô tả ảnh AI" value="${esc(see)}" placeholder="Mô tả ảnh cần vẽ (để trống: AI tự đọc câu thoại)">
+      <button type="button" class="export-btn" data-gen>✦ Tạo ảnh AI</button></div>`}
+      <span class="ill-foot"><small>${noAi ? "Video A5 chỉ dùng hình thật (web, Kho, video cào về)" : "Ảnh AI Gemini ~1.000đ · không bản quyền"}</small><button type="button" class="ill-link" data-more>Tìm thêm trên mạng / dán link…</button></span></div>`;
   placeMenu();
   const fill = (clipId, label) => { closeSourceMenu(); run(label || "Đang thay hình", () => api.fill(job.id, partId, clipId)); };
   menu.addEventListener("click", async (e) => {
