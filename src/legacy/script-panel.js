@@ -422,13 +422,8 @@ const A4_KINDS = [
   { key: "product:final", from: "product", variant: "final", role: "Sản phẩm hoàn thiện", seconds: 8 },
   { key: "outro", from: "outro", role: "Outro", seconds: 4 },
 ];
-const HERO_SEC = 5;
-const FINAL_SEC = 8;
 const ORIGIN_LABEL = { huyk_sp: "HuyK chế tác", tho: "Thợ xưởng", legacy: "Kho cũ" };
 const a4Key = (s) => (s.from === "product" ? `product:${s.variant || "hero"}` : s.from);
-const isHeroSlot = (s) => s.from === "product" && s.variant !== "final";
-const isFinalSlot = (s) => s.from === "product" && s.variant === "final";
-const lockedSec = (s) => (isHeroSlot(s) ? HERO_SEC : isFinalSlot(s) ? FINAL_SEC : 0);
 
 const BLOCK_SLOT = {
   product_hero: { from: "product", variant: "hero" },
@@ -497,7 +492,7 @@ function withSlotIndex(slots) {
     }
     if (s.from === "product") {
       const final = s.variant === "final";
-      return { ...s, role: final ? "Sản phẩm hoàn thiện" : "Sản phẩm", seconds: final ? FINAL_SEC : HERO_SEC };
+      return { ...s, role: final ? "Sản phẩm hoàn thiện" : "Sản phẩm", seconds: s.seconds || (final ? 8 : 5) };
     }
     if (s.from === "hook") return { ...s, role: "Hook", seconds: s.seconds || 3 };
     if (s.from === "illustration") return { ...s, role: "Minh hoạ", seconds: s.seconds || 3 };
@@ -614,21 +609,20 @@ function craftStepSecs() {
     .map((b) => { const sec = Number(b.sec) || legacy(b.step_sec) || legacy(t.craft_step_sec); return sec ? Math.max(sec, 0.5) : 0; });
 }
 
-/** Giây từng ô, cùng công thức với server (_a4_slot_durations): 5s / 8s cố định, ô gõ tay giữ số đã gõ, còn lại chia đều.
+/** Giây từng ô, cùng công thức với server (_a4_slot_durations): ô gõ tay giữ số đã gõ, mọi ô còn lại (kể cả sản phẩm) chia đều.
  *  Outro không tính: clip outro ghép nguyên vào cuối video, không ăn vào voice. */
 function applySlotSeconds(draft) {
   if (!draft?.slots?.length) return draft;
   const slots = withSlotIndex(draft.slots);
   const r2 = (n) => Math.round(n * 100) / 100;
   const typed = (s) => Number(s.manualSec) || 0;
-  const rest = slots.filter((s) => s.from !== "outro" && !lockedSec(s));
+  const rest = slots.filter((s) => s.from !== "outro");
   const manual = rest.filter(typed);
   const flex = rest.filter((s) => !typed(s));
-  const locked = slots.reduce((sum, s) => sum + lockedSec(s), 0);
   // Chưa chọn kịch bản thì chưa có giây voice: giữ tổng đang có, để sửa một ô thì các ô khác chia lại phần còn lại.
-  const total = voiceBudget() || draft.total || locked + rest.reduce((sum, s) => sum + (typed(s) || Number(s.seconds) || 0), 0);
+  const total = voiceBudget() || draft.total || rest.reduce((sum, s) => sum + (typed(s) || Number(s.seconds) || 0), 0);
   draft.total = total;
-  let left = Math.max(0, r2(total - locked));
+  let left = Math.max(0, r2(total));
   const secs = new Map();
   if (manual.length) {
     const want = manual.reduce((sum, s) => sum + typed(s), 0);
@@ -642,7 +636,7 @@ function applySlotSeconds(draft) {
     secs.set(s, sec);
     left = Math.max(0, r2(left - sec));
   });
-  draft.slots = slots.map((s) => ({ ...s, seconds: lockedSec(s) || secs.get(s) || s.seconds }));
+  draft.slots = slots.map((s) => ({ ...s, seconds: secs.get(s) || s.seconds }));
   return draft;
 }
 
@@ -827,8 +821,7 @@ function paintA4() {
   root.innerHTML = `<div class="hint">Theo template <b>${esc(tpl.label)}</b> · ${slots.length} khối${p ? "" : " · chọn mã sản phẩm để gán công đoạn"}</div>${originBar}${slots.map((s, i) => {
       if (s.from === "outro" && st.lang !== "vi") return "";
       const current = s.from === "craft" ? draft.craft?.[s.at] : s.from === "huyk" ? draft.huyk?.[s.at] : null;
-      const fixed = lockedSec(s);
-      const secBox = s.from === "outro" ? `<span class="muted" title="Clip outro ghép nguyên vào cuối video, không tính vào voice">cuối video</span>` : `<input class="a4-sec" type="number" min="1" max="90" step="0.5" data-a4="sec" data-i="${i}" value="${fixed || Math.round((Number(s.seconds) || 1) * 10) / 10}" ${fixed ? "disabled" : ""} title="${fixed ? `Cố định ${fixed}s` : "Giây"}" aria-label="Giây ô ${i + 1}">`;
+      const secBox = s.from === "outro" ? `<span class="muted" title="Clip outro ghép nguyên vào cuối video, không tính vào voice">cuối video</span>` : `<input class="a4-sec" type="number" min="1" max="90" step="0.5" data-a4="sec" data-i="${i}" value="${Math.round((Number(s.seconds) || 1) * 10) / 10}" title="Giây · sửa ô này thì các ô khác chia đều lại; xoá trống để chia đều" aria-label="Giây ô ${i + 1}">`;
       let src = `<b class="ell">${esc(s.from === "product" ? name : s.role)}</b>`;
       if (s.from === "product") src = `<b class="ell">${esc(name)}</b>`;
       if (s.from === "craft" && !p) {
@@ -884,7 +877,7 @@ function onA4Change(e) {
       enableCraftSeq(draft, p, slot.at, false);
       draft.craft[slot.at] = { ...(draft.craft[slot.at] || {}), step: val, name: step?.label || val, at: slot.at, sequential: false, origin: draft.craftOrigin || null };
     }
-  } else if (act === "sec" && slot && !lockedSec(slot)) {
+  } else if (act === "sec" && slot && slot.from !== "outro") {
     const sec = Number(e.target.value);
     draft.slots = slots.map((s, n) => n === i ? { ...s, manualSec: sec > 0 ? Math.round(sec * 10) / 10 : 0 } : s);   // xoá trống = trả về chia đều
     applySlotSeconds(draft);
