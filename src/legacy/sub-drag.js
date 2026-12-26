@@ -1,15 +1,17 @@
 // Kéo phụ đề trên preview (A4) như CapCut: kéo thân khung để đổi chỗ, kéo mép trái/phải để giãn ngang,
-// kéo mép trên/dưới để giãn dọc (cỡ chữ). Thả ra là nằm yên, không dựng lại video.
+// kéo mép trên/dưới để giãn dọc (cỡ chữ),
+// kéo 4 góc để phóng to / thu nhỏ cả khung quanh tâm. Thả ra là nằm yên, không dựng lại video.
 import { api } from "./api-client.js";
 import { store, toast } from "./editor-store.js";
 import { SUBTITLE_FONTS } from "./library-option-tabs.js";
+import { FS_MAX, FS_MIN, offsetAt, sizeOf } from "./sub-size.js";
 
 const X0 = 360, Y0 = 1280 - 150;
 const CLX = [90, 630], CLY = [180, 1250];
-const SUB_PX = { sm: 32, md: 40, lg: 52 };
 const SUB_STYLES = ["box", "white", "yellow", "gold", "outline", "stroke_yellow", "shadow", "plain", "ink", "kenh"];
 const SNAP_PX = 6;   // cách tâm khung chừng này px trên màn hình thì hút vào giữa
-const W_MIN = 140, W_MAX = 620, FS_MIN = 18, FS_MAX = 120;
+const W_MIN = 140, W_MAX = 620;
+const W_AUTO = 384, PAD = 8;   // chưa kéo khung: chữ xuống dòng ở 384 (720 − 2 × lề 168), nền dày 8, đúng như _sub_style ở server
 const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
 // A4 (giống a4_video_rules.applies ở server): tuyến A4 hoặc template A4. Trước đây chỉ xét template_id bắt đầu bằng "A4",
 // nên template tự đặt tên (vd "temp Việt") tuy là tuyến A4 vẫn bị coi là không-A4 → preview không hiện phụ đề (server đã
@@ -23,13 +25,8 @@ const isA4 = () => {
   const tid = (j.template_id || "").toUpperCase();
   return tid === "A4" || tid.startsWith("A4");
 };
-const baseFs = () => SUB_PX[store.job?.settings?.subtitle_size || "md"] || 40;
-
-function offsetAt(t) {
-  const ks = (store.job?.sub_pos || []).filter((k) => (k.at ?? 0) <= t + 0.01);
-  const k = ks.length ? ks[ks.length - 1] : null;
-  return { dx: k?.dx || 0, dy: k?.dy || 0, w: k?.w || 0, fs: k?.fs || 0 };
-}
+const baseFs = () => sizeOf(store.job?.settings);
+const fontOf = () => SUBTITLE_FONTS.find(([id]) => id === (store.job?.settings?.subtitle_font || "be-vietnam-pro")) || SUBTITLE_FONTS[0];
 
 function cueAt(t) {
   const cues = store.job?.timeline?.subtitles || [];
@@ -38,7 +35,18 @@ function cueAt(t) {
 
 let dragging = false;
 
+/** Ô số ở tab Văn bản hiện cỡ của dòng đang đứng trên preview. */
+export function showSize() {
+  const input = document.getElementById("sub-size");
+  if (!input) return;
+  const live = isA4() && store.job ? (dragging ? store.subBox : offsetAt(document.getElementById("player")?.currentTime || 0))?.fs : 0;
+  const size = live || (store.job ? baseFs() : Number(input.value));
+  if (document.activeElement !== input) input.value = size;
+  document.querySelectorAll('[data-set="subtitle_size"]').forEach((b) => b.classList.toggle("on", Number(b.dataset.value) === size));
+}
+
 export function syncSubDrag() {
+  showSize();
   const wrap = document.querySelector(".player-wrap");
   const v = document.getElementById("player");
   if (!wrap || !v) return;
@@ -50,17 +58,16 @@ export function syncSubDrag() {
   if (!h) {
     h = document.createElement("div");
     h.id = "sub-drag";
-    h.title = "Kéo khung để đổi chỗ. Kéo mép trái phải để giãn ngang, mép trên dưới để giãn dọc.";
+    h.title = "Kéo khung để đổi chỗ. Kéo mép trái phải để giãn ngang, mép trên dưới để giãn dọc, 4 góc để phóng to thu nhỏ.";
     h.innerHTML = `<span class="sd-text"></span>`
-      + ["l", "r", "t", "b"].map((edge) => `<i class="sd-edge" data-edge="${edge}"></i>`).join("");
+      + ["l", "r", "t", "b", "tl", "tr", "bl", "br"].map((edge) => `<i class="sd-edge" data-edge="${edge}"></i>`).join("");
     wrap.appendChild(h);
     wireDrag(h, wrap, v);
   }
   const style = store.job?.settings?.subtitle_style || "box";
   h.classList.remove(...SUB_STYLES);
   h.classList.add(SUB_STYLES.includes(style) ? style : "box");
-  const font = SUBTITLE_FONTS.find(([id]) => id === (store.job?.settings?.subtitle_font || "be-vietnam-pro")) || SUBTITLE_FONTS[0];
-  h.style.fontFamily = font[2];
+  h.style.fontFamily = fontOf()[2];
   h.style.display = "";
   if (!dragging && cue) {
     h.querySelector(".sd-text").textContent = cue.text || "";
@@ -68,20 +75,23 @@ export function syncSubDrag() {
   }
 }
 
-function place(h, off, wrap) {
+function place(h, off, wrap, keepWidth = false) {
   const rx = clamp(X0 + off.dx, CLX[0], CLX[1]);
   const ry = clamp(Y0 + off.dy, CLY[0], CLY[1]);
-  h.style.left = (rx / 720 * 100) + "%";
-  h.style.top = (ry / 1280 * 100) + "%";
+  const u = wrap.clientHeight / 1280;                  // px màn hình cho 1 px của khung video
   const size = off.fs || baseFs();
-  if (wrap) h.style.fontSize = Math.max(11, wrap.clientHeight * size / 1280) + "px";
-  if (off.w) {
-    h.style.width = (off.w / 720 * 100) + "%";
-    h.style.maxWidth = "none";
-  } else {
-    h.style.width = "";
-    h.style.maxWidth = "54%";
-  }
+  h.style.left = (rx / 720 * 100) + "%";
+  h.style.top = ((ry + PAD) / 1280 * 100) + "%";       // server neo đáy CHỮ, nền thò ra thêm PAD
+  h.style.padding = PAD * u + "px";
+  h.style.fontSize = size * fontOf()[4] * u + "px";
+  h.style.lineHeight = size * u + "px";
+  h.style.maxWidth = (off.w || W_AUTO) * u + "px";
+  h.style.width = keepWidth ? h.style.maxWidth : "max-content";
+  if (keepWidth) return;
+  const range = document.createRange();                // ôm sát dòng dài nhất, như nền chữ trong video
+  range.selectNodeContents(h.querySelector(".sd-text"));
+  const w = range.getBoundingClientRect().width;
+  if (w) h.style.width = Math.ceil(w + 0.5) + "px";
 }
 
 // Vạch căn giữa kiểu Canva: gạch dọc khi chữ ở giữa theo chiều ngang, gạch ngang khi ở giữa theo chiều dọc.
@@ -99,6 +109,11 @@ function guides(wrap, x, y) {
   }
 }
 
+function center(h) {
+  const b = h.getBoundingClientRect();
+  return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+}
+
 function remember(at, box) {
   const job = store.job;
   if (!job) return;
@@ -112,7 +127,7 @@ function remember(at, box) {
 }
 
 function wireDrag(h, wrap, v) {
-  let sx = 0, sy = 0, base = { dx: 0, dy: 0, w: 0, fs: 0 }, mode = "move";
+  let sx = 0, sy = 0, mid = { x: 0, y: 0 }, base = { dx: 0, dy: 0, w: 0, fs: 0 }, mode = "move";
   const minDx = Math.max(CLX[0] - X0, -400), maxDx = Math.min(CLX[1] - X0, 400);
   const minDy = Math.max(CLY[0] - Y0, -900), maxDy = Math.min(CLY[1] - Y0, 900);
   h.addEventListener("pointerdown", (e) => {
@@ -129,9 +144,11 @@ function wireDrag(h, wrap, v) {
     try { h.setPointerCapture(e.pointerId); } catch { /* ignore */ }
     sx = e.clientX; sy = e.clientY;
     base = offsetAt(cue.start);
-    if ((mode === "l" || mode === "r") && !base.w) base.w = Math.round(h.offsetWidth / wrap.clientWidth * 720);
-    if ((mode === "t" || mode === "b") && !base.fs) base.fs = baseFs();
-    h._box = { ...base };
+    if (mode === "l" || mode === "r") base.w = Math.round(h.offsetWidth / wrap.clientWidth * 720 - 2 * PAD);   // đi từ khung đang thấy
+    if (mode !== "l" && mode !== "r" && mode !== "move" && !base.fs) base.fs = baseFs();
+    if (mode.length === 2 && !base.w) base.w = W_AUTO;
+    mid = center(h);
+    h._box = store.subBox = { ...base };
     h._at = Number(cue.start) || 0;
   });
   h.addEventListener("pointermove", (e) => {
@@ -143,12 +160,11 @@ function wireDrag(h, wrap, v) {
     if (mode === "move") {
       box.dx = Math.round(clamp(base.dx + mx, minDx, maxDx));
       box.dy = Math.round(clamp(base.dy + my, minDy, maxDy));
-      // Toạ độ dọc neo ở đáy khung chữ, nên tâm khung chữ = tâm video khi đáy nằm thấp hơn tâm nửa chiều cao chữ.
       const midDx = 360 - X0;
       const midX = Math.abs(box.dx - midDx) <= SNAP_PX / r.width * 720;
       if (midX) box.dx = midDx;
       place(h, box, wrap);   // đặt trước rồi mới đo: chữ có thể xuống dòng khác khi khung dịch ngang
-      const midDy = Math.round(640 + h.offsetHeight / r.height * 1280 / 2 - Y0);
+      const midDy = Math.round(box.dy + (r.top + r.height / 2 - center(h).y) / r.height * 1280);
       const midY = Math.abs(box.dy - midDy) <= SNAP_PX / r.height * 1280;
       if (midY) box.dy = midDy;
       guides(wrap, midX, midY);
@@ -160,9 +176,18 @@ function wireDrag(h, wrap, v) {
     } else if (mode === "b") {
       box.fs = Math.round(clamp(base.fs + my, FS_MIN, FS_MAX));
       box.dy = Math.round(clamp(base.dy + my, minDy, maxDy));
+    } else {
+      // Góc: tỉ lệ = con trỏ đi xa / gần tâm khung bao nhiêu so với lúc nhấn. Chữ và khung cùng tỉ lệ nên giữ chỗ xuống dòng.
+      const ax = sx - mid.x, ay = sy - mid.y;
+      const k = ((e.clientX - mid.x) * ax + (e.clientY - mid.y) * ay) / (ax * ax + ay * ay || 1);
+      box.fs = Math.round(clamp(base.fs * k, FS_MIN, FS_MAX));
+      box.w = Math.round(clamp(base.w * box.fs / base.fs, W_MIN, W_MAX));
+      place(h, box, wrap);
+      box.dy = Math.round(clamp(base.dy + (mid.y - center(h).y) / r.height * 1280, minDy, maxDy));
     }
-    h._box = box;
-    place(h, box, wrap);
+    h._box = store.subBox = box;
+    place(h, box, wrap, mode === "l" || mode === "r");
+    showSize();
   });
   const end = (e) => {
     if (!dragging) return;
@@ -172,6 +197,7 @@ function wireDrag(h, wrap, v) {
     h.classList.remove("dragging", "sizing");
     try { h.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
     const box = h._box || base;
+    place(h, box, wrap);
     if (box.dx === base.dx && box.dy === base.dy && box.w === base.w && box.fs === base.fs) return;
     const at = Math.round((h._at || 0) * 100) / 100;
     const prev = (store.job?.sub_pos || []).map((k) => ({ ...k }));
@@ -182,6 +208,7 @@ function wireDrag(h, wrap, v) {
     api.subPos(store.job.id, body).catch((err) => {
       if (store.job) store.job.sub_pos = prev;
       place(h, offsetAt(v.currentTime || 0), wrap);
+      showSize();
       toast(`Không lưu khung phụ đề: ${err.message}`);
     });
   };

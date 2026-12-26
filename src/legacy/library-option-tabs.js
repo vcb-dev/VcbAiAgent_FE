@@ -2,29 +2,32 @@
 // data-set (setting key) + data-value (JSON) and are wired generically by library-panel.js.
 import { esc, money, GEN_LABEL } from "./format-helpers.js";
 import { isVi } from "./i18n.js";
+import { FS_MAX, FS_MIN, SIZE_CHIPS, sizeOf } from "./sub-size.js";
 const ZERO = () => (isVi() ? "0đ" : "$0");
 
 const cfg = (s) => ({ ...s.boot.settings_defaults, ...(s.draftSettings || {}), ...(s.job?.settings || {}) });
 const locked = (s) => (s.busy ? "disabled" : "");
 
+// Số cuối: thân chữ / chiều cao dòng của file phông trên server. Trình dựng video tính cỡ theo chiều cao dòng, CSS tính theo
+// thân chữ, nên preview phải nhân số này thì chữ mới to đúng bằng trong video.
 export const SUBTITLE_FONTS = [
-  ["be-vietnam-pro", "Be Vietnam Pro", "'Be Vietnam Pro', sans-serif", "Hiện đại"],
-  ["roboto", "Roboto", "'Roboto', sans-serif", "Phổ thông"],
-  ["montserrat", "Montserrat", "'Montserrat', sans-serif", "Thanh lịch"],
-  ["inter", "Inter", "'Inter', sans-serif", "Tối giản"],
-  ["nunito", "Nunito", "'Nunito', sans-serif", "Bo tròn"],
-  ["quicksand", "Quicksand", "'Quicksand', sans-serif", "Mềm mại"],
-  ["oswald", "Oswald", "'Oswald', sans-serif", "Cao · mạnh"],
-  ["anton", "Anton", "'Anton', sans-serif", "Cực đậm"],
-  ["barlow-condensed", "Barlow Condensed", "'Barlow Condensed', sans-serif", "Gọn · nổi"],
-  ["chakra-petch", "Chakra Petch", "'Chakra Petch', sans-serif", "Sắc nét"],
-  ["playfair", "Playfair Display", "'Playfair Display', serif", "Cổ điển"],
-  ["merriweather", "Merriweather", "'Merriweather', serif", "Trang trọng"],
-  ["lora", "Lora", "'Lora', serif", "Nhẹ nhàng"],
-  ["cormorant", "Cormorant Garamond", "'Cormorant Garamond', serif", "Luxury"],
-  ["patrick-hand", "Patrick Hand", "'Patrick Hand', cursive", "Viết tay"],
-  ["dancing-script", "Dancing Script", "'Dancing Script', cursive", "Thư pháp"],
-  ["pacifico", "Pacifico", "'Pacifico', cursive", "Cọ mềm"],
+  ["be-vietnam-pro", "Be Vietnam Pro", "'Be Vietnam Pro', sans-serif", "Hiện đại", 0.6553],
+  ["roboto", "Roboto", "'Roboto', sans-serif", "Phổ thông", 0.8332],
+  ["montserrat", "Montserrat", "'Montserrat', sans-serif", "Thanh lịch", 0.6402],
+  ["inter", "Inter", "'Inter', sans-serif", "Tối giản", 0.6992],
+  ["nunito", "Nunito", "'Nunito', sans-serif", "Bo tròn", 0.7262],
+  ["quicksand", "Quicksand", "'Quicksand', sans-serif", "Mềm mại", 0.6729],
+  ["oswald", "Oswald", "'Oswald', sans-serif", "Cao · mạnh", 0.5875],
+  ["anton", "Anton", "'Anton', sans-serif", "Cực đậm", 0.5769],
+  ["barlow-condensed", "Barlow Condensed", "'Barlow Condensed', sans-serif", "Gọn · nổi", 0.7413],
+  ["chakra-petch", "Chakra Petch", "'Chakra Petch', sans-serif", "Sắc nét", 0.5513],
+  ["playfair", "Playfair Display", "'Playfair Display', serif", "Cổ điển", 0.7092],
+  ["merriweather", "Merriweather", "'Merriweather', serif", "Trang trọng", 0.5774],
+  ["lora", "Lora", "'Lora', serif", "Nhẹ nhàng", 0.6667],
+  ["cormorant", "Cormorant Garamond", "'Cormorant Garamond', serif", "Luxury", 0.7246],
+  ["patrick-hand", "Patrick Hand", "'Patrick Hand', cursive", "Viết tay", 0.7386],
+  ["dancing-script", "Dancing Script", "'Dancing Script', cursive", "Thư pháp", 0.7133],
+  ["pacifico", "Pacifico", "'Pacifico', cursive", "Cọ mềm", 0.5168],
 ];
 
 function opt(s, key, value, title, sub) {
@@ -54,6 +57,7 @@ export function renderAudioTab(s) {
 export function renderTextTab(s) {
   const on = cfg(s).subtitles !== false;
   const c = cfg(s);
+  const size = sizeOf(c);
   const curFont = c.subtitle_font || "be-vietnam-pro";
   const fontMeta = SUBTITLE_FONTS.find(([v]) => v === curFont) || SUBTITLE_FONTS[0];
   const fontBtns = SUBTITLE_FONTS.map(([v, label, css, tag]) => {
@@ -79,13 +83,16 @@ export function renderTextTab(s) {
           ${opt(s, "subtitle_style", "ink", "Không nền", "chữ đen")}
           ${opt(s, "subtitle_style", "kenh", "Chuẩn kênh", "trắng viền mảnh")}
         </div>
-        <div class="opt-grid" style="margin-top:8px">
-          ${opt(s, "subtitle_size", "sm", "Cỡ nhỏ", "")}
-          ${opt(s, "subtitle_size", "md", "Cỡ vừa", "")}
-          ${opt(s, "subtitle_size", "lg", "Cỡ lớn", "")}
+        <div class="size-box">
+          <div class="size-head"><span class="sec-title">Cỡ chữ</span>
+            <span class="size-step"><button type="button" data-size-step="-2" aria-label="Giảm cỡ chữ" ${locked(s)}>−</button>
+              <input id="sub-size" type="number" min="${FS_MIN}" max="${FS_MAX}" step="1" value="${size}" aria-label="Cỡ chữ" ${locked(s)}>
+              <button type="button" data-size-step="2" aria-label="Tăng cỡ chữ" ${locked(s)}>+</button></span></div>
+          <div class="size-chips">${SIZE_CHIPS.map((n) => `<button type="button" class="${n === size ? "on" : ""}" data-set="subtitle_size" data-value="${n}" ${locked(s)}>${n}</button>`).join("")}</div>
+          <p class="hint">Chọn số ở đây là đổi cả video. Kéo góc khung chữ trên preview thì đổi từ dòng đó trở đi.</p>
         </div>
         <div class="cap-stage">
-          <p class="cap-demo ${esc(c.subtitle_style || "box")} cap-${esc(c.subtitle_size || "md")}" style="font-family:${fontMeta[2]}" aria-hidden="true">Nền và chữ xem trước · 18K</p>
+          <p class="cap-demo ${esc(c.subtitle_style || "box")}" style="font-family:${fontMeta[2]};font-size:${Math.round(size * 0.4)}px" aria-hidden="true">Nền và chữ xem trước · 18K</p>
           <small class="cap-font-name">${esc(fontMeta[1])} · ${esc(fontMeta[3])}</small>
         </div>
         <div class="field" style="margin-top:10px">

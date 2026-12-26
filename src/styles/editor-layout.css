@@ -68,8 +68,8 @@ textarea { resize: vertical; line-height: 1.55; }
 .player-wrap { position: relative; height: 100%; aspect-ratio: 9 / 16; max-width: 100%; background: #000; border-radius: 14px; overflow: hidden; box-shadow: var(--shadow); }
 #player { width: 100%; height: 100%; object-fit: contain; background: #000; }
 .overlay { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 22px; color: #c9c6c0; background: rgba(10,10,11,.84); }
-#sub-drag { position: absolute; transform: translate(-50%, -100%); z-index: 6; max-width: 54%; box-sizing: border-box;
-  padding: 0.18em 0.42em; border-radius: 0.2em; text-align: center; line-height: 1.25; font-weight: 600; color: #fff;
+#sub-drag { position: absolute; transform: translate(-50%, -100%); z-index: 6; box-sizing: content-box;
+  border-radius: 0.2em; text-align: center; text-wrap: balance; font-weight: 600; color: #fff;
   background: rgba(0,0,0,.82); cursor: pointer; user-select: none; touch-action: none; }
 #sub-drag.on, #sub-drag.dragging, #sub-drag.sizing { outline: 1px solid rgba(255,255,255,.9); outline-offset: 2px; cursor: grab; }
 #sub-drag .sd-text { display: block; white-space: pre-line; width: 100%; pointer-events: none; }
@@ -81,6 +81,11 @@ textarea { resize: vertical; line-height: 1.55; }
 #sub-drag .sd-edge[data-edge="t"], #sub-drag .sd-edge[data-edge="b"] { width: 18px; height: 7px; left: 50%; cursor: ns-resize; }
 #sub-drag .sd-edge[data-edge="t"] { top: -6px; transform: translateX(-50%); }
 #sub-drag .sd-edge[data-edge="b"] { bottom: -6px; transform: translateX(-50%); }
+#sub-drag .sd-edge[data-edge="tl"], #sub-drag .sd-edge[data-edge="tr"], #sub-drag .sd-edge[data-edge="bl"], #sub-drag .sd-edge[data-edge="br"] { width: 11px; height: 11px; border-radius: 50%; z-index: 3; }
+#sub-drag .sd-edge[data-edge="tl"] { left: -8px; top: -8px; cursor: nwse-resize; }
+#sub-drag .sd-edge[data-edge="br"] { right: -8px; bottom: -8px; cursor: nwse-resize; }
+#sub-drag .sd-edge[data-edge="tr"] { right: -8px; top: -8px; cursor: nesw-resize; }
+#sub-drag .sd-edge[data-edge="bl"] { left: -8px; bottom: -8px; cursor: nesw-resize; }
 .sd-guide { display: none; position: absolute; z-index: 5; background: #ff4fd8; box-shadow: 0 0 2px rgba(0,0,0,.55); pointer-events: none; }
 .sd-guide.on { display: block; }
 .sd-guide[data-axis="x"] { left: 50%; top: 0; bottom: 0; width: 2px; margin-left: -1px; }
