@@ -30,7 +30,8 @@ function a2HeygenBox() {
         : `cảnh HuyK nói: HuyK nhép đúng giọng, sau lưng là màn hình chiếu hình minh hoạ của video; tính phí HeyGen, tối đa
         ${hg?.max_s ?? 50} giây / video, mỗi lần HuyK lên hình ≤ ${hg?.each_s ?? 8} giây. Tắt = dùng clip HuyK quay sẵn`}</span></label>`;
 }
-const LANG_NAMES = { vi: "Tiếng Việt", en: "English", th: "ไทย · Thái", ja: "日本語 · Nhật", id: "Indonesia", zh: "中文 · Đài Loan", es: "Español" };
+// Cùng tên nước và thứ tự với ô Nước ở Kho content
+const LANG_NAMES = { vi: "VI · Việt Nam", en: "EN · Anh · Mỹ", ja: "JA · Nhật Bản", th: "TH · Thái Lan", id: "ID · Indonesia", zh: "ZH · Đài Loan", es: "ES · Tây Ban Nha", ms: "MS · Malaysia" };
 // HuyK's online voice (Cartesia, MiniMax as backup): /api/voice/status → `voice`; `minimax` is the old name of it.
 const hvOf = (vs) => vs?.voice || vs?.minimax || null;
 const engineLabel = () => st.hv?.label || "Cartesia";

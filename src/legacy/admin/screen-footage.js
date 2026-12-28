@@ -814,7 +814,7 @@ function shootBar(shoots) {
   return `<div class="ftools fshoots"><span class="muted small">Lần quay:</span>
     ${chip("", "Tất cả")}
     ${shoots.map((g) => chip(g.date, `${g.date}${g.cams.size ? ` · ${[...g.cams].join(", ")}` : ""} · ${g.n} clip`)).join("")}
-    <span class="muted small">Mỗi video chỉ lấy source của 1 lần quay, không trộn.</span></div>`;
+    <span class="muted small">Khối Chế tác: mỗi công đoạn chỉ lấy clip của 1 ngày quay. Khối HuyK lấy theo công đoạn, mọi ngày.</span></div>`;
 }
 function stripHtml(row) {
   const list = inShoot(row.clips || []);
@@ -846,13 +846,15 @@ function craftBoard(lib) {
     ${st.boardErr ? `<p class="ferr">${esc(st.boardErr)}</p>` : ""}
     <p class="muted small" style="margin:0">Giữ <b>≡</b> kéo hàng công đoạn. Sửa xong bấm <b>Lưu</b> — thoát ra vào lại vẫn giữ thứ tự.</p>
     <div class="fpick" id="f-picked" ${st.checked.size ? "" : "hidden"}>Đã chọn <b id="f-picked-n">${st.checked.size}</b> clip — kéo cả cụm sang công đoạn khác.
-      <button type="button" class="btn sm" data-uncheck>Bỏ chọn</button></div>`;
+      <button type="button" class="btn sm" data-uncheck>Bỏ chọn</button></div>
+    ${st.gone?.at === `${st.sku}|${st.origin}` ? `<div class="fpick">Đã xóa <b>${st.gone.clips.length}</b> clip khỏi Kho footage.
+      <button type="button" class="btn sm" data-clips-restore ${st.gone.busy ? "disabled" : ""}>Hoàn tác</button></div>` : ""}`;
   if (!rows.length) return `${tools}<div class="empty">Không có clip nguồn này.</div>`;
   const body = rows.map((row) => {
     const editing = cm.kind === "edit" && Number(cm.idx) === Number(row.rawIdx) && cm.label === row.label;
     const deleting = cm.kind === "del" && Number(cm.idx) === Number(row.rawIdx) && cm.label === row.label;
     const locked = row.label === "Chưa xếp";
-    const pickedHere = locked ? 0 : row.clips.filter((c) => st.checked.has(c.id)).length;
+    const pickedHere = row.clips.filter((c) => st.checked.has(c.id)).length;
     const title = editing
       ? `<form id="f-step-form" class="fedit" data-step-kind="edit">
           <label class="sr-only" for="f-step-name">Tên công đoạn</label>
@@ -871,7 +873,7 @@ function craftBoard(lib) {
            <button type="button" class="btn sm" data-step-cancel="1">Hủy</button>`
         : `<button type="button" class="btn sm" data-check-row="${esc(row.label)}" data-step-idx="${row.rawIdx}">${row.clips.length && row.clips.every((c) => st.checked.has(c.id)) ? "Bỏ chọn" : "Chọn hết"}</button>
            <button type="button" class="btn sm" data-step-edit="${esc(row.label)}" data-step-idx="${row.rawIdx}">Sửa</button>
-           ${pickedHere ? `<button type="button" class="btn sm pri" data-step-clips-del="${esc(row.label)}" data-step-idx="${row.rawIdx}" title="Clip đã chọn chuyển về Chưa xếp, bấm Lưu để giữ">Xóa ${pickedHere} clip đã chọn</button>` : ""}
+           ${pickedHere ? `<button type="button" class="btn sm pri" data-step-clips-del="${esc(row.label)}" data-step-idx="${row.rawIdx}" title="Xóa khỏi Kho footage, video sau không lấy nữa. File gốc vẫn còn trên R2">Xóa ${pickedHere} clip đã chọn</button>` : ""}
            ${locked ? "" : `<button type="button" class="btn sm" data-step-del="${esc(row.label)}" data-step-idx="${row.rawIdx}">Xóa mục</button>`}`;
     const handle = locked
       ? `<span class="fstep-handle is-off" aria-hidden="true"></span>`
@@ -1714,8 +1716,8 @@ export async function render(view, ctx) {
     const num = el.querySelector("#f-picked-n");
     if (bar) bar.hidden = !st.checked.size;
     if (num) num.textContent = String(st.checked.size);
-    // Mỗi công đoạn có clip được tick: hiện nút "Xóa N clip đã chọn" (nút "Xóa mục" vẫn là xóa cả công đoạn).
-    el.querySelectorAll(".fstep:not([data-step-locked])").forEach((sec) => {
+    // Mỗi công đoạn có clip được tick: hiện nút "Xóa N clip đã chọn" (xóa khỏi Kho footage; "Xóa mục" chỉ bỏ công đoạn).
+    el.querySelectorAll(".fstep").forEach((sec) => {
       const act = sec.querySelector(".fstep-act");
       const ref = act?.querySelector("[data-step-edit]");
       if (!act || !ref) return;
@@ -1728,7 +1730,7 @@ export async function render(view, ctx) {
         btn.className = "btn sm pri";
         btn.dataset.stepClipsDel = sec.dataset.dropLabel;
         btn.dataset.stepIdx = sec.dataset.dropIdx;
-        btn.title = "Clip đã chọn chuyển về Chưa xếp, bấm Lưu để giữ";
+        btn.title = "Xóa khỏi Kho footage, video sau không lấy nữa. File gốc vẫn còn trên R2";
         ref.after(btn);
       }
       btn.dataset.armed = "";
@@ -2611,18 +2613,40 @@ export async function render(view, ctx) {
     }
     if (t.dataset.stepClipsDel !== undefined) {
       const label = t.dataset.stepClipsDel;
-      if (label === "Chưa xếp") return;
       const picked = folderClips(Number(t.dataset.stepIdx), label).filter((c) => st.checked.has(c.id));
       if (!picked.length) return;
       if (t.dataset.armed !== "1") { t.dataset.armed = "1"; t.textContent = `Chắc chắn xóa ${picked.length} clip?`; return; }
-      for (const c of picked) {
-        c.craft_step = "__unsorted";
-        c.step_label = "Chưa xếp";
-        c.step_index = 999;
-        st.checked.delete(c.id);
-      }
-      markDirty();
-      paint();
+      const at = `${st.sku}|${st.origin}`;
+      t.disabled = true;
+      t.textContent = "Đang xóa…";
+      api.removeClips(picked.map((c) => c.id)).then((r) => {
+        const done = new Set(r.done || []);
+        const clips = picked.filter((c) => done.has(c.id));
+        for (const [key, arr] of pools) {
+          if (!arr.some((c) => done.has(c.id))) continue;
+          pools.set(key, arr.filter((c) => !done.has(c.id)));
+          poolDrop(key);
+        }
+        clips.forEach((c) => st.checked.delete(c.id));
+        if (clips.length) st.gone = { at, clips };
+        const miss = picked.length - clips.length;
+        toast(miss ? `Đã xóa ${clips.length} clip, ${miss} clip không xóa được` : `Đã xóa ${clips.length} clip khỏi Kho footage`, !!miss);
+      }).catch((err) => toast(`Chưa xóa được: ${err.message}`, true)).finally(() => { lib = mergeLib(); paint(); });
+      return;
+    }
+    if (t.hasAttribute("data-clips-restore")) {
+      const gone = st.gone;
+      if (!gone || gone.busy) return;
+      gone.busy = true;
+      t.disabled = true;
+      api.removeClips(gone.clips.map((c) => c.id), true).then(() => {
+        const key = viewKey();
+        const have = new Set((pools.get(key) || []).map((c) => c.id));
+        if (`${st.sku}|${st.origin}` === gone.at) pools.set(key, [...(pools.get(key) || []), ...gone.clips.filter((c) => !have.has(c.id))]);
+        poolClearAll();
+        st.gone = null;
+        toast(`Đã đưa lại ${gone.clips.length} clip`);
+      }).catch((err) => { gone.busy = false; toast(`Chưa đưa lại được: ${err.message}`, true); }).finally(() => { lib = mergeLib(); paint(); });
       return;
     }
     if (t.dataset.stepDelOk !== undefined) {

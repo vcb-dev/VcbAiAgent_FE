@@ -393,6 +393,7 @@ export const api = {
   setClipFolder: (clipId, body) => call(`/api/clips/${encodeURIComponent(clipId)}/folder`, { method: "POST", body: JSON.stringify(body) }),
   setClipsFolders: (groups) => call("/api/clips/folders", { method: "POST", body: JSON.stringify({ groups }) }),
   setClipsFolder: (ids, body) => call("/api/clips/folder", { method: "POST", body: JSON.stringify({ ...body, ids }) }),
+  removeClips: (ids, restore = false) => call("/api/clips/remove", { method: "POST", body: JSON.stringify({ ids, restore }) }),
   emptyFolders: (sku, origin) => call(`/api/library/empty-folders?sku=${encodeURIComponent(sku || "")}&origin=${encodeURIComponent(origin || "")}`),
   saveEmptyFolders: (sku, origin, folders) => call("/api/library/empty-folders", { method: "PUT", body: JSON.stringify({ sku, origin, folders }) }),
   rules: () => call("/api/rules"),
