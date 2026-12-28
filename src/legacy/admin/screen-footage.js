@@ -1,5 +1,5 @@
 // Kho footage theo mã SP: chọn SKU rồi xếp công đoạn của đúng mã đó (không gộp mọi mã chung một cột).
-import { api, esc, media, thumbImg, toast } from "./admin-api.js";
+import { api, esc, media, thumbImg, toast, toastAction } from "./admin-api.js";
 import { hookBody, hookClick, hookCount, hookFiles, loadHook } from "./screen-hook.js";
 import { NAME_HELP, NAME_TYPES, buildName, nameHint, parseName } from "./kho-name.js";
 import { pickData as pickContent } from "./content-kho.js";
@@ -240,6 +240,7 @@ function linkTextHtml(c) {
   return '<span class="muted">Đang tải nội dung…</span>';
 }
 let extraFolders = [];
+let dayOff = new Set();      // "ngày|công đoạn" đã xóa riêng ở một ngày quay, của bảng đang mở
 const SKU_KIND = { N: "nhan", L: "lac_tay", B: "bong_tai", K: "day_chuyen", D: "day_chuyen", O: "bong_tai" };
 const skuKind = (sku) => SKU_KIND[String(sku || "").trim().charAt(0).toUpperCase()] || "khac";
 const skuLetter = (sku) => {
@@ -808,6 +809,11 @@ function shootList(clips) {
 }
 /** Clip của hàng công đoạn trong lần quay đang xem (st.shootNow rỗng = tất cả). Chỉ lọc khi hiển thị. */
 const inShoot = (list) => (st.shootNow ? list.filter((c) => shootDate(c) === st.shootNow) : list);
+/** Các ngày mà hàng này đã bị "Xóa mục" và giờ không còn clip để hiện: xem một ngày thì tính ngày đó, xem Tất cả thì tính mọi ngày. */
+function offDays(row) {
+  if (row.label === "Chưa xếp" || inShoot(row.clips || []).length) return [];
+  return [...dayOff].filter((k) => k.slice(7) === row.label && (!st.shootNow || k.slice(0, 6) === st.shootNow)).map((k) => k.slice(0, 6));
+}
 function shootBar(shoots) {
   if (!shoots.length) return "";
   const chip = (val, label) => `<button type="button" class="pill" data-shoot="${esc(val)}" aria-pressed="${st.shootNow === val}">${esc(label)}</button>`;
@@ -846,11 +852,12 @@ function craftBoard(lib) {
     ${st.boardErr ? `<p class="ferr">${esc(st.boardErr)}</p>` : ""}
     <p class="muted small" style="margin:0">Giữ <b>≡</b> kéo hàng công đoạn. Sửa xong bấm <b>Lưu</b> — thoát ra vào lại vẫn giữ thứ tự.</p>
     <div class="fpick" id="f-picked" ${st.checked.size ? "" : "hidden"}>Đã chọn <b id="f-picked-n">${st.checked.size}</b> clip — kéo cả cụm sang công đoạn khác.
-      <button type="button" class="btn sm" data-uncheck>Bỏ chọn</button></div>
-    ${st.gone?.at === `${st.sku}|${st.origin}` ? `<div class="fpick">Đã xóa <b>${st.gone.clips.length}</b> clip khỏi Kho footage.
-      <button type="button" class="btn sm" data-clips-restore ${st.gone.busy ? "disabled" : ""}>Hoàn tác</button></div>` : ""}`;
+      <button type="button" class="btn sm" data-uncheck>Bỏ chọn</button></div>`;
   if (!rows.length) return `${tools}<div class="empty">Không có clip nguồn này.</div>`;
+  let no = 0;
   const body = rows.map((row) => {
+    const off = offDays(row).length > 0;          // vẫn nằm trong trang (ẩn) để Lưu / kéo thứ tự không làm mất công đoạn ở ngày khác
+    if (!off) no++;
     const editing = cm.kind === "edit" && Number(cm.idx) === Number(row.rawIdx) && cm.label === row.label;
     const deleting = cm.kind === "del" && Number(cm.idx) === Number(row.rawIdx) && cm.label === row.label;
     const locked = row.label === "Chưa xếp";
@@ -862,7 +869,7 @@ function craftBoard(lib) {
           ${cm.err ? `<p class="ferr">${esc(cm.err)}</p>` : ""}
         </form>`
       : `<span class="fstep-t"><b>${esc(row.label)}</b>
-          <span class="muted small">${inShoot(row.clips).length} clip${st.shootNow && inShoot(row.clips).length !== row.clips.length ? ` (cả mã ${row.clips.length})` : ""}${deleting ? " · clip sẽ chuyển về Chưa xếp" : ""}</span>
+          <span class="muted small">${inShoot(row.clips).length} clip${st.shootNow && inShoot(row.clips).length !== row.clips.length ? ` (cả mã ${row.clips.length})` : ""}${deleting ? (st.shootNow ? ` · xóa hẳn${cm.n ? ` ${cm.n} clip` : ""} ở ngày ${esc(st.shootNow)}, ngày khác giữ nguyên` : " · clip sẽ chuyển về Chưa xếp") : ""}</span>
           ${cm.err && deleting ? `<p class="ferr">${esc(cm.err)}</p>` : ""}
         </span>`;
     const act = deleting
@@ -880,10 +887,10 @@ function craftBoard(lib) {
       : `<span class="fstep-handle" data-step-handle="1" draggable="false" title="Giữ rồi kéo để đổi thứ tự" role="button" aria-label="Kéo đổi thứ tự ${esc(row.label)}">
           <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="3" y="3.5" width="10" height="1.7" rx=".6"/><rect x="3" y="7.15" width="10" height="1.7" rx=".6"/><rect x="3" y="10.8" width="10" height="1.7" rx=".6"/></svg>
         </span>`;
-    return `<section class="fstep" data-drop-step="${esc(row.drop)}" data-drop-idx="${row.rawIdx}" data-drop-label="${esc(row.label)}"${locked ? " data-step-locked=\"1\"" : ""}>
+    return `<section class="fstep" data-drop-step="${esc(row.drop)}" data-drop-idx="${row.rawIdx}" data-drop-label="${esc(row.label)}"${locked ? " data-step-locked=\"1\"" : ""}${off ? " hidden" : ""}>
       <div class="fstep-h">
         ${handle}
-        <span class="fstep-n">${row.idx}</span>
+        <span class="fstep-n">${no}</span>
         ${title}
         <span class="fstep-act">${act}</span>
       </div>
@@ -1349,7 +1356,9 @@ export async function render(view, ctx) {
     if (st.sku && (isCraftOrigin() || st.origin === "huyk")) {
       const scope = folderScope();
       const key = boardKey();
-      const fromApi = ((await api.emptyFolders(scope.sku, scope.origin).catch(() => ({ folders: [] }))).folders || [])
+      const kept = await api.emptyFolders(scope.sku, scope.origin).catch(() => ({ folders: [] }));
+      if (key === boardKey() && kept.removed_days) dayOff = new Set(kept.removed_days.map((d) => `${d.day}|${d.label}`));
+      const fromApi = (kept.folders || [])
         .map((f) => ({ idx: Number(f.idx) || 0, label: String(f.label || "").trim(), step: f.step || "" }))
         .filter((f) => f.label && f.label !== "Chưa xếp");
       let fromLs = [];
@@ -1376,6 +1385,7 @@ export async function render(view, ctx) {
     fn?.();
     const next = boardKey();
     extraFolders = folderMemo.get(next) || (next === prev ? extraFolders : []);
+    if (next !== prev) dayOff = new Set();
     st.dirty = dirtyAt.has(next);
     st.saving = false;
     const key = viewKey();
@@ -1420,10 +1430,12 @@ export async function render(view, ctx) {
   };
   const stepLabelsFromDom = () => [...el.querySelectorAll(".fsteps > section.fstep")].map((s) => s.dataset.dropLabel);
   const renumberSteps = () => {
+    let no = 0;
     el.querySelectorAll(".fsteps > section.fstep").forEach((sec, i) => {
       sec.dataset.dropIdx = String(i + 1);
       const n = sec.querySelector(".fstep-n");
-      if (n) n.textContent = String(i + 1);
+      if (!sec.hidden) no++;
+      if (n) n.textContent = String(no);
     });
   };
   const applyOrderFromDom = async (startOrder) => {
@@ -1513,6 +1525,52 @@ export async function render(view, ctx) {
       || (Number.isFinite(idx) && Number(r.rawIdx) === Number(idx) && r.label === label));
     return row ? row.clips : [];
   };
+  /** Mọi clip của công đoạn trong ngày đang xem, kể cả clip đang bị ô tìm / "Ẩn clip tĩnh" che. */
+  const dayStepClips = (label) => {
+    const all = st.origin === "huyk" ? lib.filter((c) => libOf(c) === "huyk") : skuClips(lib);
+    return inShoot(stepBoards(all).find((r) => r.label === label)?.clips || []);
+  };
+  const stepDays = (label, days) => days.map((day) => ({ ...folderScope(), day, label }));
+  /** Xóa hẳn khỏi Kho footage (file trên R2 giữ nguyên) rồi hiện toast có nút Hoàn tác. label: xóa cả công đoạn ở ngày đang xem. */
+  const removeFromKho = async (picked, label = "") => {
+    const at = boardKey();
+    const day = label ? st.shootNow : "";
+    const steps = label ? stepDays(label, [day]) : [];
+    const poolKey = viewKey();
+    try {
+      const r = await api.removeClips(picked.map((c) => c.id), false, steps);
+      const done = new Set(r.done || []);
+      const clips = picked.filter((c) => done.has(c.id));
+      for (const [key, arr] of pools) {
+        if (!arr.some((c) => done.has(c.id))) continue;
+        pools.set(key, arr.filter((c) => !done.has(c.id)));
+        poolDrop(key);
+      }
+      clips.forEach((c) => st.checked.delete(c.id));
+      if (label && at === boardKey()) dayOff.add(`${day}|${label}`);
+      const miss = picked.length - clips.length;
+      const msg = label ? `Đã xóa “${label}” ngày ${day}${clips.length ? ` · ${clips.length} clip` : ""}` : `Đã xóa ${clips.length} clip khỏi Kho footage`;
+      const undo = async () => {
+        try {
+          await api.removeClips(clips.map((c) => c.id), true, steps);
+          const have = new Set((pools.get(poolKey) || []).map((c) => c.id));
+          if (pools.has(poolKey)) pools.set(poolKey, [...pools.get(poolKey), ...clips.filter((c) => !have.has(c.id))]);
+          poolClearAll();
+          if (label && at === boardKey()) dayOff.delete(`${day}|${label}`);
+          toast(label ? `Đã đưa lại “${label}” ngày ${day}` : `Đã đưa lại ${clips.length} clip`);
+        } catch (err) {
+          toastAction(`Chưa đưa lại được: ${err.message}`, "Thử lại", undo);
+        }
+        lib = mergeLib();
+        paint();
+      };
+      toastAction(miss ? `${msg}, ${miss} clip không xóa được` : msg, "Hoàn tác", undo);
+    } catch (err) {
+      toast(`Chưa xóa được: ${err.message}`, true);
+    }
+    lib = mergeLib();
+    paint();
+  };
   const existingStep = (node) => {
     if (!node?.classList?.contains("fstep")) return null;
     const step = node.dataset.dropStep;
@@ -1572,6 +1630,17 @@ export async function render(view, ctx) {
     const name = String(cm.name || el.querySelector("#f-step-name")?.value || "").trim();
     if (!name) { st.composer = { ...cm, err: "Nhập tên công đoạn" }; paint(); return; }
     if (cm.kind === "add") {
+      const off = stepBoards(boardClips(lib)).find((r) => r.label.trim().toLowerCase() === name.toLowerCase() && offDays(r).length);
+      if (off) {                                  // công đoạn đã xóa ở ngày này: thêm lại = cho hiện lại
+        const days = offDays(off);
+        st.composer = null;
+        try {
+          await api.removeClips([], true, stepDays(off.label, days));
+          days.forEach((d) => dayOff.delete(`${d}|${off.label}`));
+        } catch (err) { toast(`Chưa thêm được: ${err.message}`, true); }
+        paint();
+        return;
+      }
       if (nameTaken(name)) { st.composer = { ...cm, name, err: "Đã có công đoạn này" }; paint(); return; }
       const used = stepBoards(boardClips(lib)).map((r) => Number(r.idx) || 0);
       const idx = Math.max(0, ...used, ...extraFolders.map((f) => Number(f.idx) || 0)) + 1;
@@ -2606,7 +2675,7 @@ export async function render(view, ctx) {
     }
     if (t.dataset.stepDel !== undefined) {
       if (t.dataset.stepDel === "Chưa xếp") return;
-      st.composer = { kind: "del", idx: Number(t.dataset.stepIdx), label: t.dataset.stepDel };
+      st.composer = { kind: "del", idx: Number(t.dataset.stepIdx), label: t.dataset.stepDel, n: st.shootNow ? dayStepClips(t.dataset.stepDel).length : 0 };
       st.boardErr = "";
       paint();
       return;
@@ -2616,43 +2685,22 @@ export async function render(view, ctx) {
       const picked = folderClips(Number(t.dataset.stepIdx), label).filter((c) => st.checked.has(c.id));
       if (!picked.length) return;
       if (t.dataset.armed !== "1") { t.dataset.armed = "1"; t.textContent = `Chắc chắn xóa ${picked.length} clip?`; return; }
-      const at = `${st.sku}|${st.origin}`;
       t.disabled = true;
       t.textContent = "Đang xóa…";
-      api.removeClips(picked.map((c) => c.id)).then((r) => {
-        const done = new Set(r.done || []);
-        const clips = picked.filter((c) => done.has(c.id));
-        for (const [key, arr] of pools) {
-          if (!arr.some((c) => done.has(c.id))) continue;
-          pools.set(key, arr.filter((c) => !done.has(c.id)));
-          poolDrop(key);
-        }
-        clips.forEach((c) => st.checked.delete(c.id));
-        if (clips.length) st.gone = { at, clips };
-        const miss = picked.length - clips.length;
-        toast(miss ? `Đã xóa ${clips.length} clip, ${miss} clip không xóa được` : `Đã xóa ${clips.length} clip khỏi Kho footage`, !!miss);
-      }).catch((err) => toast(`Chưa xóa được: ${err.message}`, true)).finally(() => { lib = mergeLib(); paint(); });
-      return;
-    }
-    if (t.hasAttribute("data-clips-restore")) {
-      const gone = st.gone;
-      if (!gone || gone.busy) return;
-      gone.busy = true;
-      t.disabled = true;
-      api.removeClips(gone.clips.map((c) => c.id), true).then(() => {
-        const key = viewKey();
-        const have = new Set((pools.get(key) || []).map((c) => c.id));
-        if (`${st.sku}|${st.origin}` === gone.at) pools.set(key, [...(pools.get(key) || []), ...gone.clips.filter((c) => !have.has(c.id))]);
-        poolClearAll();
-        st.gone = null;
-        toast(`Đã đưa lại ${gone.clips.length} clip`);
-      }).catch((err) => { gone.busy = false; toast(`Chưa đưa lại được: ${err.message}`, true); }).finally(() => { lib = mergeLib(); paint(); });
+      await removeFromKho(picked);
       return;
     }
     if (t.dataset.stepDelOk !== undefined) {
       const label = t.dataset.stepDelOk;
       const idx = Number(t.dataset.stepIdx);
       if (label === "Chưa xếp") return;
+      if (st.shootNow) {                          // đang xem một ngày: chỉ xóa công đoạn của ngày đó, không đưa về Chưa xếp
+        t.disabled = true;
+        t.textContent = "Đang xóa…";
+        st.composer = null;
+        await removeFromKho(dayStepClips(label), label);
+        return;
+      }
       for (const c of folderClips(idx, label)) {
         c.craft_step = "__unsorted";
         c.step_label = "Chưa xếp";

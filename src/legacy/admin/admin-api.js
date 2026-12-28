@@ -393,7 +393,7 @@ export const api = {
   setClipFolder: (clipId, body) => call(`/api/clips/${encodeURIComponent(clipId)}/folder`, { method: "POST", body: JSON.stringify(body) }),
   setClipsFolders: (groups) => call("/api/clips/folders", { method: "POST", body: JSON.stringify({ groups }) }),
   setClipsFolder: (ids, body) => call("/api/clips/folder", { method: "POST", body: JSON.stringify({ ...body, ids }) }),
-  removeClips: (ids, restore = false) => call("/api/clips/remove", { method: "POST", body: JSON.stringify({ ids, restore }) }),
+  removeClips: (ids, restore = false, steps = []) => call("/api/clips/remove", { method: "POST", body: JSON.stringify({ ids, restore, steps }) }),
   emptyFolders: (sku, origin) => call(`/api/library/empty-folders?sku=${encodeURIComponent(sku || "")}&origin=${encodeURIComponent(origin || "")}`),
   saveEmptyFolders: (sku, origin, folders) => call("/api/library/empty-folders", { method: "PUT", body: JSON.stringify({ sku, origin, folders }) }),
   rules: () => call("/api/rules"),
@@ -417,6 +417,20 @@ export function toast(msg, isErr = false) {
   el.className = `toast${isErr ? " err" : ""}`;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => el.classList.add("hidden"), isErr ? 6000 : 3000);
+}
+/** Toast có nút (vd. Hoàn tác): ở lại 12 giây, rê chuột vào thì không tắt. onAct chạy một lần khi bấm nút. */
+export function toastAction(msg, label, onAct, ms = 12000) {
+  const el = document.getElementById("toast");
+  el.innerHTML = `<span>${esc(msg)}</span><button type="button" class="toast-act">${esc(label)}</button><button type="button" class="toast-x" aria-label="Đóng">✕</button>`;
+  el.className = "toast has-act";
+  const box = el.firstElementChild;
+  const hide = () => { if (box.isConnected) el.classList.add("hidden"); };
+  const arm = () => { clearTimeout(toastTimer); toastTimer = setTimeout(hide, ms); };
+  el.onmouseenter = () => { if (box.isConnected) clearTimeout(toastTimer); };
+  el.onmouseleave = () => { if (box.isConnected) arm(); };
+  el.querySelector(".toast-act").onclick = () => { clearTimeout(toastTimer); hide(); onAct(); };
+  el.querySelector(".toast-x").onclick = () => { clearTimeout(toastTimer); hide(); };
+  arm();
 }
 
 /** Thumbnail <img> that falls back to a neutral tile when the media file is missing (fresh clone, no proxies). */
