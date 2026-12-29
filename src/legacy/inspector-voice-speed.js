@@ -1,6 +1,7 @@
 // Inspector tabs "Giọng" (emotion direction + re-voice) and "Tốc độ & khung" (speed / punch-in zoom).
 import { actions, store } from "./editor-store.js";
 import { esc, media } from "./format-helpers.js";
+import { peek } from "./live-cut.js";
 import { mountPunchPreview } from "./punch-on-player.js";
 
 const EMOTION_VI = { "": "Tự nhiên", "[intrigued]": "Gợi tò mò", "[curious]": "Tò mò, hỏi", "[excited]": "Hào hứng", "[serious]": "Nghiêm túc",
@@ -150,6 +151,8 @@ export function wireSpeedTab(el, part, shot) {
   const num = (v, d) => (Number.isFinite(Number(v)) ? Number(v) : d);
   const punch = mountPunchPreview({
     getZoom: () => Number(zoomInput?.value) || 1,
+    zoom: shot.selected.zoom,
+    show: (box) => peek(part.part_id, shot.index, box && { ...shot.selected, ...box }),
     zoomX: num(shot.selected.zoom_x, 0.5),
     zoomY: num(shot.selected.zoom_y, 0.5),
   });

@@ -226,5 +226,5 @@ function seek(i) {
   store.subSel = i;
   mark(i);
   const v = document.getElementById("player");
-  if (v && !v.dataset.slipSrc && Number.isFinite(v.duration)) { v.pause(); v.currentTime = Math.min(c.start + 0.05, v.duration); }
+  if (v && Number.isFinite(v.duration)) { v.pause(); v.currentTime = Math.min(c.start + 0.05, v.duration); }
 }

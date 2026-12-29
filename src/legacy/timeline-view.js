@@ -3,6 +3,7 @@ import { actions, applyJob, run, setUi, store, toast } from "./editor-store.js";
 import { openWebSearch } from "./web-search.js";
 import { api } from "./api-client.js";
 import { esc, fmtTime, media, GEN_LABEL } from "./format-helpers.js";
+import { peek } from "./live-cut.js";
 import { openCaption } from "./caption-panel.js";
 import { uploadFiles } from "./library-panel.js";
 
@@ -175,17 +176,12 @@ export function renderTimeline(container, s) {
           el.classList.add("trimming");
           el.appendChild(tip);
           v?.pause();
-          if (v) v.dataset.slipAt = String(v.currentTime || shot.start || 0);
-          const src = media(clip.proxy);
-          if (v && src && v.dataset.slipSrc !== src) {
-            v.dataset.slipSrc = src;
-            v.src = src;
-          }
+          const at = (shot.start || 0) + 0.05;
+          if (v && Math.abs(v.currentTime - at) > 0.08) v.currentTime = at;
         }
         srcIn = Math.min(maxIn, Math.max(lo, base + dx / pxPerSec));
         tip.textContent = `từ ${srcIn.toFixed(1)}s`;
-        if (v && Number.isFinite(v.duration)) v.currentTime = Math.min(srcIn, Math.max(0, v.duration - 0.05));
-        else if (v) v.currentTime = srcIn;
+        peek(partId, idx, { ...sel, src_in: srcIn });           // hình của giây đang kéo, phủ ngay trên preview
       };
       const onUp = () => {
         el.removeEventListener("pointermove", onMove);
@@ -195,6 +191,7 @@ export function renderTimeline(container, s) {
         tip.remove();
         if (!moved) return;
         el.dataset.slipped = "1";
+        peek(partId, idx, null);
         actions.choose(partId, idx, {
           kind: "clip", clip_id: sel.clip_id, speed: sel.speed, zoom: sel.zoom, zoom_x: sel.zoom_x, zoom_y: sel.zoom_y,
           src_in: Number(srcIn.toFixed(2)), manual: true,

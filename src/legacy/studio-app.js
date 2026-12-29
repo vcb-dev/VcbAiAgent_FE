@@ -194,7 +194,10 @@ export async function startStudio() {
         renderInspector(s);
         return;
       }
-      renderTopbar(s); renderLibrary(s); renderInspector(s); renderTimeline($("timeline"), s); renderPlayer(s); renderExportMenu(s);
+      renderTopbar(s); renderLibrary(s); renderInspector(s);
+      if ($("timeline").querySelector(".trimming")) window.addEventListener("pointerup", () => setTimeout(emit), { once: true });   // đang kéo dở: vẽ lại sau khi thả
+      else renderTimeline($("timeline"), s);
+      renderPlayer(s); renderExportMenu(s);
       // Timeline rerender tạo lại playhead ở 0 — giữ cursor ở shot đang chọn
       // thay vì nhảy về đầu khi switch tab inspector hoặc bất kỳ re-render nào.
       markTimelineActive(s);

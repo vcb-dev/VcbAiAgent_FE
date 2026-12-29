@@ -4,6 +4,7 @@
 import { api } from "./api-client.js";
 import { store, toast } from "./editor-store.js";
 import { SUBTITLE_FONTS } from "./library-option-tabs.js";
+import { isLive } from "./live-cut.js";
 import { FS_MAX, FS_MIN, midAt, offsetAt, sizeOf } from "./sub-size.js";
 
 const X0 = 360, Y0 = 1280 - 150;
@@ -59,7 +60,7 @@ export function syncSubDrag() {
   const cue = cueAt(v.currentTime || 0);
   if (!dragging) mid = !!midAt(v.currentTime || 0);
   const subsOn = store.job?.settings?.subtitles !== false;
-  const show = isA4() && subsOn && store.job?.render?.status === "done" && (cue || dragging);
+  const show = isA4() && subsOn && (store.job?.render?.status === "done" || isLive()) && (cue || dragging);
   if (!show) { if (h) h.style.display = "none"; return; }
   if (!h) {
     h = document.createElement("div");

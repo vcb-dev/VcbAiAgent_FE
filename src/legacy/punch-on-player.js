@@ -1,5 +1,5 @@
 // Phóng khung (punch-in) xem trước + chọn tâm NGAY TRÊN preview giữa (#player), không phải ô nhỏ bên "Cắt & khung".
-// Khi mức phóng > 1, #player phóng live quanh tâm đã chọn; kéo trong preview giữa để đổi tâm (zoom_x/zoom_y, 0..1 của
+// Khi đổi mức phóng, cảnh đang chọn phóng live (live-cut.js) quanh tâm đã chọn; kéo trong preview giữa để đổi tâm (zoom_x/zoom_y, 0..1 của
 // khung 9:16 — khớp hệt render vì server punch trên đúng khung 9:16 đó). Thanh zoom vẫn nằm ở panel; lưu khi "Dùng đoạn này".
 
 let state = null;   // một preview tại một thời điểm
@@ -11,16 +11,15 @@ export function clearPunchPreview() {
   if (!state) return;
   const { player, pad, onPlay, onPause } = state;
   if (player) {
-    player.style.transform = "";
-    player.style.transformOrigin = "";
     player.removeEventListener("play", onPlay);
     player.removeEventListener("pause", onPause);
   }
   pad?.remove();
+  state.show?.(null);
   state = null;
 }
 
-/** Bật preview phóng cho một cảnh clip. opts: { getZoom():number, zoomX, zoomY, onChange(x,y) }.
+/** Bật preview phóng cho một cảnh clip. opts: { getZoom():number, zoom, zoomX, zoomY, show(khung|null) }.
  *  Trả { refresh(), getCenter() } hoặc null nếu chưa có player. */
 export function mountPunchPreview(opts) {
   clearPunchPreview();
@@ -37,20 +36,21 @@ export function mountPunchPreview(opts) {
   pad.appendChild(dot);
   wrap.appendChild(pad);
 
-  state = { wrap, player, pad, dot, getZoom: opts.getZoom, onChange: opts.onChange,
+  state = { wrap, player, pad, dot, getZoom: opts.getZoom, show: opts.show,
             zx: Number.isFinite(opts.zoomX) ? opts.zoomX : 0.5,
             zy: Number.isFinite(opts.zoomY) ? opts.zoomY : 0.5 };
 
+  // Khung đã lưu thì bản dựng (hoặc lớp phủ của cảnh vừa sửa) đang hiện đúng rồi; chỉ phủ thêm khi người dùng kéo khác đi.
+  const saved = Math.max(Number(opts.zoom) || 1, 1), sx = state.zx, sy = state.zy;
+  const same = (z, cx, cy) => Math.abs(z - saved) < 0.005 && (z <= 1 || (Math.abs(cx - clampCenter(sx, z)) < 0.002 && Math.abs(cy - clampCenter(sy, z)) < 0.002));
   const apply = () => {
-    const z = state.getZoom();
-    if (!player.paused) { pad.style.display = "none"; return; }   // đang phát: onPlay đã gỡ transform
-    if (!(z > 1)) { player.style.transform = ""; pad.style.display = "none"; return; }
+    if (!state) return;
+    const z = Math.max(state.getZoom(), 1);
+    if (!player.paused) { pad.style.display = "none"; return; }   // đang phát: onPlay đã thôi phủ
     const cx = clampCenter(state.zx, z);
     const cy = clampCenter(state.zy, z);
-    // Server cắt khung có TÂM ở (cx, cy); CSS thì giữ yên điểm gốc, nên phải đổi tâm sang điểm gốc mới ra đúng khung đó.
-    const origin = (c) => `${(((c * z - 0.5) / (z - 1)) * 100).toFixed(2)}%`;
-    player.style.transformOrigin = `${origin(cx)} ${origin(cy)}`;
-    player.style.transform = `scale(${z})`;
+    state.show?.(same(z, cx, cy) ? null : { zoom: z, zoom_x: cx, zoom_y: cy });
+    if (!(z > 1)) { pad.style.display = "none"; return; }
     pad.style.display = "block";
     dot.style.left = `${(cx * 100).toFixed(2)}%`;
     dot.style.top = `${(cy * 100).toFixed(2)}%`;
@@ -63,7 +63,6 @@ export function mountPunchPreview(opts) {
     state.zx = clampCenter((e.clientX - r.left) / r.width, z);
     state.zy = clampCenter((e.clientY - r.top) / r.height, z);
     apply();
-    state.onChange?.(state.zx, state.zy);
   };
   let dragging = false;
   const onDown = (e) => { if (!(state.getZoom() > 1)) return; dragging = true; setFromEvent(e); try { pad.setPointerCapture?.(e.pointerId); } catch { /* no active pointer */ } e.preventDefault(); };
@@ -74,7 +73,7 @@ export function mountPunchPreview(opts) {
   pad.addEventListener("pointerup", onUp);
   pad.addEventListener("pointercancel", onUp);
   // Khi phát cả timeline, bỏ phóng để không zoom nhầm các cảnh khác; dừng lại thì phóng cảnh đang chọn lại.
-  const onPlay = () => { player.style.transform = ""; pad.style.display = "none"; };
+  const onPlay = () => { state?.show?.(null); pad.style.display = "none"; };
   const onPause = () => apply();
   player.addEventListener("play", onPlay);
   player.addEventListener("pause", onPause);

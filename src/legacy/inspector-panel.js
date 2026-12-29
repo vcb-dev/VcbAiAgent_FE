@@ -226,7 +226,9 @@ export function renderInspector(s) {
     return;
   }
   const more = shownExtra.get(`${part.part_id}:${shot.index}`) || PAGE;
-  const key = JSON.stringify([s.inspTab, s.sel, s.job.id, s.job.render.revision, s.busy, more, part.shots.map((x) => x.selected)]);
+  // Tab Cắt & khung không vẽ lại khi bản dựng nền xong: người dùng có thể đang kéo thanh chọn giây.
+  const key = JSON.stringify([s.inspTab, s.sel, s.job.id, s.inspTab === "speed" ? "" : s.job.render.revision, s.busy, more,
+    part.shots.map((x) => (s.inspTab === "speed" ? [x.duration, ...["kind", "clip_id", "src_in", "speed", "zoom", "zoom_x", "zoom_y", "zoom_move"].map((k) => x.selected[k])] : x.selected))]);
   if (key === lastKey) return;                // avoid restarting preview videos on unrelated updates
   lastKey = key;
   clearPunchPreview();                        // đổi cảnh/tab/bản dựng: gỡ phóng khung trên preview giữa; tab "Cắt & khung" sẽ bật lại
