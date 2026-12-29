@@ -16,8 +16,7 @@ const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
 // A4 (giống a4_video_rules.applies ở server): tuyến A4 hoặc template A4. Trước đây chỉ xét template_id bắt đầu bằng "A4",
 // nên template tự đặt tên (vd "temp Việt") tuy là tuyến A4 vẫn bị coi là không-A4 → preview không hiện phụ đề (server đã
 // không cháy phụ đề vào bản nháp A4 vì chờ lớp kéo này). Nay xét cả family / a4_line của job.
-const isA4 = () => {
-  const j = store.job;
+export const isA4 = (j = store.job) => {
   if (!j) return false;
   if (j.a4_line) return true;
   const fam = j.content?.family || j.family;

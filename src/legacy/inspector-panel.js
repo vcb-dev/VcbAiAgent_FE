@@ -8,9 +8,10 @@ import { clearPunchPreview } from "./punch-on-player.js";
 import { ensureHuykVoices, mountVoiceStudio } from "./script-panel.js";
 import { openWebSearch } from "./web-search.js";
 import { api } from "./api-client.js";
+import { isA4 } from "./sub-drag.js";
 
 // A4 (công thức chế tác): panel Cảnh cho tải source riêng thay 1 đoạn, không dùng "Tìm hình trên mạng" như A1/A2.
-const isA4Job = (job) => (job?.template_id || "").toUpperCase().startsWith("A4");
+// isA4 xét cả tuyến của video: template tự đặt tên (vd "Tanh") vẫn là A4, chỉ nhìn template_id thì mất nút tải.
 
 const TABS = [["scene", "Cảnh"], ["voice", "Giọng"], ["subs", "Phụ đề"], ["speed", "Cắt & khung"]];
 const SCOPE_BADGE = { product: "ĐÚNG SPU", shared: "CHUNG VCB", collected: "SƯU TẦM", web: "TỪ MẠNG", remix: "VIDEO GỐC" };
@@ -117,7 +118,7 @@ function sceneTab(job, part, shot) {
     <div class="hint">${part.part_id.toUpperCase()} · ${fmtTime(part.start)} → ${fmtTime(part.start + part.duration)} (${part.duration.toFixed(1)}s)${part.alt_roles?.length ? ` · "X" thay thế: ${part.alt_roles.join(", ")}` : ""}</div>
     ${part.vo_text ? `<div class="vo">${esc(part.vo_text)}</div>` : ""}${shotTabs}
     <div class="sec-title" style="margin-top:12px">Đang dùng · shot ${shot.index + 1}/${part.shots.length}</div>${currentBlock(job, part, shot)}
-    ${isA4Job(job)
+    ${isA4(job)
       ? `<button type="button" class="small-btn" data-upsrc style="margin-top:10px;width:100%">Tải source lên…</button>
          <input type="file" accept="video/*,image/*" data-upsrc-input hidden>`
       : `<button type="button" class="small-btn ws-open" data-websearch style="margin-top:10px;width:100%">Tìm hình trên mạng…</button>`}
