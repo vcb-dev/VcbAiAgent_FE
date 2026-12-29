@@ -133,10 +133,17 @@ function saveShot(partId, idx, option) {
   const job = store.job, turn = ++shotTurn;
   const shots = [job.parts.find((p) => p.part_id === partId)?.shots?.[idx],
     job.timeline.shots.find((s) => s.part_id === partId && s.index === idx)].filter(Boolean);
+  const start = job.parts.find((p) => p.part_id === partId)?.start || 0;
+  if (option.half) {                                   // nửa trên của khối 1/2 chạy liền qua mọi cảnh của khối
+    shots.splice(0, shots.length, ...job.parts.filter((p) => p.part_id === partId).flatMap((p) => p.shots), ...job.timeline.shots.filter((s) => s.part_id === partId));
+  }
   const before = shots.map((s) => s.selected);
   const next = pick(option, ["src_in", "speed", "zoom", "zoom_x", "zoom_y"]);
   Object.keys(next).forEach((k) => { next[k] = Math.round(next[k] * 100) / 100; });     // server lưu hai số lẻ
-  shots.forEach((s) => { s.selected = { ...s.selected, ...next }; });
+  shots.forEach((s) => {
+    s.selected = option.half ? { ...s.selected, top: { ...s.selected.top, ...next, src_in: next.src_in + ((s.start ?? start) - start) * (next.speed || 1) } }
+      : { ...s.selected, ...next };
+  });
   saving++;
   emit();
   chain = chain.then(async () => {
@@ -226,7 +233,7 @@ export const actions = {
   }),
   choose: (partId, shotIndex, option) => {
     const sel = store.job?.parts.find((p) => p.part_id === partId)?.shots?.[shotIndex]?.selected;
-    if (option.kind === "clip" && !option.half && option.src_in != null && sel?.kind === "clip" && sel.clip_id === option.clip_id) {
+    if (option.kind === "clip" && option.src_in != null && sel?.kind === "clip" && (option.half ? sel.top?.clip_id : sel.clip_id) === option.clip_id) {
       return saveShot(partId, shotIndex, option);
     }
     return run("Đang thay cảnh", () => api.select(store.job.id, { part_id: partId, shot_index: shotIndex, option }));

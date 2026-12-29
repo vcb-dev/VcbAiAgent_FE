@@ -19,7 +19,8 @@ export function clearPunchPreview() {
   state = null;
 }
 
-/** Bật preview phóng cho một cảnh clip. opts: { getZoom():number, zoom, zoomX, zoomY, show(khung|null) }.
+/** Bật preview phóng cho một cảnh clip. opts: { getZoom():number, zoom, zoomX, zoomY, show(khung|null), area }.
+ *  area: [đầu, cao] theo % chiều cao, khi chỉ chỉnh một nửa của khối 1/2.
  *  Trả { refresh(), getCenter() } hoặc null nếu chưa có player. */
 export function mountPunchPreview(opts) {
   clearPunchPreview();
@@ -29,7 +30,10 @@ export function mountPunchPreview(opts) {
 
   const pad = document.createElement("div");
   pad.id = "punch-pad-main";
-  pad.style.cssText = "position:absolute;inset:0;z-index:6;cursor:move;touch-action:none;display:none";
+  pad.style.cssText = "position:absolute;left:0;right:0;z-index:6;cursor:move;touch-action:none;display:none";
+  const [y0, tall] = opts.area || [0, 100];
+  pad.style.top = `${y0}%`;
+  pad.style.height = `${tall}%`;
   const dot = document.createElement("div");
   dot.style.cssText = "position:absolute;width:20px;height:20px;margin:-10px 0 0 -10px;border:2px solid rgba(255,255,255,.95);"
     + "border-radius:50%;box-shadow:0 0 0 1px rgba(0,0,0,.55),0 0 8px rgba(0,0,0,.6);pointer-events:none";
@@ -58,7 +62,7 @@ export function mountPunchPreview(opts) {
   const setFromEvent = (e) => {
     const z = state.getZoom();
     if (!(z > 1)) return;
-    const r = wrap.getBoundingClientRect();
+    const r = pad.getBoundingClientRect();
     if (!r.width || !r.height) return;
     state.zx = clampCenter((e.clientX - r.left) / r.width, z);
     state.zy = clampCenter((e.clientY - r.top) / r.height, z);

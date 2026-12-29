@@ -6,7 +6,8 @@ import { store } from "./editor-store.js";
 import { media } from "./format-helpers.js";
 import { isA4 } from "./sub-drag.js";
 
-const HALF = 58, SEAM = 27.6;      // khối 1/2: mỗi nửa cao 50% + 8% lấn qua đường giữa, dải hoà 16% khung (SEAM = 0.16 ở server)
+export const HALF = 58;
+const SEAM = 27.6;                 // khối 1/2: mỗi nửa cao 50% + 8% lấn qua đường giữa, dải hoà 16% khung (SEAM = 0.16 ở server)
 const TEXT = new Set(["subtitles", "subtitle_style", "subtitle_size", "subtitle_font", "hook_text"]);
 let base = null;                   // bản dựng đang nằm trong player: { id, pics, rest }
 let held = null;                   // cảnh đang kéo thử, chưa lưu: { part, shot, sel }
@@ -17,8 +18,8 @@ const shotsOf = (job) => job?.timeline?.shots || [];
 const keyOf = (s) => `${s.part_id}:${s.index}`;
 const picOf = (sel) => {
   const n = (v, d) => (Number.isFinite(Number(v)) && v !== null ? Number(v) : d);
-  return JSON.stringify([sel.kind, sel.clip_id || sel.gen_id || "", n(sel.src_in, 0), n(sel.speed, 1), n(sel.zoom, 1), n(sel.zoom_x, 0.5),
-    n(sel.zoom_y, 0.5), n(sel.zoom_move, 0), sel.top ? [sel.top.clip_id, n(sel.top.src_in, 0)] : 0]);
+  const of = (x) => [x.clip_id || x.gen_id || "", n(x.src_in, 0), n(x.speed, 1), n(x.zoom, 1), n(x.zoom_x, 0.5), n(x.zoom_y, 0.5), n(x.zoom_move, 0)];
+  return JSON.stringify([sel.kind, of(sel), sel.top ? of(sel.top) : 0]);
 };
 /** Mọi thứ ngoài hình của từng cảnh: giờ của các cảnh, giọng, nhạc, outro, logo, cài đặt. Khác đi là phải chờ bản dựng mới. */
 const restOf = (job) => JSON.stringify([
@@ -80,7 +81,7 @@ function boxFor(job, shot, sel) {
   }
   const main = b.layers[b.layers.length - 1];
   Object.assign(main, { srcIn: Number(sel.src_in) || 0, speed: Number(sel.speed) || 1, sel });
-  if (top) b.layers[0].srcIn = Number(sel.top.src_in) || 0;
+  if (top) Object.assign(b.layers[0], { srcIn: Number(sel.top.src_in) || 0, speed: Number(sel.top.speed) || 1, sel: sel.top });
   return b;
 }
 
