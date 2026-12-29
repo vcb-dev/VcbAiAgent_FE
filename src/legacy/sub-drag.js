@@ -26,7 +26,11 @@ export const isA4 = (j = store.job) => {
   return tid === "A4" || tid.startsWith("A4");
 };
 let mid = false;                                       // dòng đang hiện nằm trong đoạn chia đôi
-const baseFs = () => (mid ? Math.round(sizeOf(store.job?.settings) * MID_SIZE) : sizeOf(store.job?.settings));
+// Chưa chọn cỡ thì chữ giữa khung to hơn phụ đề thường; đã chọn số thì đúng số đó (_mid_size ở server).
+const baseFs = () => {
+  const s = store.job?.settings, px = sizeOf(s);
+  return mid && typeof s?.subtitle_size !== "number" ? Math.round(px * MID_SIZE) : px;
+};
 const fontOf = () => SUBTITLE_FONTS.find(([id]) => id === (store.job?.settings?.subtitle_font || "be-vietnam-pro")) || SUBTITLE_FONTS[0];
 
 function cueAt(t) {
@@ -68,7 +72,7 @@ export function syncSubDrag() {
   }
   const style = store.job?.settings?.subtitle_style || "box";
   h.classList.remove(...SUB_STYLES);
-  h.classList.add(!mid && SUB_STYLES.includes(style) ? style : "box");
+  h.classList.add(SUB_STYLES.includes(style) ? style : "box");
   h.classList.toggle("mid", mid);
   h.style.fontFamily = fontOf()[2];
   h.style.display = "";
