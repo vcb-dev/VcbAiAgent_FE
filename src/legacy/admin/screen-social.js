@@ -10,7 +10,7 @@ const PF = { facebook: ["FB", "#1877F2", "Facebook"], instagram: ["IG", "#C13584
 const AREA = { content: ["Content", "a3"], hook: ["Hook", "a5"], template: ["Template", "a4"], length: ["Độ dài", "a4"], schedule: ["Giờ đăng", "a2"], language: ["Ngôn ngữ", "a1"] };
 const FAM = { A1: "Thu hút · kiến thức lạ", A2: "Chia sẻ kiến thức nghề", A3: "Câu chuyện thật", A4: "Chế tác · chốt đơn", A5: "Dấu ấn thương hiệu" };
 const DAYS = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
-const ROLE = { hook: "HOOK", product_hero: "HOOK", huyk_talk: "HUYK", craft: "CHẾ TÁC", content_illustration: "NỘI DUNG", product_final: "HOÀN THIỆN", outro: "OUTRO" };
+const ROLE = { hook: "HOOK", product_hero: "HOOK", huyk_talk: "HUYK", craft: "CHẾ TÁC", content_illustration: "NỘI DUNG", product_final: "HOÀN THIỆN", outro: "OUTRO", shop: "CỬA HÀNG", split: "1/2" };
 const k = (n) => (n == null ? "—" : n >= 1e6 ? `${(n / 1e6).toFixed(1).replace(".", ",")}M` : n >= 1e3 ? `${(n / 1e3).toFixed(n >= 1e4 ? 0 : 1).replace(".", ",")}K` : String(Math.round(n)));
 // VND short: 1,2 tỷ · 45,2tr · 850K
 // (in other languages: short USD, e.g. $1.7K — see i18n.moneyShort); vndD adds "đ" in Vietnamese only

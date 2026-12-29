@@ -34,7 +34,8 @@ async function uploadSource(part, shot, file, btnEl) {
     const clip = await api.upload(file, onProg, { craftStep: part.craft_step || "", productSet: store.job?.sku || "" });
     store.busy = "Đang xử lý source…"; emit();
     store.boot.library.unshift(clip);
-    const job = await api.select(store.job.id, { part_id: part.part_id, shot_index: shot.index, option: { kind: "clip", clip_id: clip.id, manual: true, whole_part: true } });
+    const job = await api.select(store.job.id, { part_id: part.part_id, shot_index: shot.index, option: half(part) === "top"
+      ? { kind: "clip", clip_id: clip.id, half: "top" } : { kind: "clip", clip_id: clip.id, manual: true, whole_part: true } });
     ok = true;
     return job;
   });
@@ -59,6 +60,8 @@ function altList(job, part) {
       if (job.sku && c.product_set && c.product_set !== job.sku) return false;
       return true;
     }
+    if (role === "shop") return c.library === "cua_hang";
+    if (role === "split") return c.product_set === job.sku && (c.craft_step === "hoan_thien" || (c.roles?.product_final || 0) >= 0.5);
     if (role === "product_final") {
       return c.craft_step === "hoan_thien" || roleScore(c) >= 0.5;
     }
@@ -74,7 +77,7 @@ function altList(job, part) {
   }).slice(0, 36);
   return base.concat(extra.map((c) => ({
     kind: "clip", clip_id: c.id, score: 0, manual: true,
-    scope: c.library === "huyk" ? "shared" : c.rights === "collected" ? "collected" : "product",
+    scope: c.library === "huyk" || c.library === "cua_hang" ? "shared" : c.rights === "collected" ? "collected" : "product",
     reason: c.step_label || "Thêm từ kho",
   })));
 }
@@ -87,8 +90,12 @@ function clipCard(job, cand, selectedId) {
     <div class="meta"><b>${esc(clip.name || "")}</b><div class="score"><i style="width:${Math.round(Math.min(cand.score, 1) * 100)}%"></i></div>${esc(cand.reason)}</div></div>`;
 }
 
+// Khối 1/2: đang sửa nửa nào của khung (mặc định nửa trên).
+const halfOf = new Map();
+const half = (part) => (part.role === "split" ? halfOf.get(part.part_id) || "top" : null);
+
 function currentBlock(job, part, shot) {
-  const sel = shot.selected;
+  const sel = half(part) === "top" && shot.selected.top ? { ...shot.selected.top, kind: "clip", speed: 1 } : shot.selected;
   if (sel.kind !== "clip") {
     const gen = (part.gen_options || []).find((g) => g.gen_id === sel.gen_id);
     return `<div class="gen-card"><b>${esc(GEN_LABEL[gen?.type] || "Thiếu footage")}</b><p>Trong video hiển thị khung chờ ghi rõ prompt & chi phí; production sẽ gọi API generate.</p></div>`;
@@ -107,16 +114,19 @@ function webInfo(clip) {
 }
 
 function sceneTab(job, part, shot) {
-  const selClip = shot.selected.kind === "clip" ? shot.selected.clip_id : null;
+  const top = half(part) === "top";
+  const selClip = top ? shot.selected.top?.clip_id : shot.selected.kind === "clip" ? shot.selected.clip_id : null;
   const key = `${part.part_id}:${shot.index}`;
-  const alts = altList(job, part);
+  const alts = top ? part.top_candidates || [] : altList(job, part);
+  const halfTabs = half(part) ? `<div class="chips" style="margin-top:8px">${[["top", "Nửa trên · Cửa hàng"], ["bottom", "Nửa dưới · Sản phẩm"]].map(([k, l]) =>
+    `<button class="small-btn ${half(part) === k ? "on" : ""}" data-half="${k}">${l}</button>`).join("")}</div>` : "";
   const n = Math.min(alts.length, shownExtra.get(key) || PAGE);
   const shotTabs = part.shots.length > 1 ? `<div class="chips" style="margin-top:8px">${part.shots.map((s) =>
     `<button class="small-btn ${s.index === shot.index ? "on" : ""}" data-shot-tab="${s.index}">Shot ${s.index + 1}</button>`).join("")}</div>` : "";
   return `<div class="part-head"><h3>${esc(part.role_label)}${part.craft_step ? " · " + esc(part.craft_step.replace(/_/g, " ")) : ""}</h3>
       <span class="chip ${STATUS_CHIP[part.status] || ""}">${STATUS_LABEL[part.status] || part.status}</span></div>
     <div class="hint">${part.part_id.toUpperCase()} · ${fmtTime(part.start)} → ${fmtTime(part.start + part.duration)} (${part.duration.toFixed(1)}s)${part.alt_roles?.length ? ` · "X" thay thế: ${part.alt_roles.join(", ")}` : ""}</div>
-    ${part.vo_text ? `<div class="vo">${esc(part.vo_text)}</div>` : ""}${shotTabs}
+    ${part.vo_text ? `<div class="vo">${esc(part.vo_text)}</div>` : ""}${halfTabs}${shotTabs}
     <div class="sec-title" style="margin-top:12px">Đang dùng · shot ${shot.index + 1}/${part.shots.length}</div>${currentBlock(job, part, shot)}
     ${isA4(job)
       ? `<button type="button" class="small-btn" data-upsrc style="margin-top:10px;width:100%">Tải source lên…</button>
@@ -128,12 +138,17 @@ function sceneTab(job, part, shot) {
 }
 
 function wireScene(el, part, shot) {
+  el.querySelectorAll("[data-half]").forEach((b) => b.addEventListener("click", () => {
+    halfOf.set(part.part_id, b.dataset.half);
+    lastKey = "";
+    renderInspector(store);
+  }));
   el.querySelectorAll("[data-shot-tab]").forEach((b) => b.addEventListener("click", () => setUi({ sel: { part: part.part_id, shot: Number(b.dataset.shotTab) } })));
   const known = new Set((part.candidates || []).map((c) => c.clip_id));
   el.querySelectorAll(".card[data-clip]").forEach((card) => {
-    card.addEventListener("click", () => !store.busy && actions.choose(part.part_id, shot.index, {
-      kind: "clip", clip_id: card.dataset.clip, manual: !known.has(card.dataset.clip),
-    }));
+    card.addEventListener("click", () => !store.busy && actions.choose(part.part_id, shot.index, half(part) === "top"
+      ? { kind: "clip", clip_id: card.dataset.clip, half: "top" }
+      : { kind: "clip", clip_id: card.dataset.clip, manual: !known.has(card.dataset.clip) }));
     const img = card.querySelector("img");
     card.addEventListener("mouseenter", () => {          // hover preview: play the proxy from its best moment
       const v = Object.assign(document.createElement("video"), { src: `${img.dataset.proxy}#t=${img.dataset.t}`, muted: true, autoplay: true, loop: true, playsInline: true, className: "thumb" });

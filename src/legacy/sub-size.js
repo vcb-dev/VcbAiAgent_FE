@@ -13,9 +13,16 @@ export function sizeOf(settings) {
   return named[v] || named.md;
 }
 
-/** Khung chữ đã kéo có hiệu lực tại giây t. */
+/** Đoạn chia đôi (khối 1/2) chứa giây t, null khi không có. Chữ trong đoạn này nằm giữa khung (half_split.mid_spans ở server). */
+export function midAt(t) {
+  const p = (store.job?.parts || []).find((x) => x.role === "split" && x.duration && t >= x.start - 0.01 && t < x.start + x.duration - 0.01);
+  return p ? { start: p.start, end: p.start + p.duration } : null;
+}
+
+/** Khung chữ đã kéo có hiệu lực tại giây t. Chỗ kéo trong đoạn chia đôi chỉ áp cho đoạn đó và ngược lại. */
 export function offsetAt(t) {
-  const ks = (store.job?.sub_pos || []).filter((k) => (k.at ?? 0) <= t + 0.01);
+  const mid = !!midAt(t);
+  const ks = (store.job?.sub_pos || []).filter((k) => (k.at ?? 0) <= t + 0.01 && !!midAt(k.at ?? 0) === mid);
   const k = ks.length ? ks[ks.length - 1] : null;
   return { dx: k?.dx || 0, dy: k?.dy || 0, w: k?.w || 0, fs: k?.fs || 0 };
 }

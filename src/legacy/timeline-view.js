@@ -24,11 +24,14 @@ function shotBlock(job, shot, active) {
     const fx = [sel.speed && Math.abs(sel.speed - 1) > 0.01 ? `${sel.speed}×` : "", sel.zoom > 1 ? `⊕${sel.zoom}` : "", sel.zoom_move ? `↗${Math.round(sel.zoom_move * 100)}%` : ""].filter(Boolean).join(" ");
     const part = job.parts.find((p) => p.part_id === shot.part_id);
     const trimmable = part && part.shots.length > 1 && part.shots.every((x) => x.selected.kind === "clip");
+    const top = sel.top && job.clips[sel.top.clip_id];        // khối 1/2: ô timeline cũng chia đôi
+    const pic = top ? `background-image:url('${media(top.thumb)}'),url('${media(clip.thumb)}');background-size:100% 50%,100% 50%;background-position:top,bottom;background-repeat:no-repeat`
+      : `background-image:url('${media(clip.thumb)}')`;
     const lib = clip.library === "huyk" ? "huyk" : clip.library === "upload" ? "upload" : clip.rights === "collected" ? "collected" : "";
     return block(`shot${lib ? " " + lib : ""}${isActive}`, shot.start, shot.duration,
-      `<span class="tag">${esc(lib === "huyk" ? "HUYK" : lib === "upload" ? "TẢI LÊN" : lib === "collected" ? "SƯU TẦM" : clip.product_set || "VCB")}</span>${fx ? `<span class="fx">${fx}</span>` : ""}`
+      `<span class="tag">${esc(top ? "1/2" : clip.library === "cua_hang" ? "CỬA HÀNG" : lib === "huyk" ? "HUYK" : lib === "upload" ? "TẢI LÊN" : lib === "collected" ? "SƯU TẦM" : clip.product_set || "VCB")}</span>${fx ? `<span class="fx">${fx}</span>` : ""}`
       + (trimmable ? '<i class="tl-trim" data-trim title="Kéo để chỉnh độ dài shot"></i>' : ""),
-      `${attrs} draggable="true" data-clip="${esc(sel.clip_id)}"`, `background-image:url('${media(clip.thumb)}')`);
+      `${attrs} draggable="true" data-clip="${esc(sel.clip_id)}"`, pic);
   }
   const gen = job.parts.flatMap((p) => p.gen_options || []).find((g) => g.gen_id === sel.gen_id);
   const label = sel.kind === "gen" ? (gen?.type === "shoot_request" ? "⚑ QUAY BỔ SUNG" : "AI") : "⚠ THIẾU";
@@ -292,6 +295,7 @@ const SLOT_NAME = {
   product_hero: "Sản phẩm", product_final: "Sản phẩm hoàn thiện",
   huyk_talk: "HuyK", huyk_silent: "HuyK", craft: "Chế tác", outro: "Outro",
   hook: "Hook", hook_visual: "Hook", content_illustration: "Minh hoạ", stock: "Stock",
+  shop: "HuyK cửa hàng", split: "1/2",
 };
 
 /** Cùng tên ô với template đã chọn: Chế tác 1, Chế tác 2, HuyK… */

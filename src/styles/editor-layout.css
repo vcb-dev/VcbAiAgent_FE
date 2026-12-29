@@ -90,6 +90,7 @@ textarea { resize: vertical; line-height: 1.55; }
 .sd-guide.on { display: block; }
 .sd-guide[data-axis="x"] { left: 50%; top: 0; bottom: 0; width: 2px; margin-left: -1px; }
 .sd-guide[data-axis="y"] { top: 50%; left: 0; right: 0; height: 2px; margin-top: -1px; }
+#sub-drag.mid { transform: translate(-50%, -50%); text-transform: uppercase; background: #000; border-radius: 0; }
 #sub-drag.white { color: #161616; background: #fff; }
 #sub-drag.yellow { color: #161616; background: #ffe14a; }
 #sub-drag.gold { color: #ffe566; background: rgba(0,0,0,.86); }
