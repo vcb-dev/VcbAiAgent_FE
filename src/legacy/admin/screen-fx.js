@@ -180,9 +180,12 @@ export async function render(view, ctx) {
   const el = document.createElement("div");
   el.style.cssText = "display:flex;flex-direction:column;min-height:100vh";
   view.replaceChildren(el);
+  const dying = new Set();         // đang xoá trên máy chủ: danh sách nạp về giữa chừng không làm nó hiện lại
+  const alive = (d) => (dying.size ? { ...d, templates: d.templates.filter((t) => !dying.has(t.id)) } : d);
+  let saving = false;
   let info = await swr("fx", () => api.templates(), (fresh) => {
     if (!el.isConnected || ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) return;
-    info = fresh;
+    info = alive(fresh);
     ctx.boot.templates = info.templates;
     paint();
   });
@@ -206,7 +209,8 @@ export async function render(view, ctx) {
     }
   };
   paint();
-  const reload = async () => { info = await api.templates(); ctx.boot.templates = info.templates; primeSwr("fx", info); paint(); };
+  const setList = (templates) => { info = { ...info, templates }; ctx.boot.templates = templates; primeSwr("fx", info); };
+  const reload = async () => { info = alive(await api.templates()); ctx.boot.templates = info.templates; primeSwr("fx", info); paint(); };
   // keep what is typed in the side panel when it re-renders
   const grab = () => {
     if (!draft) return;
@@ -308,13 +312,43 @@ export async function render(view, ctx) {
         if (!draft.label.trim()) { toast("Đặt tên cho template", true); return; }
         const oi = draft.sequence.findIndex((x) => x.role === "outro");
         if (oi >= 0 && oi !== draft.sequence.length - 1) { draft.sequence.push(...draft.sequence.splice(oi, 1)); }   // outro always last
-        const id = draft.id || slug(draft.label);
-        await api.templateSave(id, { label: draft.label.trim(), family: draft.family, description: draft.description || "", alt_roles: draft.alt_roles || {},
+        if (saving) return;                                   // bấm Lưu nhiều lần: chỉ lưu một bản
+        const mine = draft;
+        const id = mine.id || (mine.newId ||= slug(mine.label));
+        saving = true; b.disabled = true; b.textContent = "Đang lưu…";
+        let saved;
+        try {
+          saved = await api.templateSave(id, { label: draft.label.trim(), family: draft.family, description: draft.description || "", alt_roles: draft.alt_roles || {},
           sequence: draft.sequence, lines: draft.lines, craft_step_sec: Number(draft.craft_step_sec) || 1 });
-        toast("Đã lưu template"); await reload(); startEdit(info, id); paint();
+        } finally {
+          saving = false;
+          const btn = el.querySelector("[data-tsave]");
+          if (btn) { btn.disabled = false; btn.textContent = "Lưu"; }
+        }
+        toast("Đã lưu template");
+        setList(info.templates.some((t) => t.id === id) ? info.templates.map((t) => (t.id === id ? saved : t)) : [...info.templates, saved]);
+        if (draft === mine) startEdit(info, id); else grab();       // đã mở template khác trong lúc lưu: giữ nguyên
+        paint();
       } else if (b.dataset.tdel) {
         if (b.dataset.armed !== "1") { b.dataset.armed = "1"; b.textContent = "Bấm lần nữa để xoá"; return; }
-        await api.templateDelete(b.dataset.tdel); draft = null; toast("Đã xoá template"); await reload();
+        const id = b.dataset.tdel;                            // bỏ khỏi màn hình ngay, máy chủ xoá sau; hỏng thì đưa trở lại
+        const at = info.templates.findIndex((t) => t.id === id);
+        const gone = info.templates[at];
+        dying.add(id);
+        setList(info.templates.filter((t) => t.id !== id));
+        draft = null;
+        paint();
+        try {
+          await api.templateDelete(id);
+          toast("Đã xoá template");
+        } catch (err) {
+          dying.delete(id);
+          if (err.status === 404) return;                    // người khác đã xoá trước
+          if (gone && !info.templates.some((t) => t.id === id)) setList(info.templates.toSpliced(at, 0, gone));
+          grab(); paint();
+          throw err;
+        }
+        setTimeout(() => dying.delete(id), 30000);             // danh sách hỏi từ trước lúc xoá có thể về muộn
       } else if (b.hasAttribute("data-treset")) {
         if (b.dataset.armed !== "1") { b.dataset.armed = "1"; b.textContent = "Bấm lần nữa để khôi phục"; return; }
         await api.templateReset(); toast("Đã khôi phục công thức A4"); await reload();
