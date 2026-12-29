@@ -103,6 +103,7 @@ async function createJob(body, signal) {
 }
 
 export const api = {
+  templates: () => call("/api/templates"),
   bootstrap: (lite = false) => call(lite ? "/api/bootstrap?lite=1" : "/api/bootstrap"),
   library: (q = {}) => {
     const p = new URLSearchParams();
