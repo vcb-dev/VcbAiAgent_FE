@@ -111,7 +111,7 @@ function progress() {
   if (rendering) {
     const el = st?.started && st?.now ? st.now - st.started : 0;
     pct = Math.min(92, Math.max(3, (el / Math.max(st?.eta || 60, 5)) * 92));
-    label = st?.queued && el > 2 ? "Đang chờ tới lượt · server đang dựng video khác" : `Đang render bản HD 720×1280 · ${Math.round(pct)}%${st?.eta ? ` · còn khoảng ${Math.max(1, Math.round((st.eta - el)))} giây` : ""}`;
+    label = st?.queued && el > 2 ? "Đang chờ tới lượt · server đang dựng video khác" : `Đang render bản HD${r.size ? ` ${r.size}` : ""} · ${Math.round(pct)}%${st?.eta ? ` · còn khoảng ${Math.max(1, Math.round((st.eta - el)))} giây` : ""}`;
   } else if (sh.state === "running" || (sh.state === "waiting" && st?.status === "done")) {
     pct = 95; label = "Đang chép file, xếp lịch đăng, gửi Telegram";
   }
@@ -153,7 +153,7 @@ function body() {
   const opt = (id, on, title, sub, extra = "", dis = false) => `<div class="xp-opt${on ? " on" : ""}${dis ? " dis" : ""}">
       <label class="xp-row"><input type="checkbox" id="${id}" ${on ? "checked" : ""} ${dis || working ? "disabled" : ""}><span><b>${title}</b><small>${sub}</small></span></label>${on ? extra : ""}</div>`;
   return `<div class="xp-head"><h2>Xuất video</h2><button class="xp-x" type="button" data-xclose aria-label="Đóng">✕</button></div>
-    <div class="xp-sub2">${hd ? `Bản ${r.revision} · HD 720×1280 đã sẵn sàng` : `Bản hiện tại là ${r.status === "rendering" ? "đang dựng" : "bản nháp 360p"} — bấm Xuất sẽ tự render bản HD rồi làm tiếp`}</div>
+    <div class="xp-sub2">${hd ? `Bản ${r.revision} · HD ${r.size || "720×1280"} đã sẵn sàng` : `Bản hiện tại là ${r.status === "rendering" ? "đang dựng" : "bản nháp 360p"} — bấm Xuất sẽ tự render bản HD rồi làm tiếp`}</div>
     <div class="xp-opts">
       ${opt("xp-dl", X.dl, "⤓ Tải MP4 về máy", "Mặc định lưu trên R2 (folder render/). Chỉ tick nếu muốn tải bản về máy này.")}
       ${opt("xp-sch", X.sch, "🗓 Lên lịch đăng", "TikTok · Facebook · Instagram theo kênh đã kết nối", `<div class="xp-more">${chanList()}</div>`)}

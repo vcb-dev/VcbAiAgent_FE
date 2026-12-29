@@ -95,6 +95,7 @@ function merge(i) {                                          // dòng i + dòng 
   put([...all.slice(0, i), { start: a.start, end: b.end, text: glue(a.text, b.text) }, ...all.slice(i + 2)], { now: true });
 }
 
+/** Mốc tách ở đây chỉ là tạm; server đặt lại đúng lúc đọc tới chữ đó (subtitle_lines.retime). */
 function split(i, at) {
   const all = cues();
   const c = all[i];
@@ -125,8 +126,9 @@ async function reset() {
   } catch (err) { toast(`Không đặt lại được phụ đề: ${err.message}`); }
 }
 
+const timeLabel = (c) => `${fmtTime(c.start)} · ${(c.end - c.start).toFixed(1)}s`;
 const rowHtml = (c, i, n) => `<div class="cap-row${store.subSel === i ? " on" : ""}" data-cap="${i}">
-    <div class="cap-top"><button type="button" class="cap-t" data-cap-act="seek" title="Tua tới dòng này">${fmtTime(c.start)} · ${(c.end - c.start).toFixed(1)}s</button>
+    <div class="cap-top"><button type="button" class="cap-t" data-cap-act="seek" title="Tua tới dòng này">${timeLabel(c)}</button>
       <button type="button" class="small-btn" data-cap-act="split" title="Tách thành hai dòng tại con trỏ (Ctrl/⌘ + Enter)">Tách</button>
       <button type="button" class="small-btn" data-cap-act="merge" title="Gộp dòng dưới lên dòng này" ${i >= n - 1 ? "disabled" : ""}>Gộp dưới</button>
       <button type="button" class="small-btn" data-cap-act="del" title="Xoá dòng chữ này" aria-label="Xoá dòng">✕</button></div>
@@ -140,7 +142,11 @@ export function renderCaptions(el, s, labels) {
   const key = JSON.stringify([job.id, whole, part.part_id, s.subSel, !!job.sub_edits, !!job.voice_pending, list, job.parts.map((p) => p.part_id)]);
   if (key === lastKey && el.querySelector(".cap")) return;
   // đang gõ mà server trả về bản đã lưu (chỉ khác khoảng trắng): không vẽ lại, con trỏ đứng yên
-  if (typing && !focusOn && lastKey && el.querySelectorAll(".cap-row").length === rowsOf(list, part).length) { lastKey = key; return; }
+  if (typing && !focusOn && lastKey && el.querySelectorAll(".cap-row").length === rowsOf(list, part).length) {
+    lastKey = key;
+    el.querySelectorAll(".cap-row").forEach((r) => { const c = list[Number(r.dataset.cap)]; if (c) r.querySelector(".cap-t").textContent = timeLabel(c); });   // server vừa đặt lại mốc theo giọng đọc
+    return;
+  }
   lastKey = key;
   const top = el.scrollTop;
   const rows = rowsOf(list, part);

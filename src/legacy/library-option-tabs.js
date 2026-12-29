@@ -2,29 +2,32 @@
 // data-set (setting key) + data-value (JSON) and are wired generically by library-panel.js.
 import { esc, money, GEN_LABEL } from "./format-helpers.js";
 import { isVi } from "./i18n.js";
+import { FS_MAX, FS_MIN, SIZE_CHIPS, sizeOf } from "./sub-size.js";
 const ZERO = () => (isVi() ? "0đ" : "$0");
 
 const cfg = (s) => ({ ...s.boot.settings_defaults, ...(s.draftSettings || {}), ...(s.job?.settings || {}) });
 const locked = (s) => (s.busy ? "disabled" : "");
 
+// Số cuối: thân chữ / chiều cao dòng của file phông trên server. Trình dựng video tính cỡ theo chiều cao dòng, CSS tính theo
+// thân chữ, nên preview phải nhân số này thì chữ mới to đúng bằng trong video.
 export const SUBTITLE_FONTS = [
-  ["be-vietnam-pro", "Be Vietnam Pro", "'Be Vietnam Pro', sans-serif", "Hiện đại"],
-  ["roboto", "Roboto", "'Roboto', sans-serif", "Phổ thông"],
-  ["montserrat", "Montserrat", "'Montserrat', sans-serif", "Thanh lịch"],
-  ["inter", "Inter", "'Inter', sans-serif", "Tối giản"],
-  ["nunito", "Nunito", "'Nunito', sans-serif", "Bo tròn"],
-  ["quicksand", "Quicksand", "'Quicksand', sans-serif", "Mềm mại"],
-  ["oswald", "Oswald", "'Oswald', sans-serif", "Cao · mạnh"],
-  ["anton", "Anton", "'Anton', sans-serif", "Cực đậm"],
-  ["barlow-condensed", "Barlow Condensed", "'Barlow Condensed', sans-serif", "Gọn · nổi"],
-  ["chakra-petch", "Chakra Petch", "'Chakra Petch', sans-serif", "Sắc nét"],
-  ["playfair", "Playfair Display", "'Playfair Display', serif", "Cổ điển"],
-  ["merriweather", "Merriweather", "'Merriweather', serif", "Trang trọng"],
-  ["lora", "Lora", "'Lora', serif", "Nhẹ nhàng"],
-  ["cormorant", "Cormorant Garamond", "'Cormorant Garamond', serif", "Luxury"],
-  ["patrick-hand", "Patrick Hand", "'Patrick Hand', cursive", "Viết tay"],
-  ["dancing-script", "Dancing Script", "'Dancing Script', cursive", "Thư pháp"],
-  ["pacifico", "Pacifico", "'Pacifico', cursive", "Cọ mềm"],
+  ["be-vietnam-pro", "Be Vietnam Pro", "'Be Vietnam Pro', sans-serif", "Hiện đại", 0.6553],
+  ["roboto", "Roboto", "'Roboto', sans-serif", "Phổ thông", 0.8332],
+  ["montserrat", "Montserrat", "'Montserrat', sans-serif", "Thanh lịch", 0.6402],
+  ["inter", "Inter", "'Inter', sans-serif", "Tối giản", 0.6992],
+  ["nunito", "Nunito", "'Nunito', sans-serif", "Bo tròn", 0.7262],
+  ["quicksand", "Quicksand", "'Quicksand', sans-serif", "Mềm mại", 0.6729],
+  ["oswald", "Oswald", "'Oswald', sans-serif", "Cao · mạnh", 0.5875],
+  ["anton", "Anton", "'Anton', sans-serif", "Cực đậm", 0.5769],
+  ["barlow-condensed", "Barlow Condensed", "'Barlow Condensed', sans-serif", "Gọn · nổi", 0.7413],
+  ["chakra-petch", "Chakra Petch", "'Chakra Petch', sans-serif", "Sắc nét", 0.5513],
+  ["playfair", "Playfair Display", "'Playfair Display', serif", "Cổ điển", 0.7092],
+  ["merriweather", "Merriweather", "'Merriweather', serif", "Trang trọng", 0.5774],
+  ["lora", "Lora", "'Lora', serif", "Nhẹ nhàng", 0.6667],
+  ["cormorant", "Cormorant Garamond", "'Cormorant Garamond', serif", "Luxury", 0.7246],
+  ["patrick-hand", "Patrick Hand", "'Patrick Hand', cursive", "Viết tay", 0.7386],
+  ["dancing-script", "Dancing Script", "'Dancing Script', cursive", "Thư pháp", 0.7133],
+  ["pacifico", "Pacifico", "'Pacifico', cursive", "Cọ mềm", 0.5168],
 ];
 
 function opt(s, key, value, title, sub) {
@@ -54,6 +57,7 @@ export function renderAudioTab(s) {
 export function renderTextTab(s) {
   const on = cfg(s).subtitles !== false;
   const c = cfg(s);
+  const size = sizeOf(c);
   const curFont = c.subtitle_font || "be-vietnam-pro";
   const fontMeta = SUBTITLE_FONTS.find(([v]) => v === curFont) || SUBTITLE_FONTS[0];
   const fontBtns = SUBTITLE_FONTS.map(([v, label, css, tag]) => {
@@ -79,13 +83,16 @@ export function renderTextTab(s) {
           ${opt(s, "subtitle_style", "ink", "Không nền", "chữ đen")}
           ${opt(s, "subtitle_style", "kenh", "Chuẩn kênh", "trắng viền mảnh")}
         </div>
-        <div class="opt-grid" style="margin-top:8px">
-          ${opt(s, "subtitle_size", "sm", "Cỡ nhỏ", "")}
-          ${opt(s, "subtitle_size", "md", "Cỡ vừa", "")}
-          ${opt(s, "subtitle_size", "lg", "Cỡ lớn", "")}
+        <div class="size-box">
+          <div class="size-head"><span class="sec-title">Cỡ chữ</span>
+            <span class="size-step"><button type="button" data-size-step="-2" aria-label="Giảm cỡ chữ" ${locked(s)}>−</button>
+              <input id="sub-size" type="number" min="${FS_MIN}" max="${FS_MAX}" step="1" value="${size}" aria-label="Cỡ chữ" ${locked(s)}>
+              <button type="button" data-size-step="2" aria-label="Tăng cỡ chữ" ${locked(s)}>+</button></span></div>
+          <div class="size-chips">${SIZE_CHIPS.map((n) => `<button type="button" class="${n === size ? "on" : ""}" data-set="subtitle_size" data-value="${n}" ${locked(s)}>${n}</button>`).join("")}</div>
+          <p class="hint">Chọn số ở đây là đổi cả video. Kéo góc khung chữ trên preview thì đổi từ dòng đó trở đi.</p>
         </div>
         <div class="cap-stage">
-          <p class="cap-demo ${esc(c.subtitle_style || "box")} cap-${esc(c.subtitle_size || "md")}" style="font-family:${fontMeta[2]}" aria-hidden="true">Nền và chữ xem trước · 18K</p>
+          <p class="cap-demo ${esc(c.subtitle_style || "box")}" style="font-family:${fontMeta[2]};font-size:${Math.round(size * 0.4)}px" aria-hidden="true">Nền và chữ xem trước · 18K</p>
           <small class="cap-font-name">${esc(fontMeta[1])} · ${esc(fontMeta[3])}</small>
         </div>
         <div class="field" style="margin-top:10px">
@@ -97,33 +104,17 @@ export function renderTextTab(s) {
     <div class="sec"><div class="sec-title">Chữ hook (0–5s)</div>${toggle(s, "hook_text", "Hiện câu hook đầu video", "8 từ đầu của kịch bản, chữ vàng phía trên")}</div>`;
 }
 
+// Chỉ để nút mà server dựng được (CHOICES trong VcbAiAgent_AI/server/job_settings.py): nút lạ làm "Dựng video" báo lỗi.
 export function renderEffectsTab(s) {
   return `<div class="sec"><div class="sec-title">Chuyển cảnh giữa các phần</div><div class="opt-grid">
       ${opt(s, "transition", "cut", "Cắt thẳng", "nhịp nhanh")}
       ${opt(s, "transition", "dip", "Mờ qua đen", "fade đen 0,18s")}
-      ${opt(s, "transition", "fade", "Mờ hoà", "cross-fade 0,2s")}
-      ${opt(s, "transition", "slide", "Trượt ngang", "shot sau đẩy shot trước")}
-      ${opt(s, "transition", "zoom_in", "Zoom vào", "phóng dần rồi cắt")}
-      ${opt(s, "transition", "zoom_out", "Zoom ra", "thu dần rồi cắt")}
-      ${opt(s, "transition", "whip", "Whip pan", "lia máy mờ nhòe")}
-      ${opt(s, "transition", "flash", "Chớp sáng", "trắng chớp 0,08s")}</div></div>
-    <div class="sec"><div class="sec-title">Hiệu ứng trong cảnh</div><div class="opt-grid">
-      ${opt(s, "clip_fx", "none", "Không", "giữ nguyên")}
-      ${opt(s, "clip_fx", "ken_burns", "Ken Burns", "zoom chậm + pan")}
-      ${opt(s, "clip_fx", "slow_zoom", "Zoom chậm", "1.0 → 1.08")}
-      ${opt(s, "clip_fx", "shake", "Rung nhẹ", "vibe nhịp")}
-      ${opt(s, "clip_fx", "blur_vignette", "Mờ viền", "focus vào giữa")}
-      ${opt(s, "clip_fx", "glow", "Phát sáng", "highlight trang sức")}
-      ${opt(s, "clip_fx", "mirror", "Gương kép", "reflection nhẹ")}
-      ${opt(s, "clip_fx", "rgb_split", "Lệch RGB", "glitch digital")}</div>
-      <p class="hint" style="margin-top:6px">Áp cho mọi shot trong video (trừ outro). Có thể ghi đè từng shot ở timeline (lượt sau).</p></div>
+      ${opt(s, "transition", "fade", "Mờ hoà", "cross-fade 0,2s")}</div></div>
     <div class="sec"><div class="sec-title">Bộ lọc màu</div><div class="opt-grid">
       ${opt(s, "color", "none", "Gốc", "không chỉnh")}
       ${opt(s, "color", "warm", "Trang sức ấm", "vàng, đá ấm")}
       ${opt(s, "color", "cool", "Bạc lạnh", "bạc, đá xanh")}
-      ${opt(s, "color", "high_contrast", "Tương phản cao", "đậm · nổi khối")}
-      ${opt(s, "color", "soft_film", "Film mềm", "grain nhẹ")}
-      ${opt(s, "color", "bw", "Trắng đen", "cổ điển")}</div></div>
+      ${opt(s, "color", "soft_film", "Film mềm", "grain nhẹ")}</div></div>
     <div class="sec"><div class="sec-title">Logo thương hiệu</div>${s.job && s.job.lang !== "vi"
       ? `<p class="hint">Bản ${(s.job.lang || "").toUpperCase()} không hiện logo. Logo chỉ gắn trên bản tiếng Việt (cùng outro HuyK).</p>`
       : toggle(s, "logo", "Logo HuyK ở outro", "chỉ phủ khi clip outro chưa có logo · không gắn lên cảnh chế tác · chỉ bản tiếng Việt")}</div>`;

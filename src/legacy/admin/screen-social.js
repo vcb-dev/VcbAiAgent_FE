@@ -40,7 +40,7 @@ const skuOf = (r) => {
   return t;
 };
 const famOf = (r) => { const m = (r.title || "").match(/#a([1-5])(?![0-9a-z])/i); return m ? "A" + m[1] : ""; };
-const MKN = { vn: "Việt Nam", us: "Mỹ / quốc tế", jp: "Nhật Bản", th: "Thái Lan", id: "Indonesia", tw: "Đài Loan", es: "Tây Ban Nha", it: "Ý" };
+const MKN = { vn: "Việt Nam", us: "Mỹ / quốc tế", jp: "Nhật Bản", th: "Thái Lan", id: "Indonesia", tw: "Đài Loan", es: "Tây Ban Nha", it: "Ý", my: "Malaysia" };
 // SVG flags: Windows does not draw flag emoji
 const FLAG = {
   vn: '<rect width="30" height="20" fill="#DA251D"/><polygon fill="#FFFF00" points="15,4 16.4,8.1 20.7,8.1 17.2,10.7 18.5,14.9 15,12.3 11.5,14.9 12.8,10.7 9.3,8.1 13.6,8.1"/>',
@@ -49,6 +49,7 @@ const FLAG = {
   th: '<rect width="30" height="20" fill="#A51931"/><rect y="3.33" width="30" height="13.34" fill="#F4F5F8"/><rect y="6.67" width="30" height="6.66" fill="#2D2A4A"/>',
   id: '<rect width="30" height="20" fill="#fff"/><rect width="30" height="10" fill="#CE1126"/>',
   tw: '<rect width="30" height="20" fill="#FE0000"/><rect width="15" height="10" fill="#000095"/><circle cx="7.5" cy="5" r="2.6" fill="#fff"/>',
+  my: '<rect width="30" height="20" fill="#fff"/>' + [0, 2, 4, 6, 8, 10, 12].map((i) => `<rect y="${i * 20 / 14}" width="30" height="${20 / 14}" fill="#CC0001"/>`).join("") + '<rect width="15" height="11.4" fill="#010066"/><circle cx="6.5" cy="5.7" r="3.8" fill="#FFCC00"/><circle cx="7.6" cy="5.7" r="3.2" fill="#010066"/><circle cx="10" cy="5.7" r="1.9" fill="#FFCC00"/>',
   es: '<rect width="30" height="20" fill="#AA151B"/><rect y="5" width="30" height="10" fill="#F1BF00"/>',
   it: '<rect width="30" height="20" fill="#fff"/><rect width="10" height="20" fill="#009246"/><rect x="20" width="10" height="20" fill="#CE2B37"/>',
 };
@@ -237,7 +238,7 @@ function postEditor(mine) {
     <button class="btn icon sm" type="button" data-peclose aria-label="Đóng">✕</button></div>`;
 }
 
-const LANGS = { vi: "VN", en: "US", ja: "JP", th: "TH", es: "ES", id: "ID", zh: "TW", it: "IT" };
+const LANGS = { vi: "VN", en: "US", ja: "JP", th: "TH", es: "ES", id: "ID", zh: "TW", it: "IT", ms: "MY" };
 function exportsPicker(cur, d, ex) {
   const p = cur.plan;
   const head = `<div class="sq-day" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">Video đã xuất · chọn để lên lịch<div style="flex:1"></div>

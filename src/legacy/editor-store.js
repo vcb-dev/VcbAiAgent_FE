@@ -1,5 +1,6 @@
 // Central editor state + actions. Views subscribe and re-render on every change.
 import { api } from "./api-client.js";
+import { resizeAll, sizeOf } from "./sub-size.js";
 
 export const store = {
   boot: null, job: null, sel: { part: "p1", shot: 0 }, libTab: "script", inspTab: "voice", zoom: 1, busy: "",
@@ -93,18 +94,26 @@ function poll() {
 
 const TEXT_KEYS = new Set(["subtitles", "subtitle_style", "subtitle_size", "subtitle_font", "hook_text"]);
 
+let textTurn = 0;
+
 /** Kiểu chữ và bật/tắt phụ đề: lưu rồi đổi lớp chữ trên preview, không dựng lại video. */
 async function saveTextSettings(partial) {
   const job = store.job;
   if (!job) return;
-  const prev = { ...(job.settings || {}) };
+  const prev = { ...(job.settings || {}) }, prevPos = job.sub_pos;
+  const turn = ++textTurn;                             // bấm + liên tiếp: chỉ câu trả lời của lần bấm cuối được ghi vào
   job.settings = { ...prev, ...partial };
+  if ("subtitle_size" in partial) job.sub_pos = resizeAll(job.sub_pos, sizeOf(job.settings));
   emit();
   try {
     const next = await api.settings(job.id, partial);
-    if (store.job?.id === next.id) store.job.settings = { ...(store.job.settings || {}), ...(next.settings || {}) };
+    if (turn !== textTurn) return;
+    if (store.job?.id === next.id) {
+      store.job.settings = { ...(store.job.settings || {}), ...(next.settings || {}) };
+      if ("subtitle_size" in partial && next.sub_pos) store.job.sub_pos = next.sub_pos;
+    }
   } catch (err) {
-    if (store.job?.id === job.id) store.job.settings = prev;
+    if (store.job?.id === job.id && turn === textTurn) { store.job.settings = prev; store.job.sub_pos = prevPos; }
     toast(`Không lưu kiểu chữ: ${err.message}`);
   }
   emit();
@@ -183,7 +192,7 @@ export const actions = {
   },
   undo: () => run("Đang hoàn tác", () => api.undo(store.job.id)),
   source: (partId, role, craftStep, huykAction, craftOrigin) => run("Đang đổi cảnh source", () => api.setSource(store.job.id, partId, { role, craft_step: craftStep || null, huyk_action: huykAction || null, craft_origin: craftOrigin || null })),
-  renderHd: () => run("Đang render bản HD 720×1280", () => api.renderHd(store.job.id)),
+  renderHd: () => run("Đang render bản HD", () => api.renderHd(store.job.id)),
   split: (partId, shotIndex) => run("Đang tách shot", () => api.split(store.job.id, { part_id: partId, shot_index: shotIndex })),
   zoomMove: (partId, shotIndex, on) => run(on ? "Đang thêm chuyển động zoom" : "Đang bỏ chuyển động zoom", () => api.zoomMove(store.job.id, { part_id: partId, shot_index: shotIndex, on })),
   deleteShot: (partId, shotIndex) => run("Đang xoá shot", () => api.deleteShot(store.job.id, { part_id: partId, shot_index: shotIndex })),

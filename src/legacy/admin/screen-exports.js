@@ -4,8 +4,8 @@ import { api, appUrl, esc, swr, toast } from "./admin-api.js";
 import { money, isVi } from "../i18n.js";
 import * as DR from "./date-range.js";
 
-const LANG_TAG = { vi: "VN", en: "US", ja: "JP", es: "ES", th: "TH", id: "ID", zh: "TW" };
-const LANG_NAME = { vi: "Việt Nam", en: "Anh · Mỹ", ja: "Nhật Bản", es: "Tây Ban Nha", th: "Thái Lan", id: "Indonesia", zh: "Đài Loan" };
+const LANG_TAG = { vi: "VN", en: "US", ja: "JP", es: "ES", th: "TH", id: "ID", zh: "TW", ms: "MY" };
+const LANG_NAME = { vi: "Việt Nam", en: "Anh · Mỹ", ja: "Nhật Bản", es: "Tây Ban Nha", th: "Thái Lan", id: "Indonesia", zh: "Đài Loan", ms: "Malaysia" };
 const f = { q: "", fam: "", dr: DR.load("exports", "all"), lang: "" };
 let picked = null;
 let shown = 48;

@@ -1,5 +1,5 @@
 // Kho footage theo mã SP: chọn SKU rồi xếp công đoạn của đúng mã đó (không gộp mọi mã chung một cột).
-import { api, esc, media, thumbImg, toast } from "./admin-api.js";
+import { api, esc, media, thumbImg, toast, toastAction } from "./admin-api.js";
 import { hookBody, hookClick, hookCount, hookFiles, loadHook } from "./screen-hook.js";
 import { NAME_HELP, NAME_TYPES, buildName, nameHint, parseName } from "./kho-name.js";
 import { pickData as pickContent } from "./content-kho.js";
@@ -21,7 +21,7 @@ const batchIds = (id) => {
   if (id && !st.checked.has(id)) ids.push(id);
   return ids;
 };
-const LIBS = { product: "Sản phẩm", huyk: "HuyK", illus: "Minh hoạ AI", outro: "Outro" };
+const LIBS = { product: "Sản phẩm", huyk: "HuyK", illus: "Minh hoạ AI", outro: "Outro", cua_hang: "HuyK cửa hàng" };
 const KINDS = [{ key: "nhan", label: "Nhẫn" }, { key: "lac_tay", label: "Lắc tay" },
   { key: "bong_tai", label: "Bông tai" }, { key: "day_chuyen", label: "Dây chuyền" }];
 const STEP_VI = {
@@ -82,6 +82,7 @@ const clipOfPerson = (c, id) => {
 // Thêm file / link / thư mục khi không lọc sang người khác ("Tất cả người dùng" hoặc chính mình) — admin cũng vậy,
 // giống writingSelf ở Kho content. Lọc sang người khác thì chỉ xem: mục mới là của mình, sẽ không hiện trong bộ lọc đó.
 const watchingSelf = () => !st.watchUser || st.watchUser === (collectRef.viewer || {}).id;
+const isShop = () => st.kho === "footage" && st.lib === "cua_hang";   // mục HuyK cửa hàng: clip quay ở cửa hàng, chỉ để xem
 const isCollect = () => st.kho === "collect";
 const isTeam = () => st.kho === "team";
 const isHook = () => st.kho === "hook";
@@ -239,6 +240,7 @@ function linkTextHtml(c) {
   return '<span class="muted">Đang tải nội dung…</span>';
 }
 let extraFolders = [];
+let dayOff = new Set();      // "ngày|công đoạn" đã xóa riêng ở một ngày quay, của bảng đang mở
 const SKU_KIND = { N: "nhan", L: "lac_tay", B: "bong_tai", K: "day_chuyen", D: "day_chuyen", O: "bong_tai" };
 const skuKind = (sku) => SKU_KIND[String(sku || "").trim().charAt(0).toUpperCase()] || "khac";
 const skuLetter = (sku) => {
@@ -247,7 +249,7 @@ const skuLetter = (sku) => {
 };
 const AZ = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
 const readyRows = () => (covRef.rows || []).filter((r) => (r.clips || 0) > 0 || (r.sku && r.ready));
-const libOf = (c) => (c.library === "huyk" ? "huyk" : c.library === "outro" ? "outro" : c.library === "illus" ? "illus" : "product");
+const libOf = (c) => (c.library === "huyk" ? "huyk" : c.library === "outro" ? "outro" : c.library === "illus" ? "illus" : c.library === "cua_hang" ? "cua_hang" : "product");
 const readySkus = () => new Set(readyRows().map((r) => r.sku));
 const shownProduct = (c) => libOf(c) !== "product" || (c.product_set && readySkus().has(c.product_set))
   || (c.product_set && !(covRef.rows || []).length);
@@ -259,7 +261,7 @@ const clipOnBoard = (clip) => {
   return clip.product_set === st.sku && originOf(clip) === st.origin;
 };
 const catOf = (c) => c.category || (c.library === "broll" ? "product" : "khac");
-const gkey = (c) => (c.library === "illus" ? `topic:${c.topic || ""}` : c.huyk_kind === "talk" ? `talk:${c.huyk_stock || "Chung"}` : c.huyk_kind || "craft");
+const gkey = (c) => (c.library === "cua_hang" ? `shop:${c.step_label || "Khác"}` : c.library === "illus" ? `topic:${c.topic || ""}` : c.huyk_kind === "talk" ? `talk:${c.huyk_stock || "Chung"}` : c.huyk_kind || "craft");
 const MK = { vn: "VN", jp: "JP", eu: "EU", us: "US", th: "TH", id: "ID", tw: "TW", kr: "KR", cn: "CN" };
 const ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="14" r="6"/><path d="M9.5 6.5L12 4l2.5 2.5L12 9z"/></svg>';
 const dur = (c) => (c.usable ? (c.usable[1] - c.usable[0] + 0.05).toFixed(1) + "s" : "");
@@ -412,7 +414,7 @@ function groups(lib, cov) {
     by.get(key).push(c);
   });
   const name = (k, list) => (st.lib === "outro" ? (k === "huyk" ? "Outro HuyK · VN" : list[0].step_label || "Đợt quay")
-    : k.startsWith("talk:") ? `HuyK Talk · ${k.slice(5)}` : k.startsWith("topic:") ? k.slice(6) : { gesture: "HuyK ra hiệu · nhìn", machine: "Máy móc · xưởng", craft: "HuyK làm nghề" }[k] || k);
+    : k.startsWith("talk:") ? `HuyK Talk · ${k.slice(5)}` : k.startsWith("topic:") ? k.slice(6) : k.startsWith("shop:") ? k.slice(5) : { gesture: "HuyK ra hiệu · nhìn", machine: "Máy móc · xưởng", craft: "HuyK làm nghề" }[k] || k);
   return [...by.entries()].sort((a, b) => (a[0] === "huyk" ? -1 : b[0] === "huyk" ? 1 : a[0].localeCompare(b[0])))
     .map(([k, list]) => ({ key: k, label: name(k, list), sub: st.lib === "outro" && k === "huyk" ? "Tự ghép cuối mọi video" : "", n: list.length, thumb: list[0]?.thumb }));
 }
@@ -449,6 +451,7 @@ function clipsOf(lib) {
   return lib.filter((c) => inLib(c) && inGroup(c)
     && (st.lib === "product" ? true : !q || `${c.name} ${c.description_vi} ${c.step_label || ""} ${STEP_VI[c.craft_step] || ""} ${c.product_set || ""}`.toLowerCase().includes(q)));
 }
+const khoTab = () => (isShop() ? "shop" : st.kho);
 function header(lib, src) {
   const n = (k) => {
     if (k === "product") {
@@ -464,10 +467,11 @@ function header(lib, src) {
   const skuBrowse = !isCollect() && !isTeam() && !isHook() && st.lib === "product" && !st.origin;
   const khoSeg = `<div class="seg kho-switch" role="tablist" aria-label="Kho">${[
     ["footage", "Kho footage", ""],
+    ["shop", "HuyK cửa hàng", summaryRef.cua_hang ? String(summaryRef.cua_hang) : ""],
     ["collect", "Kho sưu tầm", String((collectRef.clips || []).length)],
     ["team", "Kho team", String((collectRef.teamClips || []).length)],
     ["hook", "Kho hook", String(hookCount())],
-  ].filter(([k]) => !(st.collectOnly && k === "footage")).map(([k, v, count]) => `<button type="button" role="tab" data-kho="${k}" aria-selected="${st.kho === k}">${v}${count !== "" ? `<span class="n">${count}</span>` : ""}</button>`).join("")}</div>`;
+  ].filter(([k]) => !(st.collectOnly && (k === "footage" || k === "shop"))).map(([k, v, count]) => `<button type="button" role="tab" data-kho="${k}" aria-selected="${khoTab() === k}">${v}${count !== "" ? `<span class="n">${count}</span>` : ""}</button>`).join("")}</div>`;
   // TẠM ẨN: thanh lọc "Sản phẩm / HuyK / Minh hoạ AI / Outro" (không cần nữa; kho luôn ở thư viện Sản phẩm).
   // const libSeg = isCollect() || isTeam() || isHook() ? "" : `<div class="kho-libs" role="tablist" aria-label="Kho footage">${Object.entries(LIBS).map(([k, v]) => `<button type="button" role="tab" data-lib="${k}" aria-selected="${st.lib === k}"><span>${v}</span><span class="n">${n(k)}</span></button>`).join("")}</div>`;
   const libSeg = "";
@@ -476,7 +480,7 @@ function header(lib, src) {
       <label>Người dùng<select id="f-person" class="in kho-pick" aria-label="Người dùng trong team"><option value="">${st.watchTeam ? `Mọi người trong ${esc(st.watchTeam)}` : "Tất cả người dùng"}</option>${peopleInScope().map((p) => `<option value="${esc(p.id)}" ${st.watchUser === p.id ? "selected" : ""}>${esc(p.name)}${p.id === (collectRef.viewer || {}).id ? " (tôi)" : ""}${p.team && !st.watchTeam ? ` · ${esc(p.team)}` : ""}</option>`).join("")}</select></label>
       <span class="muted small kho-admin-note">Kho dùng chung: ai cũng xem và dùng được; chỉ người lưu (và admin) sửa, xoá.</span>
     </div>` : "";
-  const tools = isHook() ? "" : isCollect() || isTeam()
+  const tools = isHook() ? "" : isCollect() || isTeam() || isShop()
     ? searchField()
     : `${skuBrowse ? "" : searchField()}<span class="muted small kho-scan-note" title="Phần mềm tự kiểm tra thư mục SOURCE mỗi 10 phút và quét file mới">${src.auto_paused_until ? `Tự quét tạm dừng đến ${src.auto_paused_until}` : "Tự quét · 10 phút"}</span>
     <button class="btn" id="src-scan" type="button" ${busy || !src.exists ? "disabled" : ""} title="${esc(src.source_dir || "")}">${scanLabel(lib, src)}</button>
@@ -490,7 +494,7 @@ function header(lib, src) {
 }
 function searchField() {
   const skuBrowse = !isCollect() && st.lib === "product" && !st.origin;
-  const ph = isCollect() ? "Tìm clip sưu tầm" : isTeam() ? "Tìm clip kho team" : skuBrowse ? "Tìm mã SP hoặc tên" : "Tìm clip, công đoạn";
+  const ph = isCollect() ? "Tìm clip sưu tầm" : isTeam() ? "Tìm clip kho team" : isShop() ? "Tìm clip ở cửa hàng" : skuBrowse ? "Tìm mã SP hoặc tên" : "Tìm clip, công đoạn";
   return `<label class="search${skuBrowse ? " fsearch" : ""}"${skuBrowse ? "" : ' style="width:240px"'}><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
       <span class="sr">Tìm footage</span><input id="f-q" type="search" placeholder="${ph}" value="${esc(st.q)}"></label>`;
 }
@@ -666,11 +670,11 @@ function linkCard(c) {
 }
 const clipTitle = (c) => {
   if (isCollect()) return c.description_vi || c.step_label || c.name;
-  if (st.lib === "outro") return c.step_label || c.name;
+  if (st.lib === "outro" || st.lib === "cua_hang") return c.step_label || c.name;
   const step = STEP_VI[c.craft_step] || (unsorted(c) ? (c.step_label || "Chưa xếp") : "");
   return step || c.description_vi || c.name;
 };
-const LB = (c) => (isCollect() || c?.library === "broll" ? "SƯU TẦM" : libOf(c) === "outro" || st.origin === "outro" ? "OUTRO" : libOf(c) === "huyk" || st.origin === "huyk" ? "HUYK"
+const LB = (c) => (isCollect() || c?.library === "broll" ? "SƯU TẦM" : libOf(c) === "cua_hang" ? "CỬA HÀNG" : libOf(c) === "outro" || st.origin === "outro" ? "OUTRO" : libOf(c) === "huyk" || st.origin === "huyk" ? "HUYK"
   : isFinished(c) || st.origin === "final" ? "HOÀN THIỆN" : originOf(c) === "huyk_sp" ? "HUYK CT" : originOf(c) === "tho" ? "THỢ" : isCraft(c) ? "CHẾ TÁC" : "SP");
 const moreRow = (shown, total) => (total > shown ? `<div class="pager fmore" style="justify-content:center"><span class="muted small">${shown}/${total} · kéo xuống để xem thêm</span></div>` : total > PAGE ? `<div class="pager" style="justify-content:center"><span class="muted small">Đã hiện hết ${total} clip</span></div>` : "");
 
@@ -805,13 +809,18 @@ function shootList(clips) {
 }
 /** Clip của hàng công đoạn trong lần quay đang xem (st.shootNow rỗng = tất cả). Chỉ lọc khi hiển thị. */
 const inShoot = (list) => (st.shootNow ? list.filter((c) => shootDate(c) === st.shootNow) : list);
+/** Các ngày mà hàng này đã bị "Xóa mục" và giờ không còn clip để hiện: xem một ngày thì tính ngày đó, xem Tất cả thì tính mọi ngày. */
+function offDays(row) {
+  if (row.label === "Chưa xếp" || inShoot(row.clips || []).length) return [];
+  return [...dayOff].filter((k) => k.slice(7) === row.label && (!st.shootNow || k.slice(0, 6) === st.shootNow)).map((k) => k.slice(0, 6));
+}
 function shootBar(shoots) {
   if (!shoots.length) return "";
   const chip = (val, label) => `<button type="button" class="pill" data-shoot="${esc(val)}" aria-pressed="${st.shootNow === val}">${esc(label)}</button>`;
   return `<div class="ftools fshoots"><span class="muted small">Lần quay:</span>
     ${chip("", "Tất cả")}
     ${shoots.map((g) => chip(g.date, `${g.date}${g.cams.size ? ` · ${[...g.cams].join(", ")}` : ""} · ${g.n} clip`)).join("")}
-    <span class="muted small">Mỗi video chỉ lấy source của 1 lần quay, không trộn.</span></div>`;
+    <span class="muted small">Khối Chế tác: mỗi công đoạn chỉ lấy clip của 1 ngày quay. Khối HuyK lấy theo công đoạn, mọi ngày.</span></div>`;
 }
 function stripHtml(row) {
   const list = inShoot(row.clips || []);
@@ -845,11 +854,14 @@ function craftBoard(lib) {
     <div class="fpick" id="f-picked" ${st.checked.size ? "" : "hidden"}>Đã chọn <b id="f-picked-n">${st.checked.size}</b> clip — kéo cả cụm sang công đoạn khác.
       <button type="button" class="btn sm" data-uncheck>Bỏ chọn</button></div>`;
   if (!rows.length) return `${tools}<div class="empty">Không có clip nguồn này.</div>`;
+  let no = 0;
   const body = rows.map((row) => {
+    const off = offDays(row).length > 0;          // vẫn nằm trong trang (ẩn) để Lưu / kéo thứ tự không làm mất công đoạn ở ngày khác
+    if (!off) no++;
     const editing = cm.kind === "edit" && Number(cm.idx) === Number(row.rawIdx) && cm.label === row.label;
     const deleting = cm.kind === "del" && Number(cm.idx) === Number(row.rawIdx) && cm.label === row.label;
     const locked = row.label === "Chưa xếp";
-    const pickedHere = locked ? 0 : row.clips.filter((c) => st.checked.has(c.id)).length;
+    const pickedHere = row.clips.filter((c) => st.checked.has(c.id)).length;
     const title = editing
       ? `<form id="f-step-form" class="fedit" data-step-kind="edit">
           <label class="sr-only" for="f-step-name">Tên công đoạn</label>
@@ -857,7 +869,7 @@ function craftBoard(lib) {
           ${cm.err ? `<p class="ferr">${esc(cm.err)}</p>` : ""}
         </form>`
       : `<span class="fstep-t"><b>${esc(row.label)}</b>
-          <span class="muted small">${inShoot(row.clips).length} clip${st.shootNow && inShoot(row.clips).length !== row.clips.length ? ` (cả mã ${row.clips.length})` : ""}${deleting ? " · clip sẽ chuyển về Chưa xếp" : ""}</span>
+          <span class="muted small">${inShoot(row.clips).length} clip${st.shootNow && inShoot(row.clips).length !== row.clips.length ? ` (cả mã ${row.clips.length})` : ""}${deleting ? (st.shootNow ? ` · xóa hẳn${cm.n ? ` ${cm.n} clip` : ""} ở ngày ${esc(st.shootNow)}, ngày khác giữ nguyên` : " · clip sẽ chuyển về Chưa xếp") : ""}</span>
           ${cm.err && deleting ? `<p class="ferr">${esc(cm.err)}</p>` : ""}
         </span>`;
     const act = deleting
@@ -868,17 +880,17 @@ function craftBoard(lib) {
            <button type="button" class="btn sm" data-step-cancel="1">Hủy</button>`
         : `<button type="button" class="btn sm" data-check-row="${esc(row.label)}" data-step-idx="${row.rawIdx}">${row.clips.length && row.clips.every((c) => st.checked.has(c.id)) ? "Bỏ chọn" : "Chọn hết"}</button>
            <button type="button" class="btn sm" data-step-edit="${esc(row.label)}" data-step-idx="${row.rawIdx}">Sửa</button>
-           ${pickedHere ? `<button type="button" class="btn sm pri" data-step-clips-del="${esc(row.label)}" data-step-idx="${row.rawIdx}" title="Clip đã chọn chuyển về Chưa xếp, bấm Lưu để giữ">Xóa ${pickedHere} clip đã chọn</button>` : ""}
+           ${pickedHere ? `<button type="button" class="btn sm pri" data-step-clips-del="${esc(row.label)}" data-step-idx="${row.rawIdx}" title="Xóa khỏi Kho footage, video sau không lấy nữa. File gốc vẫn còn trên R2">Xóa ${pickedHere} clip đã chọn</button>` : ""}
            ${locked ? "" : `<button type="button" class="btn sm" data-step-del="${esc(row.label)}" data-step-idx="${row.rawIdx}">Xóa mục</button>`}`;
     const handle = locked
       ? `<span class="fstep-handle is-off" aria-hidden="true"></span>`
       : `<span class="fstep-handle" data-step-handle="1" draggable="false" title="Giữ rồi kéo để đổi thứ tự" role="button" aria-label="Kéo đổi thứ tự ${esc(row.label)}">
           <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="3" y="3.5" width="10" height="1.7" rx=".6"/><rect x="3" y="7.15" width="10" height="1.7" rx=".6"/><rect x="3" y="10.8" width="10" height="1.7" rx=".6"/></svg>
         </span>`;
-    return `<section class="fstep" data-drop-step="${esc(row.drop)}" data-drop-idx="${row.rawIdx}" data-drop-label="${esc(row.label)}"${locked ? " data-step-locked=\"1\"" : ""}>
+    return `<section class="fstep" data-drop-step="${esc(row.drop)}" data-drop-idx="${row.rawIdx}" data-drop-label="${esc(row.label)}"${locked ? " data-step-locked=\"1\"" : ""}${off ? " hidden" : ""}>
       <div class="fstep-h">
         ${handle}
-        <span class="fstep-n">${row.idx}</span>
+        <span class="fstep-n">${no}</span>
         ${title}
         <span class="fstep-act">${act}</span>
       </div>
@@ -1025,7 +1037,7 @@ function preview(lib) {
     ${c.library === "collected" && !c._local ? collectedInfo(c) : `<div class="kv"><span class="muted">Mô tả</span><span>${esc(c.description_vi || "—")}</span>
       <span class="muted">Mã</span><span class="mono">${esc(c.product_set || "—")}</span>
       <span class="muted">Nguồn</span><span>${esc(originOf(c) === "huyk_sp" ? "HuyK chế tác" : originOf(c) === "tho" ? "Thợ xưởng" : (isCraft(c) ? "Chế tác" : LIBS[libOf(c)]))}</span>
-      <span class="muted">Công đoạn</span><span>${esc(STEP_VI[c.craft_step] || c.step_label || "Chưa xếp")}</span>
+      <span class="muted">${c.library === "cua_hang" ? "Nội dung" : "Công đoạn"}</span><span>${esc(STEP_VI[c.craft_step] || c.step_label || "Chưa xếp")}</span>
       <span class="muted">Dùng được</span><span class="mono">${(c.usable || []).join("–")}s</span></div>`}
     ${c.found ? foundInfo(c) : c.library === "collected" ? sourceInfo(c) : ""}</aside>`;
 }
@@ -1327,6 +1339,7 @@ export async function render(view, ctx) {
     if (st.lib === "huyk" || st.origin === "huyk") return "huyk";
     if (st.lib === "outro" || st.origin === "outro") return "outro";
     if (st.lib === "illus") return "illus";
+    if (isShop()) return "cua_hang";
     if (st.sku && st.origin && isCraftOrigin()) return `sku:${st.sku}:${st.origin}`;
     if (st.sku) return `sku:${st.sku}`;
     return "";
@@ -1335,7 +1348,7 @@ export async function render(view, ctx) {
     try {
       const key = viewKey();
       if (key === "collected") { if (!skipCollection) await loadCollection(); }
-      else if (key === "huyk" || key === "outro" || key === "illus") await pull(key, { library: key });
+      else if (key === "huyk" || key === "outro" || key === "illus" || key === "cua_hang") await pull(key, { library: key });
       else if (st.sku && st.origin && isCraftOrigin()) await pull(key, { sku: st.sku, origin: st.origin, limit: 800 });
       else if (st.sku) await pull(key, { sku: st.sku, limit: 800 });
     } catch { /* lưới vẫn vẽ từ coverage */ }
@@ -1343,7 +1356,9 @@ export async function render(view, ctx) {
     if (st.sku && (isCraftOrigin() || st.origin === "huyk")) {
       const scope = folderScope();
       const key = boardKey();
-      const fromApi = ((await api.emptyFolders(scope.sku, scope.origin).catch(() => ({ folders: [] }))).folders || [])
+      const kept = await api.emptyFolders(scope.sku, scope.origin).catch(() => ({ folders: [] }));
+      if (key === boardKey() && kept.removed_days) dayOff = new Set(kept.removed_days.map((d) => `${d.day}|${d.label}`));
+      const fromApi = (kept.folders || [])
         .map((f) => ({ idx: Number(f.idx) || 0, label: String(f.label || "").trim(), step: f.step || "" }))
         .filter((f) => f.label && f.label !== "Chưa xếp");
       let fromLs = [];
@@ -1370,6 +1385,7 @@ export async function render(view, ctx) {
     fn?.();
     const next = boardKey();
     extraFolders = folderMemo.get(next) || (next === prev ? extraFolders : []);
+    if (next !== prev) dayOff = new Set();
     st.dirty = dirtyAt.has(next);
     st.saving = false;
     const key = viewKey();
@@ -1414,10 +1430,12 @@ export async function render(view, ctx) {
   };
   const stepLabelsFromDom = () => [...el.querySelectorAll(".fsteps > section.fstep")].map((s) => s.dataset.dropLabel);
   const renumberSteps = () => {
+    let no = 0;
     el.querySelectorAll(".fsteps > section.fstep").forEach((sec, i) => {
       sec.dataset.dropIdx = String(i + 1);
       const n = sec.querySelector(".fstep-n");
-      if (n) n.textContent = String(i + 1);
+      if (!sec.hidden) no++;
+      if (n) n.textContent = String(no);
     });
   };
   const applyOrderFromDom = async (startOrder) => {
@@ -1507,6 +1525,52 @@ export async function render(view, ctx) {
       || (Number.isFinite(idx) && Number(r.rawIdx) === Number(idx) && r.label === label));
     return row ? row.clips : [];
   };
+  /** Mọi clip của công đoạn trong ngày đang xem, kể cả clip đang bị ô tìm / "Ẩn clip tĩnh" che. */
+  const dayStepClips = (label) => {
+    const all = st.origin === "huyk" ? lib.filter((c) => libOf(c) === "huyk") : skuClips(lib);
+    return inShoot(stepBoards(all).find((r) => r.label === label)?.clips || []);
+  };
+  const stepDays = (label, days) => days.map((day) => ({ ...folderScope(), day, label }));
+  /** Xóa hẳn khỏi Kho footage (file trên R2 giữ nguyên) rồi hiện toast có nút Hoàn tác. label: xóa cả công đoạn ở ngày đang xem. */
+  const removeFromKho = async (picked, label = "") => {
+    const at = boardKey();
+    const day = label ? st.shootNow : "";
+    const steps = label ? stepDays(label, [day]) : [];
+    const poolKey = viewKey();
+    try {
+      const r = await api.removeClips(picked.map((c) => c.id), false, steps);
+      const done = new Set(r.done || []);
+      const clips = picked.filter((c) => done.has(c.id));
+      for (const [key, arr] of pools) {
+        if (!arr.some((c) => done.has(c.id))) continue;
+        pools.set(key, arr.filter((c) => !done.has(c.id)));
+        poolDrop(key);
+      }
+      clips.forEach((c) => st.checked.delete(c.id));
+      if (label && at === boardKey()) dayOff.add(`${day}|${label}`);
+      const miss = picked.length - clips.length;
+      const msg = label ? `Đã xóa “${label}” ngày ${day}${clips.length ? ` · ${clips.length} clip` : ""}` : `Đã xóa ${clips.length} clip khỏi Kho footage`;
+      const undo = async () => {
+        try {
+          await api.removeClips(clips.map((c) => c.id), true, steps);
+          const have = new Set((pools.get(poolKey) || []).map((c) => c.id));
+          if (pools.has(poolKey)) pools.set(poolKey, [...pools.get(poolKey), ...clips.filter((c) => !have.has(c.id))]);
+          poolClearAll();
+          if (label && at === boardKey()) dayOff.delete(`${day}|${label}`);
+          toast(label ? `Đã đưa lại “${label}” ngày ${day}` : `Đã đưa lại ${clips.length} clip`);
+        } catch (err) {
+          toastAction(`Chưa đưa lại được: ${err.message}`, "Thử lại", undo);
+        }
+        lib = mergeLib();
+        paint();
+      };
+      toastAction(miss ? `${msg}, ${miss} clip không xóa được` : msg, "Hoàn tác", undo);
+    } catch (err) {
+      toast(`Chưa xóa được: ${err.message}`, true);
+    }
+    lib = mergeLib();
+    paint();
+  };
   const existingStep = (node) => {
     if (!node?.classList?.contains("fstep")) return null;
     const step = node.dataset.dropStep;
@@ -1566,6 +1630,17 @@ export async function render(view, ctx) {
     const name = String(cm.name || el.querySelector("#f-step-name")?.value || "").trim();
     if (!name) { st.composer = { ...cm, err: "Nhập tên công đoạn" }; paint(); return; }
     if (cm.kind === "add") {
+      const off = stepBoards(boardClips(lib)).find((r) => r.label.trim().toLowerCase() === name.toLowerCase() && offDays(r).length);
+      if (off) {                                  // công đoạn đã xóa ở ngày này: thêm lại = cho hiện lại
+        const days = offDays(off);
+        st.composer = null;
+        try {
+          await api.removeClips([], true, stepDays(off.label, days));
+          days.forEach((d) => dayOff.delete(`${d}|${off.label}`));
+        } catch (err) { toast(`Chưa thêm được: ${err.message}`, true); }
+        paint();
+        return;
+      }
       if (nameTaken(name)) { st.composer = { ...cm, name, err: "Đã có công đoạn này" }; paint(); return; }
       const used = stepBoards(boardClips(lib)).map((r) => Number(r.idx) || 0);
       const idx = Math.max(0, ...used, ...extraFolders.map((f) => Number(f.idx) || 0)) + 1;
@@ -1710,8 +1785,8 @@ export async function render(view, ctx) {
     const num = el.querySelector("#f-picked-n");
     if (bar) bar.hidden = !st.checked.size;
     if (num) num.textContent = String(st.checked.size);
-    // Mỗi công đoạn có clip được tick: hiện nút "Xóa N clip đã chọn" (nút "Xóa mục" vẫn là xóa cả công đoạn).
-    el.querySelectorAll(".fstep:not([data-step-locked])").forEach((sec) => {
+    // Mỗi công đoạn có clip được tick: hiện nút "Xóa N clip đã chọn" (xóa khỏi Kho footage; "Xóa mục" chỉ bỏ công đoạn).
+    el.querySelectorAll(".fstep").forEach((sec) => {
       const act = sec.querySelector(".fstep-act");
       const ref = act?.querySelector("[data-step-edit]");
       if (!act || !ref) return;
@@ -1724,7 +1799,7 @@ export async function render(view, ctx) {
         btn.className = "btn sm pri";
         btn.dataset.stepClipsDel = sec.dataset.dropLabel;
         btn.dataset.stepIdx = sec.dataset.dropIdx;
-        btn.title = "Clip đã chọn chuyển về Chưa xếp, bấm Lưu để giữ";
+        btn.title = "Xóa khỏi Kho footage, video sau không lấy nữa. File gốc vẫn còn trên R2";
         ref.after(btn);
       }
       btn.dataset.armed = "";
@@ -1751,6 +1826,7 @@ export async function render(view, ctx) {
       huyk: Number(snap.huyk || 0),
       outro: Number(snap.outro || 0),
       illus: Number(snap.illus || 0),
+      cua_hang: Number(snap.cua_hang || summaryRef.cua_hang || 0),
       collected: Number(summaryRef.collected || 0),
     };
     summaryRef = summary;
@@ -2522,11 +2598,13 @@ export async function render(view, ctx) {
       return;
     }
     if (t.dataset.kho) {
-      if (st.collectOnly && t.dataset.kho === "footage") return;
-      if (t.dataset.kho === st.kho) return;
-      const next = t.dataset.kho;
+      const tab = t.dataset.kho;
+      if (st.collectOnly && (tab === "footage" || tab === "shop")) return;
+      if (tab === khoTab()) return;
+      const next = tab === "shop" ? "footage" : tab;
       go(() => {
         st.kho = next;
+        st.lib = tab === "shop" ? "cua_hang" : "product";
         st.folder = ""; st.teamPath = []; st.folderEd = null; st.linkEd = null;
         st.sku = ""; st.origin = ""; st.group = ""; st.cat = ""; st.letter = ""; st.step = ""; st.q = ""; st.shown = 60;
         clearTicks();
@@ -2597,31 +2675,32 @@ export async function render(view, ctx) {
     }
     if (t.dataset.stepDel !== undefined) {
       if (t.dataset.stepDel === "Chưa xếp") return;
-      st.composer = { kind: "del", idx: Number(t.dataset.stepIdx), label: t.dataset.stepDel };
+      st.composer = { kind: "del", idx: Number(t.dataset.stepIdx), label: t.dataset.stepDel, n: st.shootNow ? dayStepClips(t.dataset.stepDel).length : 0 };
       st.boardErr = "";
       paint();
       return;
     }
     if (t.dataset.stepClipsDel !== undefined) {
       const label = t.dataset.stepClipsDel;
-      if (label === "Chưa xếp") return;
       const picked = folderClips(Number(t.dataset.stepIdx), label).filter((c) => st.checked.has(c.id));
       if (!picked.length) return;
       if (t.dataset.armed !== "1") { t.dataset.armed = "1"; t.textContent = `Chắc chắn xóa ${picked.length} clip?`; return; }
-      for (const c of picked) {
-        c.craft_step = "__unsorted";
-        c.step_label = "Chưa xếp";
-        c.step_index = 999;
-        st.checked.delete(c.id);
-      }
-      markDirty();
-      paint();
+      t.disabled = true;
+      t.textContent = "Đang xóa…";
+      await removeFromKho(picked);
       return;
     }
     if (t.dataset.stepDelOk !== undefined) {
       const label = t.dataset.stepDelOk;
       const idx = Number(t.dataset.stepIdx);
       if (label === "Chưa xếp") return;
+      if (st.shootNow) {                          // đang xem một ngày: chỉ xóa công đoạn của ngày đó, không đưa về Chưa xếp
+        t.disabled = true;
+        t.textContent = "Đang xóa…";
+        st.composer = null;
+        await removeFromKho(dayStepClips(label), label);
+        return;
+      }
       for (const c of folderClips(idx, label)) {
         c.craft_step = "__unsorted";
         c.step_label = "Chưa xếp";

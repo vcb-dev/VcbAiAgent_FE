@@ -4,6 +4,8 @@ import { actions, currentPart, currentShot, setUi, store } from "./editor-store.
 import { ICONS } from "./editor-icons.js";
 import { esc, media, money } from "./format-helpers.js";
 import { renderTextTab, renderEffectsTab } from "./library-option-tabs.js";
+import { showSize } from "./sub-drag.js";
+import { FS_MAX, FS_MIN } from "./sub-size.js";
 import { initScriptPanel, paintScriptAudio, scriptForm, syncSlotSeconds } from "./script-panel.js";
 
 const TABS = [["script", "Kịch bản"], ["text", "Văn bản"], ["effects", "Hiệu ứng"]];
@@ -143,6 +145,12 @@ function wireFootage(root) {
   }));
 }
 
+function applySetting(partial) {
+  store.draftSettings = { ...(store.draftSettings || {}), ...partial };
+  if (store.job && !store.busy) actions.settings(partial);
+  else setUi({ draftSettings: store.draftSettings });
+}
+
 export function renderLibrary(s) {
   if (!TABS.some(([id]) => id === s.libTab)) s.libTab = "script";
   document.querySelectorAll(".lib-tab").forEach((b) => b.classList.toggle("active", b.dataset.lib === s.libTab));
@@ -157,10 +165,16 @@ export function renderLibrary(s) {
     root.innerHTML = pages[s.libTab](s);
     root.querySelectorAll("[data-set]").forEach((el) => el.addEventListener(el.type === "range" || el.tagName === "SELECT" ? "change" : "click", () => {
       const value = el.type === "range" ? Number(el.value) : el.tagName === "SELECT" ? el.value : JSON.parse(el.dataset.value);
-      const partial = { [el.dataset.set]: value };
-      store.draftSettings = { ...(store.draftSettings || {}), ...partial };
-      if (store.job && !store.busy) actions.settings(partial);
-      else setUi({ draftSettings: store.draftSettings });
+      applySetting({ [el.dataset.set]: value });
     }));
+    const size = root.querySelector("#sub-size");
+    const setSize = (n) => {
+      const v = Math.min(Math.max(Math.round(Number(n)) || 0, FS_MIN), FS_MAX);
+      size.value = v;
+      applySetting({ subtitle_size: v });
+    };
+    size?.addEventListener("change", () => (size.value.trim() ? setSize(size.value) : showSize()));
+    root.querySelectorAll("[data-size-step]").forEach((b) => b.addEventListener("click", () => setSize(Number(size.value) + Number(b.dataset.sizeStep))));
+    showSize();
   }
 }
