@@ -1,6 +1,6 @@
 // Duyệt: Video (hàng chờ · xem · kiểm tra · duyệt/sửa/loại) và Gắn nhãn clip (AI đoán công đoạn, bấm Đúng / Loại).
 // Replaces the old "Hàng duyệt" + "Bàn duyệt G2" screens; #/g2/<job> links land here.
-import { api, appUrl, esc, media, swr, thumbImg, toast } from "./admin-api.js";
+import { api, appUrl, esc, jobActive, media, swr, thumbImg, toast } from "./admin-api.js";
 import { money } from "../i18n.js";
 
 const QUEUE = ["waiting_g2"];
@@ -222,7 +222,7 @@ export async function render(view, ctx) {
     }
   };
   document.addEventListener("keydown", onKey);
-  const timer = setInterval(() => { if (!document.hidden && el.getClientRects().length && tab === "video" && (job?.render.status === "rendering" || job?.lipsync?.status === "pending" || job?.web_pending || jobs.some((j) => ["rendering", "created"].includes(j.state)))) refresh(); }, 4000);
+  const timer = setInterval(() => { if (!document.hidden && el.getClientRects().length && tab === "video" && (job?.render.status === "rendering" || job?.lipsync?.status === "pending" || job?.web_pending || jobs.some(jobActive))) refresh(); }, 4000);
   ctx.setShow?.(() => refresh());
   ctx.setCleanup(() => { clearInterval(timer); document.removeEventListener("keydown", onKey); });
 }

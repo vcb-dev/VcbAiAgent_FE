@@ -10,6 +10,9 @@ export const topicName = (t) => (typeof t === "string" ? t : (t?.name ?? ""));
 export const topicsForFamily = (list, fam) =>
   (list || []).filter((t) => !fam || typeof t === "string" || !t.family || t.family === fam);
 
+/** Dự án còn việc đang chạy → cần hỏi lại. AI bản cũ chưa gửi `active` thì nhìn trạng thái như trước. */
+export const jobActive = (j) => j.active ?? ["rendering", "created"].includes(j.state);
+
 const SWR_PREFIX = "vcb-swr-";
 
 export function clearSwrCache() {

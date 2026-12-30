@@ -6,6 +6,7 @@
 import { api } from "./api-client.js";
 import { applyJob, store, settled } from "./editor-store.js";
 import { appUrl, esc } from "./format-helpers.js";
+import { pollWait } from "./poll-wait.js";
 
 const $ = (id) => document.getElementById(id);
 const PFC = { facebook: ["FB", "#1877F2"], instagram: ["IG", "#C13584"], tiktok: ["TT", "#E11D48"] };
@@ -57,13 +58,16 @@ function download(href) {
 }
 
 /** Follow the server: render progress, then the export / schedule / Telegram steps. */
-function follow() {
+function follow(wait = pollWait(1000), ms = 1000) {
   clearTimeout(X.timer);
   const id = store.job?.id;
   X.timer = setTimeout(async () => {
     if (!id || X.phase !== "working") return;
+    if (!$("export-menu")) { X.phase = "idle"; return; }      // đã rời Studio hẳn (hết phiên, đăng xuất)
+    let next = 1000;
     try {
       const st = await api.jobStatus(id);
+      wait.ok();
       X.st = st;
       const sh = st.ship || {};
       if (sh.state === "done") {
@@ -78,10 +82,14 @@ function follow() {
         X.phase = "error";
         X.msg = sh.error || st.error || "Lỗi không rõ";
       }
-    } catch { /* transient */ }
+    } catch (err) {                                            // transient: ask again later, slower each time
+      next = wait.fail(err);
+      if (wait.gone) { X.phase = "error"; X.msg = "Không còn tìm thấy dự án này trên máy chủ (có thể đã bị xoá)."; }
+    }
+    if (!$("export-menu")) return;
     paint();
-    if (X.phase === "working") follow();
-  }, 1000);
+    if (X.phase === "working") follow(wait, next);
+  }, ms);
 }
 
 async function go() {
