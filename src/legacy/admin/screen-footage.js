@@ -2877,6 +2877,10 @@ export async function render(view, ctx) {
   };
   let tick = 0;
   let linkPoll = false;
+  // Mỗi lần hỏi là tải lại cả danh sách kho (hơn 10 MB), nên giãn dần 5 giây → 5 phút khi không có link nào đổi
+  // trạng thái: một link kẹt ở "Đang đọc" không còn khiến mọi tab tải lại mãi. Có thay đổi thì quay về 5 giây.
+  const LINK_WAIT_MIN = 5000, LINK_WAIT_MAX = 300000;
+  let linkWait = LINK_WAIT_MIN, linkNext = 0, linkSeen = "";
   const pollLinks = async () => {             // link đang đọc ở nền: làm mới danh sách tới khi đọc xong
     linkPoll = true;
     const was = khoClip(st.picked);
@@ -2891,9 +2895,17 @@ export async function render(view, ctx) {
     } catch { /* lần sau thử lại */ } finally { linkPoll = false; }
   };
   const timer = setInterval(async () => {
+    if (document.hidden || !el.getClientRects().length) return;      // không ai xem trang này: không hỏi server
     tick += 1;
-    if ((isCollect() || isTeam()) && tick % 2 === 0 && !linkPoll
-      && [...(collectRef.clips || []), ...(collectRef.teamClips || []), ...(collectRef.pending || [])].some(linkReading)) pollLinks();
+    if ((isCollect() || isTeam()) && !linkPoll) {
+      const reading = [...(collectRef.clips || []), ...(collectRef.teamClips || []), ...(collectRef.pending || [])]
+        .filter(linkReading).map((c) => `${c.id}:${c.read_state}`).join();
+      if (reading !== linkSeen) { linkSeen = reading; linkWait = LINK_WAIT_MIN; linkNext = Date.now() + linkWait; }
+      if (reading && Date.now() >= linkNext) {
+        linkWait = Math.min(linkWait * 2, LINK_WAIT_MAX);
+        pollLinks().finally(() => { linkNext = Date.now() + linkWait; });
+      }
+    }
     if (src.state !== "scanning" && !wasBusy && tick % 4) return;
     if (src.state === "scanning") wasBusy = true;
     src = await api.sourceStatus().catch(() => src);
