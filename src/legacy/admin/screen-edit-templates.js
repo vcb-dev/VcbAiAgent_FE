@@ -313,8 +313,9 @@ export async function renderTemplates(host) {
     failed = '';
     skeleton();
     try {
-      response = await api.editTemplates({ page });
-      const got = await Promise.all(response.items.map((t) => api.editTemplate(t.id).catch(() => null)));
+      response = await api.editTemplates({ page, detail: 1 });
+      // BE kèm sẵn bản hiện tại (detail); BE bản cũ không kèm thì hỏi từng template
+      const got = await Promise.all(response.items.map((t) => ('detail' in t ? t.detail : api.editTemplate(t.id).catch(() => null))));
       response.items.forEach((t, i) => { if (got[i]) details.set(t.id, got[i]); });
     } catch (e) { failed = e.message || 'Không tải được template'; }
     paint();
