@@ -1,4 +1,5 @@
 // Shared app shell for the Studio (/) and the admin (/admin): icon rail, light/dark theme, nav badges.
+import { reportUnauthorized } from "../lib/session.js";
 import { LANGS, initI18n, lang, setLang } from "./i18n.js";
 import { appUrl } from "../lib/appUrl.js";
 
@@ -101,8 +102,12 @@ export function setActive(key) {
 }
 
 export async function refreshRailBadges() {
+  if (document.hidden) return null;                       // không ai xem tab này
   try {
-    const b = await (await fetch("/api/badges")).json();
+    const res = await fetch("/api/badges");
+    if (res.status === 401) reportUnauthorized();
+    if (!res.ok) return null;
+    const b = await res.json();
     const set = (id, n) => { const e = document.getElementById(id); if (e) { e.textContent = n ? String(n) : ""; e.dataset.n = String(n || 0); } };
     set("nb-review", b.g2);
     set("nb-more", b.g2);

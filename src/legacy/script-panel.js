@@ -1337,6 +1337,7 @@ export async function initScriptPanel(signal) {
   api.voiceStatus().then((vs) => { st.omni = vs.omni; st.hv = hvOf(vs); paintVoice(); }).catch(() => {});
   const poll = setInterval(async () => {
     if (signal?.aborted || st.hv?.voices?.length) return clearInterval(poll);
+    if (document.hidden || !location.hash.startsWith("#/studio")) return;   // không ai xem Studio
     await refreshVoices();
     if (st.hv?.voices?.length) clearInterval(poll);
   }, 5000);

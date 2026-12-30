@@ -252,7 +252,7 @@ export async function render(view, ctx) {
   }
   const onKey = (e) => { if (!el.getClientRects().length) return; /* screen kept alive but hidden */ if (e.key === "Escape" && picked) { picked = null; el.querySelector("#xview").innerHTML = ""; } };
   document.addEventListener("keydown", onKey);
-  const timer = setInterval(async () => { if (el.getClientRects().length && !picked && !selecting) { const d = await api.exports().catch(() => null); if (d && d.items.length !== data.items.length) { data = d; paint(); } } }, 15000);
+  const timer = setInterval(async () => { if (!document.hidden && el.getClientRects().length && !picked && !selecting) { const d = await api.exports().catch(() => null); if (d && d.items.length !== data.items.length) { data = d; paint(); } } }, 15000);
   ctx.setShow?.(async () => { if (picked || selecting) return; const d = await api.exports().catch(() => null); if (d && JSON.stringify(d.items.map((x) => x.name)) !== JSON.stringify(data.items.map((x) => x.name))) { data = d; paint(); } });
   ctx.setCleanup(() => { clearInterval(timer); clearTimeout(pollT); document.removeEventListener("keydown", onKey); });
 }

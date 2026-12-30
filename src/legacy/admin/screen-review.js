@@ -222,7 +222,7 @@ export async function render(view, ctx) {
     }
   };
   document.addEventListener("keydown", onKey);
-  const timer = setInterval(() => { if (el.getClientRects().length && tab === "video" && (job?.render.status === "rendering" || job?.lipsync?.status === "pending" || job?.web_pending || jobs.some((j) => ["rendering", "created"].includes(j.state)))) refresh(); }, 4000);
+  const timer = setInterval(() => { if (!document.hidden && el.getClientRects().length && tab === "video" && (job?.render.status === "rendering" || job?.lipsync?.status === "pending" || job?.web_pending || jobs.some((j) => ["rendering", "created"].includes(j.state)))) refresh(); }, 4000);
   ctx.setShow?.(() => refresh());
   ctx.setCleanup(() => { clearInterval(timer); document.removeEventListener("keydown", onKey); });
 }

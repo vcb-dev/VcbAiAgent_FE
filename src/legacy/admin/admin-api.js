@@ -1,4 +1,5 @@
 // API + small UI helpers shared by the admin screens. Reuses the Studio's fetch wrapper and formatters.
+import { reportUnauthorized } from "../../lib/session.js";
 import { api as studioApi } from "../api-client.js";
 import { appUrl, esc, fmtTime, media, money } from "../format-helpers.js";
 
@@ -54,10 +55,7 @@ async function call(path, options = {}) {
   const timer = setTimeout(() => ctrl.abort(), ms);
   try {
     const res = await fetch(path, { headers: { "Content-Type": "application/json" }, signal: ctrl.signal, ...rest });
-    if (res.status === 401 && !location.hash.startsWith("#/login")) {
-      const next = encodeURIComponent(location.hash.replace(/^#/, "") || "/studio");
-      location.hash = `#/login?next=${next}`;
-    }
+    if (res.status === 401) reportUnauthorized();
     if (!res.ok) {
       let detail = res.statusText;
       try { const body = await res.json(); detail = body.detail || body.message || detail; } catch { /* non-JSON body */ }
@@ -205,6 +203,7 @@ export const api = {
   collectionUpdate: (id, body) => call(`/api/v1/kho/media/items/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) }),
   collectionDelete: (id) => call(`/api/v1/kho/media/items/${encodeURIComponent(id)}`, { method: "DELETE" }),
   collectionLinksAdd: (body) => call("/api/v1/kho/media/links", { method: "POST", body: JSON.stringify(body) }),
+  collectionLinkStates: (ids) => call(`/api/v1/kho/media/links?${new URLSearchParams({ ids: ids.join(",") })}`),
   collectionLinkRead: (id) => call(`/api/v1/kho/media/links/${encodeURIComponent(id)}/read`, { method: "POST" }),
   collectionLinkText: (id) => call(`/api/v1/kho/media/links/${encodeURIComponent(id)}/text`),
   collectionSubmit: (id) => call(`/api/v1/kho/media/items/${encodeURIComponent(id)}/submit`, { method: "POST" }),

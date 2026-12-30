@@ -1,7 +1,9 @@
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { onUnauthorized } from "../../lib/session.js";
 
 const AuthContext = createContext(null);
 const AUTH_CACHE = "vcb-auth-user-v1";
+const RECHECK_MS = 30000;   // phiên còn mà API vẫn 401 (khoá dịch vụ ngoài hỏng): không hỏi lại liên tục
 
 function readCachedUser() {
   try {
@@ -54,6 +56,13 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     refresh();
+    let last = 0;
+    let busy = false;
+    return onUnauthorized(async () => {
+      if (busy || Date.now() - last < RECHECK_MS) return;
+      busy = true;
+      try { if (await refresh()) last = Date.now(); } finally { busy = false; }
+    });
   }, []);
 
   const value = useMemo(() => ({
