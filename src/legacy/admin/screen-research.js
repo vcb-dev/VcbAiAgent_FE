@@ -314,15 +314,24 @@ export async function render(view, ctx) {
   };
   const busyNow = () => Object.values(d.jobs || {}).some(working)
     || (v && [v.job, v.design_job, v.cmt_job].some(working));
+  let loadedAt = Date.now();
   const watch = () => {
     clearTimeout(poll);
     poll = setTimeout(async () => {
-      if (!el.getClientRects().length) { watch(); return; }        // screen kept alive but hidden
-      const wasBusy = busyNow();
-      // light poll (job steps); the full list (~1 MB) only when the data changed
+      if (document.hidden || !el.getClientRects().length) { watch(); return; }        // tab trình duyệt đang ẩn, hoặc đang ở màn khác
+      const wasBusy = busyNow(), before = d.jobs || {};
+      // mỗi 3 giây chỉ hỏi các bước đang chạy. Danh sách đầy đủ (nhiều MB) tải lại ngay khi việc người bấm vừa xong hoặc đã xong hết;
+      // còn đang crawl thì kênh nào xong dữ liệu cũng đổi, nên nhiều nhất mỗi phút tải lại một lần
       const pz = await api.researchPulse().catch(() => null);
-      if (!pz || pz.rev !== d.rev) d = await api.research().catch(() => d);
-      else d = { ...d, jobs: pz.jobs, queue: pz.queue };
+      if (pz) {
+        const jobs = pz.jobs || {}, rev = d.rev;
+        const done = Object.entries(before).some(([k, j]) => working(j) && j.kind !== "crawl" && !working(jobs[k]));
+        d = { ...d, jobs, queue: pz.queue };
+        if (pz.rev !== rev && (done || !Object.values(jobs).some(working) || Date.now() - loadedAt > 60000)) {
+          d = await api.research().catch(() => d);
+          loadedAt = Date.now();
+        }
+      }
       if (st.key || st.peek) await loadV();
       if (typing()) { watch(); return; }   // do not wipe what is being typed or close an open list
       paint();
