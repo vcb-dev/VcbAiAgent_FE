@@ -10,6 +10,7 @@
  *   FE  --(/api/v1/<domain>)-->  BE  <--> Postgres        (dữ liệu nghiệp vụ)
  *   FE  --(/api/v1/ai/*)-->      BE  --->  AI service     (tác vụ AI)
  */
+import { reportUnauthorized } from "./session";
 import { appUrl, apiCreds } from "./appUrl";
 
 const BASE = "/api/v1";
@@ -32,10 +33,7 @@ async function request(path, { method = "GET", body, query, headers = {} } = {})
     init.body = typeof body === "string" ? body : JSON.stringify(body);
   }
   const res = await fetch(appUrl(`${BASE}${path}${qs}`), init);
-  if (res.status === 401 && !location.hash.startsWith("#/login")) {
-    const next = encodeURIComponent(location.hash.replace(/^#/, "") || "/studio");
-    location.hash = `#/login?next=${next}`;
-  }
+  if (res.status === 401) reportUnauthorized();
   if (!res.ok) {
     let msg = res.statusText;
     try {

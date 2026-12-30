@@ -1,4 +1,5 @@
 // Thin fetch wrapper for the MVP FastAPI backend.
+import { reportUnauthorized } from "../lib/session.js";
 
 async function call(path, options = {}) {
   const { timeoutMs, signal: outerSignal, ...rest } = options;
@@ -13,10 +14,7 @@ async function call(path, options = {}) {
   }
   try {
     const res = await fetch(path, { headers: { "Content-Type": "application/json" }, signal: ctrl.signal, ...rest });
-    if (res.status === 401 && !location.hash.startsWith("#/login")) {
-      const next = encodeURIComponent(location.hash.replace(/^#/, "") || "/studio");
-      location.hash = `#/login?next=${next}`;
-    }
+    if (res.status === 401) reportUnauthorized();
     if (!res.ok) {
       let detail = res.statusText;
       try { detail = (await res.json()).detail || detail; } catch { /* non-JSON error body */ }
