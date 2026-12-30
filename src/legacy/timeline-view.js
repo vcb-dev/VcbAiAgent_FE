@@ -352,9 +352,10 @@ const crawlTimers = {};
 function followCrawl(jobId, partId) {
   const key = `${jobId}:${partId}`;
   clearInterval(crawlTimers[key]);
+  let fails = 0;
   crawlTimers[key] = setInterval(async () => {
     let s;
-    try { s = await api.a2CrawlState(jobId, partId); } catch { return; }
+    try { s = await api.a2CrawlState(jobId, partId); fails = 0; } catch { if (++fails >= 20) clearInterval(crawlTimers[key]); return; }
     const msg = document.getElementById("a2-crawl-msg");
     if (msg && openPid === partId && s?.msg) msg.textContent = s.msg;
     if (!s || s.state === "running") return;
@@ -372,9 +373,10 @@ let refillTimer = null;
 const weakCount = (job) => (job.parts || []).filter((p) => ["missing", "weak"].includes(p.a2?.footage?.status) && !p.choices).length;
 function followRefill(jobId) {
   clearInterval(refillTimer);
-  refillTimer = setInterval(async () => {
+  let fails = 0;
+  const mine = refillTimer = setInterval(async () => {
     let s;
-    try { s = await api.a2RefillState(jobId); } catch { return; }
+    try { s = await api.a2RefillState(jobId); fails = 0; } catch { if (++fails >= 20) clearInterval(mine); return; }
     const msg = document.getElementById("a2-refill-msg");
     if (msg && s?.msg) msg.textContent = s.msg;
     if (!s || s.state === "running") return;
