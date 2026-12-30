@@ -1,4 +1,5 @@
 // API + small UI helpers shared by the admin screens. Reuses the Studio's fetch wrapper and formatters.
+import { reportUnauthorized } from "../../lib/session.js";
 import { api as studioApi } from "../api-client.js";
 import { appUrl, esc, fmtTime, media, money } from "../format-helpers.js";
 
@@ -54,10 +55,7 @@ async function call(path, options = {}) {
   const timer = setTimeout(() => ctrl.abort(), ms);
   try {
     const res = await fetch(path, { headers: { "Content-Type": "application/json" }, signal: ctrl.signal, ...rest });
-    if (res.status === 401 && !location.hash.startsWith("#/login")) {
-      const next = encodeURIComponent(location.hash.replace(/^#/, "") || "/studio");
-      location.hash = `#/login?next=${next}`;
-    }
+    if (res.status === 401) reportUnauthorized();
     if (!res.ok) {
       let detail = res.statusText;
       try { const body = await res.json(); detail = body.detail || body.message || detail; } catch { /* non-JSON body */ }

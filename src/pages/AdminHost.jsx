@@ -195,6 +195,15 @@ export default function AdminHost() {
     return () => clearTimeout(t);
   }, []);
 
+  // Rời khu quản trị hẳn (hết phiên, đăng xuất): dừng timer của mọi màn đang giữ
+  useEffect(() => {
+    const { alive } = state.current;
+    return () => {
+      alive.forEach((entry) => { try { entry.cleanup?.(); } catch { /* màn chưa dựng xong */ } });
+      alive.clear();
+    };
+  }, []);
+
   useEffect(() => {
     const view = viewRef.current;
     const bar = barRef.current;
