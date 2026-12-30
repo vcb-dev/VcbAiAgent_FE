@@ -443,7 +443,7 @@ export async function render(view, ctx) {
   const refresh = async () => { s = await api.aiSettings(); paint(); };
   api.system().then((x) => { sy = x; if (sec === "system") paint(); }).catch(() => {});
   api.voiceStatus().then((v) => { omni = v.omni || {}; mm = v.voice || v.minimax; paint(); }).catch(() => {});
-  const t = setInterval(() => { if (sec === "voice" && !omni.ready) api.voiceStatus().then((v) => { omni = v.omni || {}; mm = v.voice || v.minimax; paint(); }).catch(() => {}); }, 8000);
+  const t = setInterval(() => { if (!document.hidden && el.getClientRects().length && sec === "voice" && !omni.ready) api.voiceStatus().then((v) => { omni = v.omni || {}; mm = v.voice || v.minimax; paint(); }).catch(() => {}); }, 8000);
   ctx.setCleanup(() => { clearInterval(t); clearTimeout(syncT); });
   ctx.setUpdate?.(async (params) => {
     if (!params[0] || !SECS[params[0]]) return false;

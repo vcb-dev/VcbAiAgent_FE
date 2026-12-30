@@ -2877,15 +2877,25 @@ export async function render(view, ctx) {
   };
   let tick = 0;
   let linkPoll = false;
-  // Mỗi lần hỏi là tải lại cả danh sách kho (hơn 10 MB), nên giãn dần 5 giây → 5 phút khi không có link nào đổi
-  // trạng thái: một link kẹt ở "Đang đọc" không còn khiến mọi tab tải lại mãi. Có thay đổi thì quay về 5 giây.
+  // Chỉ hỏi các link đang đọc, không tải lại cả danh sách kho (hơn 10 MB). Giãn dần 5 giây → 5 phút khi không link
+  // nào đổi trạng thái, có thay đổi thì quay về 5 giây.
   const LINK_WAIT_MIN = 5000, LINK_WAIT_MAX = 300000;
   let linkWait = LINK_WAIT_MIN, linkNext = 0, linkSeen = "";
+  const refreshReading = async () => {
+    const ids = [...new Set([...(collectRef.clips || []), ...(collectRef.teamClips || []), ...(collectRef.pending || [])]
+      .filter((c) => linkReading(c) && !c._local).map((c) => c.id))].slice(0, 100);
+    if (!ids.length) return;
+    const got = new Map((await api.collectionLinkStates(ids)).clips.map((c) => [c.id, c]));
+    const asked = new Set(ids);                 // hỏi mà không thấy: link đã bị xoá
+    const swap = (arr) => (arr || []).filter((c) => !asked.has(c.id) || got.has(c.id)).map((c) => (got.has(c.id) ? { ...c, ...got.get(c.id) } : c));
+    collectRef = { ...collectRef, clips: swap(collectRef.clips), teamClips: swap(collectRef.teamClips), pending: swap(collectRef.pending) };
+    pools.set("collected", collectRef.clips.filter((c) => !isLink(c) || c.media_ready));
+  };
   const pollLinks = async () => {             // link đang đọc ở nền: làm mới danh sách tới khi đọc xong
     linkPoll = true;
     const was = khoClip(st.picked);
     try {
-      applyCollection(await api.collection());
+      await refreshReading();
       if (!isCollect() && !isTeam()) return;
       paintList();
       const now = khoClip(st.picked);

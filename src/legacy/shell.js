@@ -102,6 +102,7 @@ export function setActive(key) {
 }
 
 export async function refreshRailBadges() {
+  if (document.hidden) return null;                       // không ai xem tab này
   try {
     const res = await fetch("/api/badges");
     if (res.status === 401) reportUnauthorized();

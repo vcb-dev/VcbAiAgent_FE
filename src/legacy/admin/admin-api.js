@@ -203,6 +203,7 @@ export const api = {
   collectionUpdate: (id, body) => call(`/api/v1/kho/media/items/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) }),
   collectionDelete: (id) => call(`/api/v1/kho/media/items/${encodeURIComponent(id)}`, { method: "DELETE" }),
   collectionLinksAdd: (body) => call("/api/v1/kho/media/links", { method: "POST", body: JSON.stringify(body) }),
+  collectionLinkStates: (ids) => call(`/api/v1/kho/media/links?${new URLSearchParams({ ids: ids.join(",") })}`),
   collectionLinkRead: (id) => call(`/api/v1/kho/media/links/${encodeURIComponent(id)}/read`, { method: "POST" }),
   collectionLinkText: (id) => call(`/api/v1/kho/media/links/${encodeURIComponent(id)}/text`),
   collectionSubmit: (id) => call(`/api/v1/kho/media/items/${encodeURIComponent(id)}/submit`, { method: "POST" }),

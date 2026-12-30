@@ -855,7 +855,7 @@ export async function render(view, ctx) {
     } catch (err) { toast(err.message, true); b.disabled = false; }
   });
 
-  const timer = setInterval(() => { if (el.getClientRects().length && !drawer && (jobs.some((j) => ["rendering", "created"].includes(j.state)) || auto.running.length)) reload(); }, 4000);
+  const timer = setInterval(() => { if (!document.hidden && el.getClientRects().length && !drawer && (jobs.some((j) => ["rendering", "created"].includes(j.state)) || auto.running.length)) reload(); }, 4000);
   ctx.setCleanup(() => clearInterval(timer));
   ctx.setShow?.(() => { if (!drawer) reload(); });            // back on this tab: fresh numbers, no reload flash
 }
