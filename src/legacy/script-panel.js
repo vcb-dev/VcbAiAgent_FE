@@ -466,7 +466,11 @@ const BLOCK_SLOT = {
   hook_visual: { from: "hook" },
   content_illustration: { from: "illustration" },
   stock: { from: "stock" },
+  shop: { from: "shop" },
+  split: { from: "split" },
 };
+// Khối 1/2 và HuyK cửa hàng (half_split.py ở server): giây cố định; các khối khác trong template đó chia phần còn lại theo tỉ lệ.
+const HALF_SEC = { shop: 1.5, split: 3 };
 
 function selectedTemplate() {
   const id = $("template-select")?.value;
@@ -488,7 +492,7 @@ const A5_KHUON_TEN = { hoi_dap: "Hỏi–đáp", chuyen_khach: "Chuyện khách"
   van_hoa: "Thương hiệu / văn hoá", boc_phot: "Thử thật giả" };
 // Nhãn khuôn A5 cuối dòng thông tin bài: pickContent lẫn applyLang (ghi lại dòng này khi có lời theo ngôn ngữ) đều gắn.
 const a5MetaTail = (c) => (c.family === "A5" && A5_KHUON_TEN[a5Khuon(c)] ? ` · khuôn ${A5_KHUON_TEN[a5Khuon(c)]}` : "");
-const PRODUCT_BLOCKS = new Set(["product_hero", "product_final", "craft"]);
+const PRODUCT_BLOCKS = new Set(["product_hero", "product_final", "craft", "split"]);
 const needsProduct = (t) => (t?.sequence || []).some((b) => PRODUCT_BLOCKS.has(b.role));   // e.g. A1 · Sản phẩm độc đáo
 function lineOf() {
   const tpl = selectedTemplate();
@@ -497,7 +501,7 @@ function lineOf() {
 }
 
 const BLOCK_NAME = { hook: "Hook", huyk_talk: "HuyK", content_illustration: "Minh hoạ", outro: "Outro", craft: "Chế tác",
-  product_hero: "Sản phẩm", product_final: "Hoàn thiện" };
+  product_hero: "Sản phẩm", product_final: "Hoàn thiện", shop: "HuyK cửa hàng", split: "1/2" };
 
 function paintA1(root, tpl) {
   const seq = tpl.sequence || [];
@@ -516,9 +520,15 @@ function paintA1(root, tpl) {
   }).join("")}`;
 }
 
+/** Template 1/2 không có cảnh chế tác thì không hỏi nguồn chế tác. */
+const needsOrigin = (slots) => !(slots || []).some((s) => HALF_SEC[s.from]) || slots.some((s) => s.from === "craft");
+
 function slotsFromTemplate(seq) {
+  const half = (seq || []).some((b) => HALF_SEC[b.role]);
   return (seq || []).map((b) => {
     const base = BLOCK_SLOT[b.role] || { from: "stock" };
+    if (HALF_SEC[b.role]) return { ...base, manualSec: Number(b.sec) || HALF_SEC[b.role] };
+    if (half) return { ...base, weight: Number(b.sec) || 0, shots: Number(b.shots) || 0 };
     return { ...base };      // không còn "giây / công đoạn": thời lượng ô chia theo voice, công đoạn chia theo quy tắc A4 (server)
   });
 }
@@ -541,6 +551,8 @@ function withSlotIndex(slots) {
     if (s.from === "hook") return { ...s, role: "Hook", seconds: s.seconds || 3 };
     if (s.from === "illustration") return { ...s, role: "Minh hoạ", seconds: s.seconds || 3 };
     if (s.from === "stock") return { ...s, role: "Stock", seconds: s.seconds || 3 };
+    if (s.from === "shop") return { ...s, role: "HuyK cửa hàng", seconds: s.seconds || HALF_SEC.shop };
+    if (s.from === "split") return { ...s, role: "1/2", seconds: s.seconds || HALF_SEC.split };
     return { ...s, role: "Outro", seconds: s.seconds || 4 };
   });
 }
@@ -653,7 +665,8 @@ function craftStepSecs() {
     .map((b) => { const sec = Number(b.sec) || legacy(b.step_sec) || legacy(t.craft_step_sec); return sec ? Math.max(sec, 0.5) : 0; });
 }
 
-/** Giây từng ô, cùng công thức với server (_a4_slot_durations): ô gõ tay giữ số đã gõ, mọi ô còn lại (kể cả sản phẩm) chia đều.
+/** Giây từng ô, cùng công thức với server (_a4_slot_durations): ô gõ tay giữ số đã gõ, mọi ô còn lại (kể cả sản phẩm) chia đều,
+ *  hoặc theo tỉ lệ của template 1/2 (weight).
  *  Outro không tính: clip outro ghép nguyên vào cuối video, không ăn vào voice. */
 function applySlotSeconds(draft) {
   if (!draft?.slots?.length) return draft;
@@ -676,7 +689,8 @@ function applySlotSeconds(draft) {
     left = Math.max(0, r2(left - manual.reduce((sum, s) => sum + secs.get(s), 0)));
   }
   flex.forEach((s, k) => {
-    const sec = Math.max(0.5, r2(left / (flex.length - k)));
+    const weight = (x) => Number(x.weight) || 1;
+    const sec = Math.max(0.5, r2((left * weight(s)) / flex.slice(k).reduce((sum, x) => sum + weight(x), 0)));
     secs.set(s, sec);
     left = Math.max(0, r2(left - sec));
   });
@@ -708,7 +722,7 @@ function seedCraft(slots, p, prev, origin) {
 }
 
 function templateKey(t) {
-  return `${t.id}|${(t.sequence || []).map((b) => `${b.role}:${b.sec || ""}:${b.step_sec || ""}`).join(",")}`;
+  return `${t.id}|${(t.sequence || []).map((b) => `${b.role}:${b.sec || ""}:${b.step_sec || ""}${b.shots ? `:${b.shots}` : ""}`).join(",")}`;
 }
 
 function ensureA4() {
@@ -742,6 +756,7 @@ function a4Role(slot) {
   if (slot.from === "huyk") return "huyk_talk";
   if (slot.from === "craft") return "craft";
   if (slot.from === "hook") return "hook";
+  if (slot.from === "shop" || slot.from === "split") return slot.from;
   if (slot.from === "illustration" || slot.from === "stock") return "content_illustration";
   return "outro";
 }
@@ -824,7 +839,8 @@ function a4Payload() {
   if (!draft) return null;
   const slots = withSlotIndex(draft.slots).filter((s) => st.lang === "vi" || s.from !== "outro");
   return {
-    slots: slots.map((s) => ({ kind: s.from, variant: s.variant || null, seconds: s.seconds, manual: Number(s.manualSec) > 0, at: s.at ?? null })),
+    slots: slots.map((s) => ({ kind: s.from, variant: s.variant || null, seconds: s.seconds, manual: Number(s.manualSec) > 0, at: s.at ?? null,
+      ...(s.weight ? { weight: s.weight } : {}), ...(s.shots ? { shots: s.shots } : {}) })),
     craft: (draft.craft || []).filter(Boolean).map((c) => ({ step: c.step, name: c.name, at: c.at, origin: c.origin || null, sequential: !!c.sequential })),
     huyk: [],
     craft_origin: draft.craftOrigin && draft.craftOrigin !== "legacy" ? draft.craftOrigin : null,
@@ -847,7 +863,7 @@ function paintA4() {
     return;
   }
   const slots = withSlotIndex(draft.slots);
-  const warehouses = warehouseKeys(p);
+  const warehouses = needsOrigin(slots) ? warehouseKeys(p) : [];
   // Chỉ coi là đã có nguồn khi user thực sự bấm chọn (craftOriginPicked=true) và origin còn hợp lệ
   // trong danh sách kho hiện tại. Tránh trường hợp craftOrigin còn giá trị cache từ SKU/template trước.
   const hasOrigin = draft.craftOriginPicked && draft.craftOrigin && warehouses.includes(draft.craftOrigin);
@@ -868,6 +884,8 @@ function paintA4() {
       const secBox = s.from === "outro" ? `<span class="muted" title="Clip outro ghép nguyên vào cuối video, không tính vào voice">cuối video</span>` : `<input class="a4-sec" type="number" min="1" max="90" step="0.5" data-a4="sec" data-i="${i}" value="${Math.round((Number(s.seconds) || 1) * 10) / 10}" title="Giây · sửa ô này thì các ô khác chia đều lại; xoá trống để chia đều" aria-label="Giây ô ${i + 1}">`;
       let src = `<b class="ell">${esc(s.from === "product" ? name : s.role)}</b>`;
       if (s.from === "product") src = `<b class="ell">${esc(name)}</b>`;
+      if (s.from === "shop") src = `<span class="muted">Tự bốc trong mục HuyK cửa hàng</span>`;
+      if (s.from === "split") src = `<span class="muted">Trên: HuyK cửa hàng · Dưới: ${esc(name)}</span>`;
       if (s.from === "craft" && !p) {
         src = `<span class="muted">Chọn mã sản phẩm</span>`;
       } else if (s.from === "craft" && needOrigin) {
@@ -1297,7 +1315,7 @@ export async function initScriptPanel(signal) {
     if (!picked) { toast("Chọn template trước khi dựng"); return; }
     const line = lineOf();
     const prod = productOf();
-    if (line === "A4" && warehouseKeys(prod).length && !st.a4?.craftOrigin) { toast("Chọn HuyK chế tác hoặc Thợ xưởng trước"); return; }
+    if (line === "A4" && needsOrigin(st.a4?.slots) && warehouseKeys(prod).length && !st.a4?.craftOrigin) { toast("Chọn HuyK chế tác hoặc Thợ xưởng trước"); return; }
     if (line === "A1" && needsProduct(selectedTemplate()) && !prod) { toast("Template này cần gắn mã sản phẩm có footage"); return; }
     const voiceId = $("omni-voice")?.value || "";
     actions.build({ script: $("script-input").value, sku: $("product-select").value,

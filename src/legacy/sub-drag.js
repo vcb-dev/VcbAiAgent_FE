@@ -4,9 +4,11 @@
 import { api } from "./api-client.js";
 import { store, toast } from "./editor-store.js";
 import { SUBTITLE_FONTS } from "./library-option-tabs.js";
-import { FS_MAX, FS_MIN, offsetAt, sizeOf } from "./sub-size.js";
+import { isLive } from "./live-cut.js";
+import { FS_MAX, FS_MIN, midAt, offsetAt, sizeOf } from "./sub-size.js";
 
 const X0 = 360, Y0 = 1280 - 150;
+const MID_Y = 640, MID_CLY = [90, 1190], MID_W = 640, MID_SIZE = 1.2, MID_PAD = 10;   // chữ giữa khung chia đôi, đúng như _mid_style ở server
 const CLX = [90, 630], CLY = [180, 1250];
 const SUB_STYLES = ["box", "white", "yellow", "gold", "outline", "stroke_yellow", "shadow", "plain", "ink", "kenh"];
 const SNAP_PX = 6;   // cách tâm khung chừng này px trên màn hình thì hút vào giữa
@@ -16,8 +18,7 @@ const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
 // A4 (giống a4_video_rules.applies ở server): tuyến A4 hoặc template A4. Trước đây chỉ xét template_id bắt đầu bằng "A4",
 // nên template tự đặt tên (vd "temp Việt") tuy là tuyến A4 vẫn bị coi là không-A4 → preview không hiện phụ đề (server đã
 // không cháy phụ đề vào bản nháp A4 vì chờ lớp kéo này). Nay xét cả family / a4_line của job.
-const isA4 = () => {
-  const j = store.job;
+export const isA4 = (j = store.job) => {
   if (!j) return false;
   if (j.a4_line) return true;
   const fam = j.content?.family || j.family;
@@ -25,7 +26,12 @@ const isA4 = () => {
   const tid = (j.template_id || "").toUpperCase();
   return tid === "A4" || tid.startsWith("A4");
 };
-const baseFs = () => sizeOf(store.job?.settings);
+let mid = false;                                       // dòng đang hiện nằm trong đoạn chia đôi
+// Chưa chọn cỡ thì chữ giữa khung to hơn phụ đề thường; đã chọn số thì đúng số đó (_mid_size ở server).
+const baseFs = () => {
+  const s = store.job?.settings, px = sizeOf(s);
+  return mid && typeof s?.subtitle_size !== "number" ? Math.round(px * MID_SIZE) : px;
+};
 const fontOf = () => SUBTITLE_FONTS.find(([id]) => id === (store.job?.settings?.subtitle_font || "be-vietnam-pro")) || SUBTITLE_FONTS[0];
 
 function cueAt(t) {
@@ -52,8 +58,9 @@ export function syncSubDrag() {
   if (!wrap || !v) return;
   let h = document.getElementById("sub-drag");
   const cue = cueAt(v.currentTime || 0);
+  if (!dragging) mid = !!midAt(v.currentTime || 0);
   const subsOn = store.job?.settings?.subtitles !== false;
-  const show = isA4() && subsOn && store.job?.render?.status === "done" && (cue || dragging);
+  const show = isA4() && subsOn && (store.job?.render?.status === "done" || isLive()) && (cue || dragging);
   if (!show) { if (h) h.style.display = "none"; return; }
   if (!h) {
     h = document.createElement("div");
@@ -67,6 +74,7 @@ export function syncSubDrag() {
   const style = store.job?.settings?.subtitle_style || "box";
   h.classList.remove(...SUB_STYLES);
   h.classList.add(SUB_STYLES.includes(style) ? style : "box");
+  h.classList.toggle("mid", mid);
   h.style.fontFamily = fontOf()[2];
   h.style.display = "";
   if (!dragging && cue) {
@@ -77,15 +85,16 @@ export function syncSubDrag() {
 
 function place(h, off, wrap, keepWidth = false) {
   const rx = clamp(X0 + off.dx, CLX[0], CLX[1]);
-  const ry = clamp(Y0 + off.dy, CLY[0], CLY[1]);
+  const ry = mid ? clamp(MID_Y + off.dy, MID_CLY[0], MID_CLY[1]) : clamp(Y0 + off.dy, CLY[0], CLY[1]);
+  const pad = mid ? MID_PAD : PAD;
   const u = wrap.clientHeight / 1280;                  // px màn hình cho 1 px của khung video
   const size = off.fs || baseFs();
   h.style.left = (rx / 720 * 100) + "%";
-  h.style.top = ((ry + PAD) / 1280 * 100) + "%";       // server neo đáy CHỮ, nền thò ra thêm PAD
-  h.style.padding = PAD * u + "px";
+  h.style.top = ((mid ? ry : ry + PAD) / 1280 * 100) + "%";       // server neo đáy CHỮ, nền thò ra thêm PAD
+  h.style.padding = pad * u + "px";
   h.style.fontSize = size * fontOf()[4] * u + "px";
   h.style.lineHeight = size * u + "px";
-  h.style.maxWidth = (off.w || W_AUTO) * u + "px";
+  h.style.maxWidth = (off.w || (mid ? MID_W : W_AUTO)) * u + "px";
   h.style.width = keepWidth ? h.style.maxWidth : "max-content";
   if (keepWidth) return;
   const range = document.createRange();                // ôm sát dòng dài nhất, như nền chữ trong video
@@ -127,9 +136,10 @@ function remember(at, box) {
 }
 
 function wireDrag(h, wrap, v) {
-  let sx = 0, sy = 0, mid = { x: 0, y: 0 }, base = { dx: 0, dy: 0, w: 0, fs: 0 }, mode = "move";
+  let sx = 0, sy = 0, c0 = { x: 0, y: 0 }, base = { dx: 0, dy: 0, w: 0, fs: 0 }, mode = "move";
   const minDx = Math.max(CLX[0] - X0, -400), maxDx = Math.min(CLX[1] - X0, 400);
-  const minDy = Math.max(CLY[0] - Y0, -900), maxDy = Math.min(CLY[1] - Y0, 900);
+  const minDy = () => (mid ? MID_CLY[0] - MID_Y : Math.max(CLY[0] - Y0, -900));
+  const maxDy = () => (mid ? MID_CLY[1] - MID_Y : Math.min(CLY[1] - Y0, 900));
   h.addEventListener("pointerdown", (e) => {
     e.preventDefault();
     e.stopPropagation();
@@ -143,13 +153,17 @@ function wireDrag(h, wrap, v) {
     if (!v.paused) v.pause();
     try { h.setPointerCapture(e.pointerId); } catch { /* ignore */ }
     sx = e.clientX; sy = e.clientY;
-    base = offsetAt(cue.start);
+    const span = midAt(v.currentTime || 0), at = Number(cue.start) || 0;
+    mid = !!span;
+    // Dòng chữ vắt qua mép đoạn chia đôi: kéo nửa nào thì chỉ nhớ cho nửa đó.
+    const from = !!midAt(at) === mid ? at : span ? span.start : Number((store.job.parts.find((p) => p.start > at + 0.05 && p.role !== "split") || {}).start) || at;
+    base = offsetAt(from);
     if (mode === "l" || mode === "r") base.w = Math.round(h.offsetWidth / wrap.clientWidth * 720 - 2 * PAD);   // đi từ khung đang thấy
     if (mode !== "l" && mode !== "r" && mode !== "move" && !base.fs) base.fs = baseFs();
-    if (mode.length === 2 && !base.w) base.w = W_AUTO;
-    mid = center(h);
+    if (mode.length === 2 && !base.w) base.w = mid ? MID_W : W_AUTO;
+    c0 = center(h);
     h._box = store.subBox = { ...base };
-    h._at = Number(cue.start) || 0;
+    h._at = from;
   });
   h.addEventListener("pointermove", (e) => {
     if (!dragging) return;
@@ -159,7 +173,7 @@ function wireDrag(h, wrap, v) {
     const box = { ...base };
     if (mode === "move") {
       box.dx = Math.round(clamp(base.dx + mx, minDx, maxDx));
-      box.dy = Math.round(clamp(base.dy + my, minDy, maxDy));
+      box.dy = Math.round(clamp(base.dy + my, minDy(), maxDy()));
       const midDx = 360 - X0;
       const midX = Math.abs(box.dx - midDx) <= SNAP_PX / r.width * 720;
       if (midX) box.dx = midDx;
@@ -175,15 +189,15 @@ function wireDrag(h, wrap, v) {
       box.fs = Math.round(clamp(base.fs - my, FS_MIN, FS_MAX));
     } else if (mode === "b") {
       box.fs = Math.round(clamp(base.fs + my, FS_MIN, FS_MAX));
-      box.dy = Math.round(clamp(base.dy + my, minDy, maxDy));
+      if (!mid) box.dy = Math.round(clamp(base.dy + my, minDy(), maxDy()));
     } else {
       // Góc: tỉ lệ = con trỏ đi xa / gần tâm khung bao nhiêu so với lúc nhấn. Chữ và khung cùng tỉ lệ nên giữ chỗ xuống dòng.
-      const ax = sx - mid.x, ay = sy - mid.y;
-      const k = ((e.clientX - mid.x) * ax + (e.clientY - mid.y) * ay) / (ax * ax + ay * ay || 1);
+      const ax = sx - c0.x, ay = sy - c0.y;
+      const k = ((e.clientX - c0.x) * ax + (e.clientY - c0.y) * ay) / (ax * ax + ay * ay || 1);
       box.fs = Math.round(clamp(base.fs * k, FS_MIN, FS_MAX));
       box.w = Math.round(clamp(base.w * box.fs / base.fs, W_MIN, W_MAX));
       place(h, box, wrap);
-      box.dy = Math.round(clamp(base.dy + (mid.y - center(h).y) / r.height * 1280, minDy, maxDy));
+      box.dy = Math.round(clamp(base.dy + (c0.y - center(h).y) / r.height * 1280, minDy(), maxDy()));
     }
     h._box = store.subBox = box;
     place(h, box, wrap, mode === "l" || mode === "r");

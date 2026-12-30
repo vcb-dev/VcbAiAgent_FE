@@ -6,6 +6,7 @@ export const store = {
   boot: null, job: null, sel: { part: "p1", shot: 0 }, libTab: "script", inspTab: "voice", zoom: 1, busy: "",
 };
 const listeners = [];
+let saving = 0, shotTurn = 0, chain = Promise.resolve();   // lưu cảnh đã đổi hình trên preview, từng lệnh một
 let poller = null;
 
 export const subscribe = (fn) => {
@@ -78,7 +79,10 @@ function poll() {
       const changed = st.revision !== store.job.render.revision || st.status !== store.job.render.status
         || (st.lipsync || null) !== (store.job.lipsync?.status || null) || !!st.pending !== jobPending(store.job);
       if (st.now) store.clockSkew = st.now - Date.now() / 1000;          // đồng hồ máy người dùng lệch server: thanh % vẫn đúng
-      if (changed) setJob(await api.getJob(id));
+      if (changed && !saving) {
+        const turn = shotTurn, next = await api.getJob(id);
+        if (!saving && turn === shotTurn) setJob(next);                  // vừa sửa cảnh trong lúc hỏi: câu trả lời này đã cũ
+      }
       else if (st.status === "rendering") {                             // tới lượt dựng: tính giờ lại từ lúc bắt đầu thật
         const r = store.job.render;
         if (!!st.queued !== !!r.queued || st.started !== r.started) { Object.assign(r, { queued: st.queued, started: st.started, eta: st.eta }); emit(); }
@@ -119,6 +123,49 @@ async function saveTextSettings(partial) {
   emit();
 }
 
+/** Chờ mọi cảnh vừa sửa lưu xong (trước khi xuất). */
+export const settled = () => chain;
+
+const pick = (o, keys) => Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
+
+/** Đổi giây lấy / tốc độ / phóng khung của một cảnh: preview đổi ngay (live-cut.js), server lưu và dựng lại ở nền. */
+function saveShot(partId, idx, option) {
+  const job = store.job, turn = ++shotTurn;
+  const shots = [job.parts.find((p) => p.part_id === partId)?.shots?.[idx],
+    job.timeline.shots.find((s) => s.part_id === partId && s.index === idx)].filter(Boolean);
+  const start = job.parts.find((p) => p.part_id === partId)?.start || 0;
+  if (option.half) {                                   // nửa trên của khối 1/2 chạy liền qua mọi cảnh của khối
+    shots.splice(0, shots.length, ...job.parts.filter((p) => p.part_id === partId).flatMap((p) => p.shots), ...job.timeline.shots.filter((s) => s.part_id === partId));
+  }
+  const before = shots.map((s) => s.selected);
+  const next = pick(option, ["src_in", "speed", "zoom", "zoom_x", "zoom_y"]);
+  Object.keys(next).forEach((k) => { next[k] = Math.round(next[k] * 100) / 100; });     // server lưu hai số lẻ
+  shots.forEach((s) => {
+    s.selected = option.half ? { ...s.selected, top: { ...s.selected.top, ...next, src_in: next.src_in + ((s.start ?? start) - start) * (next.speed || 1) } }
+      : { ...s.selected, ...next };
+  });
+  saving++;
+  emit();
+  chain = chain.then(async () => {
+    try {
+      const out = await api.select(job.id, { part_id: partId, shot_index: idx, option });
+      if (store.job?.id !== job.id) return;
+      if (turn === shotTurn) setJob(out);
+    } catch (err) {
+      if (store.job?.id !== job.id) return;
+      if (turn === shotTurn) {
+        const now = await api.getJob(job.id).catch(() => null);
+        if (now && turn === shotTurn) setJob(now);
+        else if (turn === shotTurn) { shots.forEach((s, i) => { s.selected = before[i]; }); emit(); }
+      }
+      toast(`Không lưu cảnh: ${err.message}`);
+    } finally {
+      saving--;
+      if (!saving && store.job?.id === job.id) poll();
+    }
+  });
+}
+
 export function applyJob(job) {
   setJob(job);
   poll();
@@ -148,6 +195,7 @@ export async function run(label, action, cancellable = false) {
   store.busy = label;
   emit();
   try {
+    await chain;                                       // cảnh vừa sửa phải lưu xong đã
     setJob(await action(ctrl?.signal));
     poll();
   } catch (err) {
@@ -183,7 +231,13 @@ export const actions = {
     await hydrateLibrary(job.sku);
     return job;
   }),
-  choose: (partId, shotIndex, option) => run("Đang thay cảnh", () => api.select(store.job.id, { part_id: partId, shot_index: shotIndex, option })),
+  choose: (partId, shotIndex, option) => {
+    const sel = store.job?.parts.find((p) => p.part_id === partId)?.shots?.[shotIndex]?.selected;
+    if (option.kind === "clip" && option.src_in != null && sel?.kind === "clip" && (option.half ? sel.top?.clip_id : sel.clip_id) === option.clip_id) {
+      return saveShot(partId, shotIndex, option);
+    }
+    return run("Đang thay cảnh", () => api.select(store.job.id, { part_id: partId, shot_index: shotIndex, option }));
+  },
   emotion: (partId, emotion) => run("Đang đọc lại giọng HuyK với cảm xúc mới", () => api.emotion(store.job.id, partId, emotion)),
   settings: (partial) => {
     const textOnly = Object.keys(partial).every((k) => TEXT_KEYS.has(k));

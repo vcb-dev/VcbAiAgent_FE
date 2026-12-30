@@ -6,5 +6,12 @@
     { "source": "/wv/:path*",    "destination": "https://vcb-be-production.up.railway.app/wv/:path*" },
     { "source": "/__login",      "destination": "https://vcb-be-production.up.railway.app/__login" },
     { "source": "/((?!api/|media/|web/|wv/|__login|assets/).*)", "destination": "/index.html" }
+  ],
+  "headers": [
+    { "source": "/api/:path*",    "headers": [{ "key": "x-vercel-enable-rewrite-caching", "value": "0" }] },
+    { "source": "/media/:path*",  "headers": [{ "key": "x-vercel-enable-rewrite-caching", "value": "0" }] },
+    { "source": "/web/:path*",    "headers": [{ "key": "x-vercel-enable-rewrite-caching", "value": "0" }] },
+    { "source": "/wv/:path*",     "headers": [{ "key": "x-vercel-enable-rewrite-caching", "value": "0" }] },
+    { "source": "/__login",       "headers": [{ "key": "x-vercel-enable-rewrite-caching", "value": "0" }] }
   ]
 }

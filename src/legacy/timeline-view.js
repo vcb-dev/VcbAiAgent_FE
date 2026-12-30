@@ -3,6 +3,7 @@ import { actions, applyJob, run, setUi, store, toast } from "./editor-store.js";
 import { openWebSearch } from "./web-search.js";
 import { api } from "./api-client.js";
 import { esc, fmtTime, media, GEN_LABEL } from "./format-helpers.js";
+import { peek } from "./live-cut.js";
 import { openCaption } from "./caption-panel.js";
 import { uploadFiles } from "./library-panel.js";
 
@@ -24,11 +25,14 @@ function shotBlock(job, shot, active) {
     const fx = [sel.speed && Math.abs(sel.speed - 1) > 0.01 ? `${sel.speed}×` : "", sel.zoom > 1 ? `⊕${sel.zoom}` : "", sel.zoom_move ? `↗${Math.round(sel.zoom_move * 100)}%` : ""].filter(Boolean).join(" ");
     const part = job.parts.find((p) => p.part_id === shot.part_id);
     const trimmable = part && part.shots.length > 1 && part.shots.every((x) => x.selected.kind === "clip");
+    const top = sel.top && job.clips[sel.top.clip_id];        // khối 1/2: ô timeline cũng chia đôi
+    const pic = top ? `background-image:url('${media(top.thumb)}'),url('${media(clip.thumb)}');background-size:100% 50%,100% 50%;background-position:top,bottom;background-repeat:no-repeat`
+      : `background-image:url('${media(clip.thumb)}')`;
     const lib = clip.library === "huyk" ? "huyk" : clip.library === "upload" ? "upload" : clip.rights === "collected" ? "collected" : "";
     return block(`shot${lib ? " " + lib : ""}${isActive}`, shot.start, shot.duration,
-      `<span class="tag">${esc(lib === "huyk" ? "HUYK" : lib === "upload" ? "TẢI LÊN" : lib === "collected" ? "SƯU TẦM" : clip.product_set || "VCB")}</span>${fx ? `<span class="fx">${fx}</span>` : ""}`
+      `<span class="tag">${esc(top ? "1/2" : clip.library === "cua_hang" ? "CỬA HÀNG" : lib === "huyk" ? "HUYK" : lib === "upload" ? "TẢI LÊN" : lib === "collected" ? "SƯU TẦM" : clip.product_set || "VCB")}</span>${fx ? `<span class="fx">${fx}</span>` : ""}`
       + (trimmable ? '<i class="tl-trim" data-trim title="Kéo để chỉnh độ dài shot"></i>' : ""),
-      `${attrs} draggable="true" data-clip="${esc(sel.clip_id)}"`, `background-image:url('${media(clip.thumb)}')`);
+      `${attrs} draggable="true" data-clip="${esc(sel.clip_id)}"`, pic);
   }
   const gen = job.parts.flatMap((p) => p.gen_options || []).find((g) => g.gen_id === sel.gen_id);
   const label = sel.kind === "gen" ? (gen?.type === "shoot_request" ? "⚑ QUAY BỔ SUNG" : "AI") : "⚠ THIẾU";
@@ -173,17 +177,12 @@ export function renderTimeline(container, s) {
           el.classList.add("trimming");
           el.appendChild(tip);
           v?.pause();
-          if (v) v.dataset.slipAt = String(v.currentTime || shot.start || 0);
-          const src = media(clip.proxy);
-          if (v && src && v.dataset.slipSrc !== src) {
-            v.dataset.slipSrc = src;
-            v.src = src;
-          }
+          const at = (shot.start || 0) + 0.05;
+          if (v && Math.abs(v.currentTime - at) > 0.08) v.currentTime = at;
         }
         srcIn = Math.min(maxIn, Math.max(lo, base + dx / pxPerSec));
         tip.textContent = `từ ${srcIn.toFixed(1)}s`;
-        if (v && Number.isFinite(v.duration)) v.currentTime = Math.min(srcIn, Math.max(0, v.duration - 0.05));
-        else if (v) v.currentTime = srcIn;
+        peek(partId, idx, { ...sel, src_in: srcIn });           // hình của giây đang kéo, phủ ngay trên preview
       };
       const onUp = () => {
         el.removeEventListener("pointermove", onMove);
@@ -193,6 +192,7 @@ export function renderTimeline(container, s) {
         tip.remove();
         if (!moved) return;
         el.dataset.slipped = "1";
+        peek(partId, idx, null);
         actions.choose(partId, idx, {
           kind: "clip", clip_id: sel.clip_id, speed: sel.speed, zoom: sel.zoom, zoom_x: sel.zoom_x, zoom_y: sel.zoom_y,
           src_in: Number(srcIn.toFixed(2)), manual: true,
@@ -293,6 +293,7 @@ const SLOT_NAME = {
   product_hero: "Sản phẩm", product_final: "Sản phẩm hoàn thiện",
   huyk_talk: "HuyK", huyk_silent: "HuyK", craft: "Chế tác", outro: "Outro",
   hook: "Hook", hook_visual: "Hook", content_illustration: "Minh hoạ", stock: "Stock",
+  shop: "HuyK cửa hàng", split: "1/2",
 };
 
 /** Cùng tên ô với template đã chọn: Chế tác 1, Chế tác 2, HuyK… */

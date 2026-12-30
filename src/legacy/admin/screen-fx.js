@@ -4,7 +4,7 @@ import { renderFxKho } from './screen-fx-kho.js';
 import { api, appUrl, esc, primeSwr, swr, toast } from "./admin-api.js";
 
 const ROLE_VI = { hook: "Hook", product_hero: "Sản phẩm", product_final: "Hoàn thiện", huyk_talk: "HuyK nói", craft: "Chế tác",
-  content_illustration: "Minh họa", outro: "Outro", huyk_silent: "HuyK im", hook_visual: "Hook hình", stock: "Stock" };
+  content_illustration: "Minh họa", outro: "Outro", huyk_silent: "HuyK im", hook_visual: "Hook hình", stock: "Stock", shop: "HuyK cửa hàng", split: "1/2" };
 const RULES = [
   ["Logo", "Chỉ ở outro · không gắn logo lên cảnh chế tác"], ["Bộ footage", "Sản phẩm chỉ lấy đúng mã · không dùng chéo"],
   ["Outro VN", "Tự ghép outro HuyK (voice tiếng Việt) cuối mỗi video"], ["Thứ tự công đoạn", "Không đảo công đoạn trong một video"],
@@ -16,8 +16,13 @@ let tab = "tpl";
 const BLK = {
   hook: ["Hook", "#D4AF5A"], product_hero: ["Ảnh sản phẩm", "#E3C98A"], huyk_talk: ["HuyK nói", "#B0643A"],
   craft: ["Chế tác", "#3F6E9E"], content_illustration: ["Minh hoạ", "#6A8FB8"], product_final: ["Hoàn thiện", "#3E9E6A"],
+  split: ["1/2 · Cửa hàng + Sản phẩm", "#8C5FB0"], shop: ["HuyK cửa hàng", "#C98A4B"],
   outro: ["Outro", "#5C5C62"],
 };
+const HALF_SEC = { shop: 1.5, split: 3 };                     // giây mặc định của hai khối giây cố định
+const isHalf = (seq) => (seq || []).some((b) => HALF_SEC[b.role]);
+/** Khối server đang chạy hiểu được: web lên trước AI thì chưa mời chọn khối mới. */
+const blocksOf = (info) => Object.entries(BLK).filter(([k]) => !HALF_SEC[k] || (info?.blocks || []).includes(k));
 const FAM_LINES = { A4: ["A4"], A1_A3: ["A1", "A2", "A3"] };
 let draft = null;         // the template being edited: {id, label, family, lines, description, alt_roles, sequence}
 let dragFrom = -1;
@@ -78,20 +83,30 @@ function startEdit(info, id) {
 }
 
 const clampStep = (n) => Math.min(15, Math.max(0.5, Math.round(Number(n) * 10) / 10));
+const clampShots = (n) => Math.min(4, Math.max(1, Math.round(Number(n)) || 1));
 const clampSec = (n) => Math.min(30, Math.max(0, Math.round(Number(n) * 10) / 10));   // số giây cố định của 1 công đoạn · 0 = tự động theo lời đọc
-function rowHtml(b, i, craftN) {
+function rowHtml(b, i, craftN, info, seq) {
   const c = (BLK[b.role] || BLK.outro)[1];
   const roleLabel = (k, l) => (k === "craft" ? `Chế tác ${craftN || ""}`.trim() : l);
   return `<div class="tblk" draggable="true" data-bi="${i}">
     <span class="tgrip" aria-hidden="true">⠿</span><span class="tdot" style="background:${c}"></span>
     <div class="tblk-main"><div class="tblk-top">
-      <select class="tsel" data-bf="role" aria-label="Loại khối">${Object.entries(BLK).map(([k, [l]]) => `<option value="${k}" ${b.role === k ? "selected" : ""}>${roleLabel(k, l)}</option>`).join("")}</select>
+      <select class="tsel" data-bf="role" aria-label="Loại khối">${blocksOf(info).map(([k, [l]]) => `<option value="${k}" ${b.role === k ? "selected" : ""}>${roleLabel(k, l)}</option>`).join("")}</select>
       <span class="tsp"></span></div>
       ${b.role === "outro" ? "" : `<div class="tblk-flags"><label><input type="checkbox" data-bf="silent" ${b.silent ? "checked" : ""}> không lời</label>
         <label><input type="checkbox" data-bf="loop" ${b.loop ? "checked" : ""}> lặp đến hết</label></div>`}
       ${b.role === "craft" ? `<label class="tstep"><span class="tstep-lab">Số giây công đoạn <span class="small muted" style="font-weight:400;margin-left:6px">0 = tự động theo lời đọc</span></span>
         <input type="number" data-bf="sec" min="0" max="30" step="0.5" value="${Number(b.sec) || 0}" aria-label="Số giây của ${esc(roleLabel("craft", BLK.craft[0]))}">
-        <span>giây</span></label>` : ""}</div>
+        <span>giây</span></label>` : ""}
+      ${HALF_SEC[b.role] ? `<label class="tstep"><span class="tstep-lab">Số giây <span class="small muted" style="font-weight:400;margin-left:6px">cố định</span></span>
+        <input type="number" data-bf="sec" min="0.5" max="30" step="0.5" value="${Number(b.sec) || HALF_SEC[b.role]}" aria-label="Số giây của ${esc(BLK[b.role][0])}">
+        <span>giây</span></label>` : ""}
+      ${isHalf(seq) && (b.role === "product_final" || b.role === "product_hero") ? `<label class="tstep"><span class="tstep-lab">Số giây <span class="small muted" style="font-weight:400;margin-left:6px">giãn theo lời đọc · 0 = chia đều</span></span>
+        <input type="number" data-bf="sec" min="0" max="30" step="0.5" value="${Number(b.sec) || 0}" aria-label="Số giây của ${esc(BLK[b.role][0])}">
+        <span>giây</span></label>
+        <label class="tstep"><span class="tstep-lab">Số cảnh</span>
+        <input type="number" data-bf="shots" min="1" max="4" step="1" value="${Number(b.shots) || 1}" aria-label="Số cảnh của ${esc(BLK[b.role][0])}">
+        <span>cảnh</span></label>` : ""}</div>
     <button class="tx" type="button" data-bdel="${i}" aria-label="Bỏ khối">✕</button></div>`;
 }
 
@@ -106,9 +121,9 @@ function tplView(info) {
       <div class="tmeta"><select id="t-fam" class="in" aria-label="Kiểu dựng">${Object.entries(info.families).map(([k, v]) => `<option value="${k}" ${d.family === k ? "selected" : ""}>${esc(v)}</option>`).join("")}</select>
         <span class="tlines">${(info.lines || ["A1", "A2", "A3", "A4", "A5"]).map((l) => `<button type="button" class="tline${d.lines.includes(l) ? " on" : ""}" data-tline="${l}">${l}</button>`).join("")}</span></div>
       ${d.sequence.length ? `${bar(d.sequence)}<div class="small muted">Thời lượng theo lời đọc · clip ngắn thì bốc clip khác trám · kéo ⠿ đổi thứ tự</div>
-        <div class="tblks" id="tblks">${(() => { let n = 0; return d.sequence.map((b, i) => rowHtml(b, i, b.role === "craft" ? ++n : 0)).join(""); })()}</div>`
+        <div class="tblks" id="tblks">${(() => { let n = 0; return d.sequence.map((b, i) => rowHtml(b, i, b.role === "craft" ? ++n : 0, info, d.sequence)).join(""); })()}</div>`
       : `<div class="empty" style="padding:18px">Template này để AI tự xếp cảnh theo kịch bản.<br><br><button class="btn sm" type="button" data-tseq>Tự xếp trình tự cảnh</button></div>`}
-      ${d.sequence.length ? `<div class="tadd"><span class="small muted">Thêm khối</span>${Object.entries(BLK).map(([k, [l, c]]) => `<button type="button" class="tadd-b" data-badd="${k}"><span class="tdot" style="background:${c}"></span>${l}</button>`).join("")}</div>` : ""}
+      ${d.sequence.length ? `<div class="tadd"><span class="small muted">Thêm khối</span>${blocksOf(info).map(([k, [l, c]]) => `<button type="button" class="tadd-b" data-badd="${k}"><span class="tdot" style="background:${c}"></span>${l}</button>`).join("")}</div>` : ""}
       <details class="tadv"><summary class="small muted">Mô tả · nguồn thay thế</summary>
         <label class="f" for="t-desc">Mô tả</label><input id="t-desc" class="in" value="${esc(d.description || "")}">
         <label class="f" for="t-alt">Nguồn thay thế · mỗi dòng "vai trò: vai trò thay"</label><textarea id="t-alt" class="in mono" rows="3" placeholder="huyk_talk: craft">${esc(Object.entries(d.alt_roles || {}).map(([r, a]) => `${r}: ${a.join(", ")}`).join("\n"))}</textarea></details></div>
@@ -165,9 +180,12 @@ export async function render(view, ctx) {
   const el = document.createElement("div");
   el.style.cssText = "display:flex;flex-direction:column;min-height:100vh";
   view.replaceChildren(el);
+  const dying = new Set();         // đang xoá trên máy chủ: danh sách nạp về giữa chừng không làm nó hiện lại
+  const alive = (d) => (dying.size ? { ...d, templates: d.templates.filter((t) => !dying.has(t.id)) } : d);
+  let saving = false;
   let info = await swr("fx", () => api.templates(), (fresh) => {
     if (!el.isConnected || ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) return;
-    info = fresh;
+    info = alive(fresh);
     ctx.boot.templates = info.templates;
     paint();
   });
@@ -191,7 +209,8 @@ export async function render(view, ctx) {
     }
   };
   paint();
-  const reload = async () => { info = await api.templates(); ctx.boot.templates = info.templates; primeSwr("fx", info); paint(); };
+  const setList = (templates) => { info = { ...info, templates }; ctx.boot.templates = templates; primeSwr("fx", info); };
+  const reload = async () => { info = alive(await api.templates()); ctx.boot.templates = info.templates; primeSwr("fx", info); paint(); };
   // keep what is typed in the side panel when it re-renders
   const grab = () => {
     if (!draft) return;
@@ -208,6 +227,10 @@ export async function render(view, ctx) {
       const b = draft.sequence[Number(inp.closest("[data-bi]")?.dataset.bi)];
       const n = Number(inp.value);
       if (b && inp.value !== "" && Number.isFinite(n)) b.sec = clampSec(n);
+    });
+    el.querySelectorAll("[data-bf='shots']").forEach((inp) => {
+      const b = draft.sequence[Number(inp.closest("[data-bi]")?.dataset.bi)];
+      if (b) b.shots = clampShots(inp.value);
     });
     draft.sequence.forEach((b) => { if (b.role === "craft") b.step = null; });
   };
@@ -226,8 +249,12 @@ export async function render(view, ctx) {
       if (f === "silent" || f === "loop") b[f] = t.checked;
       else if (f === "sec") b.sec = clampSec(t.value);
       else if (f === "step_sec") b.step_sec = clampStep(t.value);
+      else if (f === "shots") b.shots = clampShots(t.value);
       else if (f === "role") {
         b.role = t.value;
+        b.sec = HALF_SEC[b.role] || 0;
+        delete b.shots;
+        t.closest("[data-bi]").querySelectorAll("[data-bf='sec'],[data-bf='shots']").forEach((x) => x.remove());   // ô giây của loại khối cũ
         if (b.role !== "craft") { b.step = null; delete b.step_sec; }
         else if (!b.step_sec) b.step_sec = 1;
         if (b.role === "outro") { b.silent = false; b.loop = false; }
@@ -273,7 +300,7 @@ export async function render(view, ctx) {
       else if (b.hasAttribute("data-tseq") && draft) { grab(); draft.sequence = defaultSeq(draft.family); paint(); }
       else if (b.dataset.badd && draft) {
         grab();
-        const nb = { role: b.dataset.badd, ...(b.dataset.badd === "craft" ? { step_sec: 1 } : {}) };
+        const nb = { role: b.dataset.badd, ...(b.dataset.badd === "craft" ? { step_sec: 1 } : {}), ...(HALF_SEC[b.dataset.badd] ? { sec: HALF_SEC[b.dataset.badd] } : {}) };
         const oi = draft.sequence.findIndex((x) => x.role === "outro");
         if (nb.role === "outro") { if (oi < 0) draft.sequence.push(nb); }
         else draft.sequence.splice(oi < 0 ? draft.sequence.length : oi, 0, nb);       // new blocks go before the outro
@@ -285,13 +312,43 @@ export async function render(view, ctx) {
         if (!draft.label.trim()) { toast("Đặt tên cho template", true); return; }
         const oi = draft.sequence.findIndex((x) => x.role === "outro");
         if (oi >= 0 && oi !== draft.sequence.length - 1) { draft.sequence.push(...draft.sequence.splice(oi, 1)); }   // outro always last
-        const id = draft.id || slug(draft.label);
-        await api.templateSave(id, { label: draft.label.trim(), family: draft.family, description: draft.description || "", alt_roles: draft.alt_roles || {},
+        if (saving) return;                                   // bấm Lưu nhiều lần: chỉ lưu một bản
+        const mine = draft;
+        const id = mine.id || (mine.newId ||= slug(mine.label));
+        saving = true; b.disabled = true; b.textContent = "Đang lưu…";
+        let saved;
+        try {
+          saved = await api.templateSave(id, { label: draft.label.trim(), family: draft.family, description: draft.description || "", alt_roles: draft.alt_roles || {},
           sequence: draft.sequence, lines: draft.lines, craft_step_sec: Number(draft.craft_step_sec) || 1 });
-        toast("Đã lưu template"); await reload(); startEdit(info, id); paint();
+        } finally {
+          saving = false;
+          const btn = el.querySelector("[data-tsave]");
+          if (btn) { btn.disabled = false; btn.textContent = "Lưu"; }
+        }
+        toast("Đã lưu template");
+        setList(info.templates.some((t) => t.id === id) ? info.templates.map((t) => (t.id === id ? saved : t)) : [...info.templates, saved]);
+        if (draft === mine) startEdit(info, id); else grab();       // đã mở template khác trong lúc lưu: giữ nguyên
+        paint();
       } else if (b.dataset.tdel) {
         if (b.dataset.armed !== "1") { b.dataset.armed = "1"; b.textContent = "Bấm lần nữa để xoá"; return; }
-        await api.templateDelete(b.dataset.tdel); draft = null; toast("Đã xoá template"); await reload();
+        const id = b.dataset.tdel;                            // bỏ khỏi màn hình ngay, máy chủ xoá sau; hỏng thì đưa trở lại
+        const at = info.templates.findIndex((t) => t.id === id);
+        const gone = info.templates[at];
+        dying.add(id);
+        setList(info.templates.filter((t) => t.id !== id));
+        draft = null;
+        paint();
+        try {
+          await api.templateDelete(id);
+          toast("Đã xoá template");
+        } catch (err) {
+          dying.delete(id);
+          if (err.status === 404) return;                    // người khác đã xoá trước
+          if (gone && !info.templates.some((t) => t.id === id)) setList(info.templates.toSpliced(at, 0, gone));
+          grab(); paint();
+          throw err;
+        }
+        setTimeout(() => dying.delete(id), 30000);             // danh sách hỏi từ trước lúc xoá có thể về muộn
       } else if (b.hasAttribute("data-treset")) {
         if (b.dataset.armed !== "1") { b.dataset.armed = "1"; b.textContent = "Bấm lần nữa để khôi phục"; return; }
         await api.templateReset(); toast("Đã khôi phục công thức A4"); await reload();

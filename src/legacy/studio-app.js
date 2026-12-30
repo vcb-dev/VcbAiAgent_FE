@@ -123,9 +123,30 @@ function applyBoot(b) {
   emit();
 }
 
+// Studio được giữ sẵn khi sang mục khác: quay lại thì nạp lại danh sách template (vừa thêm / sửa / xoá ở mục Template).
+async function refreshTemplates() {
+  const sig = studioAc?.signal;
+  const list = (await api.templates())?.templates;
+  if (!sig || sig.aborted || !Array.isArray(list) || !list.length) return;
+  const sel = $("template-select");
+  const cur = sel?.value || "";
+  const seqOf = (rows) => JSON.stringify((rows || []).find((t) => t.id === cur) || null);
+  const before = seqOf(store.boot?.templates);
+  store.boot = { ...store.boot, templates: list };
+  if (!sel) return;
+  sel.innerHTML = `<option value="">— Chọn template —</option>${list.map((t) =>
+    `<option value="${esc(t.id)}">${esc(t.label)}</option>`).join("")}`;
+  sel.value = list.some((t) => t.id === cur) ? cur : "";
+  if (cur && seqOf(list) !== before) sel.dispatchEvent(new Event("change"));   // template đang chọn vừa bị sửa / xoá
+}
+
 export async function startStudio() {
   const root = document.getElementById("tab-studio");
-  if (!root || (started && startedRoot === root)) return;
+  if (!root) return;
+  if (started && startedRoot === root) {
+    refreshTemplates().catch(() => {});
+    return;
+  }
   stopStudio();
   started = true;
   startedRoot = root;
@@ -173,7 +194,10 @@ export async function startStudio() {
         renderInspector(s);
         return;
       }
-      renderTopbar(s); renderLibrary(s); renderInspector(s); renderTimeline($("timeline"), s); renderPlayer(s); renderExportMenu(s);
+      renderTopbar(s); renderLibrary(s); renderInspector(s);
+      if ($("timeline").querySelector(".trimming")) window.addEventListener("pointerup", () => setTimeout(emit), { once: true });   // đang kéo dở: vẽ lại sau khi thả
+      else renderTimeline($("timeline"), s);
+      renderPlayer(s); renderExportMenu(s);
       // Timeline rerender tạo lại playhead ở 0 — giữ cursor ở shot đang chọn
       // thay vì nhảy về đầu khi switch tab inspector hoặc bất kỳ re-render nào.
       markTimelineActive(s);

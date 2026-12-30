@@ -1,6 +1,7 @@
 // Player pane: custom transport bar (play/pause, timecode, fullscreen), render overlays, seek requests.
 import { actions, store } from "./editor-store.js";
 import { esc, media } from "./format-helpers.js";
+import { freeze, isLive, resetLive, setBase, snapshot, syncLive } from "./live-cut.js";
 import { syncSubDrag } from "./sub-drag.js";
 import { updatePlayhead } from "./timeline-view.js";
 
@@ -8,22 +9,56 @@ const $ = (id) => document.getElementById(id);
 const tc = (s) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${(s % 60).toFixed(1).padStart(4, "0")}`;
 let loadedUrl = "";
 let loadedJob = "";
+let blobUrl = "";
+const BLOB_MAX = 30e6;                             // bản nháp ~5 MB; file lớn hơn (HD) cứ phát thẳng qua mạng
+
+/** Tải cả bản nháp về máy: tua tới đâu hình hiện ngay tới đó, không phải hỏi server từng khúc. null = cứ dùng link. */
+async function fetchCut(url) {
+  const ac = new AbortController();
+  try {
+    const res = await fetch(url, { credentials: "same-origin", signal: ac.signal });
+    if (!res.ok || Number(res.headers.get("content-length") || 0) > BLOB_MAX) { ac.abort(); return null; }
+    const blob = await res.blob();
+    return blob.size && blob.size <= BLOB_MAX ? URL.createObjectURL(blob) : null;
+  } catch { return null; }
+}
+
+/** Đưa file vào player, đứng đúng giây t, hình cũ che cho tới khi hình mới hiện. */
+function putSrc(v, src, t) {
+  const show = freeze();
+  const old = blobUrl;
+  blobUrl = src.startsWith("blob:") ? src : "";
+  v.src = src;
+  v.addEventListener("loadedmetadata", () => {
+    const to = Math.min(t, Math.max((v.duration || t) - 0.05, 0));
+    if (to > 0) { v.addEventListener("seeked", show, { once: true }); v.currentTime = to; }
+    else v.addEventListener("loadeddata", show, { once: true });
+  }, { once: true });
+  setTimeout(show, 4000);
+  if (old) URL.revokeObjectURL(old);
+}
 
 export function initPlayer(signal) {
   loadedUrl = "";
   loadedJob = "";
+  resetLive();
   clearInterval(barTimer);
-  signal?.addEventListener("abort", () => clearInterval(barTimer), { once: true });
+  signal?.addEventListener("abort", () => {
+    clearInterval(barTimer);
+    resetLive();
+    if (blobUrl) { URL.revokeObjectURL(blobUrl); blobUrl = ""; }
+  }, { once: true });
   const v = $("player");
   const sync = () => {
     const t = v.currentTime || 0;
     $("timecode").textContent = `${tc(t)} / ${tc(v.duration || store.job?.timeline.duration || 0)}`;
     $("play-btn").textContent = v.paused ? "▶" : "❚❚";
-    // Source preview uses the clip's own seconds. The timeline line stays on the shot that was clicked.
-    if (!v.dataset.slipSrc) updatePlayhead(t);
+    updatePlayhead(t);
     syncSubDrag();                              // dòng phụ đề trên preview bám câu đang phát và vị trí đã kéo
+    syncLive();                                 // cảnh vừa sửa: phủ clip gốc đúng giây đang phát
   };
-  ["timeupdate", "play", "pause", "loadedmetadata", "emptied"].forEach((ev) => v.addEventListener(ev, sync));
+  ["timeupdate", "play", "pause", "seeking", "loadedmetadata", "emptied"].forEach((ev) => v.addEventListener(ev, sync));
+  ["pause", "ended"].forEach((ev) => v.addEventListener(ev, () => { if (waiting) renderPlayer(store); }));
   $("play-btn").addEventListener("click", () => togglePlay());
   $("fullscreen-btn").addEventListener("click", () => v.requestFullscreen?.());
   document.addEventListener("keydown", (e) => {
@@ -33,36 +68,15 @@ export function initPlayer(signal) {
   }, signal ? { signal } : undefined);
 }
 
-function cutSrc() {
-  const r = store.job?.render;
-  if (r?.status !== "done" || !r.url) return "";
-  return `${media(r.url)}?r=${r.revision}`;
-}
+let waiting = null;                                // bản dựng nền đã xong nhưng đang phát dở: thay lúc dừng
 
 /** The big player always plays the finished cut (picture + voice + music), never a silent source preview. */
 function togglePlay() {
   const v = $("player");
   if (!v) return;
   if (!v.paused && !v.ended) { v.pause(); return; }
-  const start = () => {
-    if (v.ended || (v.duration && v.currentTime >= v.duration - 0.08)) v.currentTime = 0;
-    v.play().catch(() => {});
-  };
-  if (v.dataset.slipSrc) {
-    const at = Number(v.dataset.slipAt || 0);
-    delete v.dataset.slipSrc;
-    delete v.dataset.slipAt;
-    const back = cutSrc();
-    if (back) {
-      v.src = back;
-      v.addEventListener("loadedmetadata", () => {
-        v.currentTime = Math.min(Math.max(at, 0), Math.max((v.duration || at) - 0.05, 0));
-        v.play().catch(() => {});
-      }, { once: true });
-      return;
-    }
-  }
-  start();
+  if (v.ended || (v.duration && v.currentTime >= v.duration - 0.08)) v.currentTime = 0;
+  v.play().catch(() => {});
 }
 
 let barTimer = 0;
@@ -87,11 +101,48 @@ function tickBar(r) {
   barTimer = setInterval(upd, 500);
 }
 
+/** Bản dựng mới đã xong. Đang có bản cũ trên màn hình thì tải hẳn bản mới về rồi mới thay, không để trống. */
+function takeCut(v, job, cut, otherJob) {
+  const r = job.render, url = `${media(r.url)}?r=${r.revision}`;
+  const swap = !otherJob && isLive(job);
+  const snap = waiting?.cut === cut ? waiting.snap : snapshot(job);
+  loadedUrl = cut;
+  waiting = null;
+  const mine = () => loadedUrl === cut && v.isConnected;
+  const enter = (src) => {
+    v.poster = media(r.poster || "");
+    putSrc(v, src, otherJob ? 0 : v.currentTime || 0);
+    setBase(snap);
+    syncLive();
+  };
+  if (swap) {
+    const go = async () => {
+      const blob = r.quality === "preview" ? await fetchCut(url) : null;
+      const put = () => { if (!mine()) { if (blob) URL.revokeObjectURL(blob); return; } enter(blob || url); };
+      if (v.paused || v.ended) put();                    // người dùng bấm phát trong lúc tải: đợi dừng
+      else v.addEventListener("pause", put, { once: true });
+    };
+    go();
+    return;
+  }
+  enter(url);
+  if (r.quality !== "preview") return;
+  v.addEventListener("canplay", async () => {            // hiện ngay qua mạng trước, rồi đổi sang bản đã tải hẳn về máy
+    if (!mine()) return;
+    const blob = await fetchCut(url);
+    if (!blob) return;
+    const put = () => { if (mine()) putSrc(v, blob, v.currentTime || 0); else URL.revokeObjectURL(blob); };
+    if (v.paused) put();
+    else v.addEventListener("pause", put, { once: true });
+  }, { once: true });
+}
+
 export function renderPlayer(s) {
   const v = $("player"), r = s.job?.render;
   $("empty-state").classList.toggle("hidden", !!s.job || !!s.busy);
   const overlay = $("render-overlay");
-  const busyText = s.busy || (r?.status === "rendering" ? `Đang dựng video (bản ${r.revision})…` : "");
+  const live = r?.status === "rendering" && isLive(s.job);      // chỉ đổi hình vài cảnh: xem và sửa tiếp được trong lúc dựng nền
+  const busyText = s.busy || (r?.status === "rendering" && !live ? `Đang dựng video (bản ${r.revision})…` : "");
   overlay.classList.toggle("hidden", !busyText && r?.status !== "error");
   const html = r?.status === "error" ? `<div class="ov-err">Lỗi render: ${esc(r.error || "")}</div>`
     : `<div class="ov-work"><span class="vbot"></span><div class="ov-t">${esc(`${busyText}…`.replace("……", "…"))}</div>
@@ -104,48 +155,28 @@ export function renderPlayer(s) {
     loadedJob = s.job?.id || "";
     // A new build (or another project) has no finished cut yet: drop the last job's video. It used to stay in the
     // player, so play ran an old video while this one was still being voiced (11/12/2026).
-    if (!cut && (v.getAttribute("src") || v.dataset.slipSrc)) {
+    resetLive();
+    waiting = null;
+    if (!cut && v.getAttribute("src")) {
       v.pause();
-      delete v.dataset.slipSrc;
-      delete v.dataset.slipAt;
       v.removeAttribute("src");
       v.removeAttribute("poster");
       v.load();
       loadedUrl = "";
     }
   }
-  if (cut && cut !== loadedUrl) {
-    loadedUrl = cut;
-    const resume = v.dataset.slipAt;
-    delete v.dataset.slipSrc;
-    delete v.dataset.slipAt;
-    const t = otherJob ? 0 : resume != null && resume !== "" ? Number(resume) : v.currentTime;
-    v.poster = media(r.poster || "");
-    v.src = `${media(r.url)}?r=${r.revision}`;
-    v.addEventListener("loadedmetadata", () => { v.currentTime = Math.min(t, v.duration || t); }, { once: true });
+  if (cut && cut !== loadedUrl && !otherJob && !v.paused && !v.ended && isLive(s.job)) {
+    if (waiting?.cut !== cut) waiting = { cut, snap: snapshot(s.job) };
   }
-  if (s.seekTo != null && r?.status === "done") {
+  else if (cut && cut !== loadedUrl) takeCut(v, s.job, cut, otherJob);
+  if (s.seekTo != null && (r?.status === "done" || live)) {
     const to = s.seekTo + 0.05;
-    if (v.dataset.slipSrc) {
-      // Đang xem SOURCE (vừa kéo ngang chọn giây): bấm chọn 1 shot = quay lại bản cut rồi tua tới shot đó.
-      // Trước đây slipSrc còn set thì seek bị bỏ qua → preview đứng im ở source, chỉ có vạch timeline nhảy.
-      delete v.dataset.slipSrc;
-      delete v.dataset.slipAt;
-      const back = cutSrc();
-      if (back) {
-        v.pause();
-        v.src = back;
-        v.addEventListener("loadedmetadata", () => {
-          v.currentTime = Math.min(to, Math.max((v.duration || to) - 0.05, 0));
-        }, { once: true });
-      }
-    } else {
-      if (!v.paused) v.pause();
-      if (Math.abs((v.currentTime || 0) - to) > 0.08) v.currentTime = to;
-    }
+    if (!v.paused) v.pause();
+    if (Math.abs((v.currentTime || 0) - to) > 0.08) v.currentTime = to;
     updatePlayhead(s.seekTo);
     s.seekTo = null;
   }
-  $("render-meta").textContent = r?.status === "done" ? `bản ${r.revision} · ${r.quality === "preview" ? "nháp" : "HD"}` : "";
+  $("render-meta").textContent = r?.status === "done" ? `bản ${r.revision} · ${r.quality === "preview" ? "nháp" : "HD"}` : live ? "đã đổi · đang lưu bản dựng" : "";
+  syncLive();
   syncSubDrag();                                // hiện dòng phụ đề kéo được khi đã có bản xem
 }

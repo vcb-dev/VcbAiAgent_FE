@@ -4,7 +4,7 @@
 // export / schedule / Telegram part (POST /api/jobs/{id}/ship), so the tab may be closed while it works.
 // "Lưu làm template dựng" keeps the cut structure + settings of this video for the Script tab.
 import { api } from "./api-client.js";
-import { applyJob, store } from "./editor-store.js";
+import { applyJob, store, settled } from "./editor-store.js";
 import { appUrl, esc } from "./format-helpers.js";
 
 const $ = (id) => document.getElementById(id);
@@ -89,6 +89,7 @@ async function go() {
   X.phase = "working"; X.msg = ""; X.downloaded = false; X.st = null;
   paint();
   try {
+    await settled();
     if (X.tpl) {
       const p = await api.savePreset(store.job.id, X.tplName);
       X.saved = p.name;

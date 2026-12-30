@@ -1,16 +1,17 @@
 // Right pane (CapCut "properties"): tabs Cảnh | Giọng | Tốc độ & khung for the selected part/shot.
 import { actions, currentPart, currentShot, emit, run, setUi, store, toast } from "./editor-store.js";
 import { esc, fmtTime, media, GEN_LABEL, STATUS_CHIP, STATUS_LABEL } from "./format-helpers.js";
-import { renderSpeedTab, renderVoiceTab, wireSpeedTab, wireVoiceTab } from "./inspector-voice-speed.js";
+import { editing, half, halfTabs, renderSpeedTab, renderVoiceTab, wireHalf, wireSpeedTab, wireVoiceTab } from "./inspector-voice-speed.js";
 import { keepPending, onCaptionRepaint, renderCaptions } from "./caption-panel.js";
 import { slotLabels } from "./timeline-view.js";
 import { clearPunchPreview } from "./punch-on-player.js";
 import { ensureHuykVoices, mountVoiceStudio } from "./script-panel.js";
 import { openWebSearch } from "./web-search.js";
 import { api } from "./api-client.js";
+import { isA4 } from "./sub-drag.js";
 
 // A4 (công thức chế tác): panel Cảnh cho tải source riêng thay 1 đoạn, không dùng "Tìm hình trên mạng" như A1/A2.
-const isA4Job = (job) => (job?.template_id || "").toUpperCase().startsWith("A4");
+// isA4 xét cả tuyến của video: template tự đặt tên (vd "Tanh") vẫn là A4, chỉ nhìn template_id thì mất nút tải.
 
 const TABS = [["scene", "Cảnh"], ["voice", "Giọng"], ["subs", "Phụ đề"], ["speed", "Cắt & khung"]];
 const SCOPE_BADGE = { product: "ĐÚNG SPU", shared: "CHUNG VCB", collected: "SƯU TẦM", web: "TỪ MẠNG", remix: "VIDEO GỐC" };
@@ -33,7 +34,8 @@ async function uploadSource(part, shot, file, btnEl) {
     const clip = await api.upload(file, onProg, { craftStep: part.craft_step || "", productSet: store.job?.sku || "" });
     store.busy = "Đang xử lý source…"; emit();
     store.boot.library.unshift(clip);
-    const job = await api.select(store.job.id, { part_id: part.part_id, shot_index: shot.index, option: { kind: "clip", clip_id: clip.id, manual: true, whole_part: true } });
+    const job = await api.select(store.job.id, { part_id: part.part_id, shot_index: shot.index, option: half(part) === "top"
+      ? { kind: "clip", clip_id: clip.id, half: "top" } : { kind: "clip", clip_id: clip.id, manual: true, whole_part: true } });
     ok = true;
     return job;
   });
@@ -58,6 +60,8 @@ function altList(job, part) {
       if (job.sku && c.product_set && c.product_set !== job.sku) return false;
       return true;
     }
+    if (role === "shop") return c.library === "cua_hang";
+    if (role === "split") return c.product_set === job.sku && (c.craft_step === "hoan_thien" || (c.roles?.product_final || 0) >= 0.5);
     if (role === "product_final") {
       return c.craft_step === "hoan_thien" || roleScore(c) >= 0.5;
     }
@@ -73,7 +77,7 @@ function altList(job, part) {
   }).slice(0, 36);
   return base.concat(extra.map((c) => ({
     kind: "clip", clip_id: c.id, score: 0, manual: true,
-    scope: c.library === "huyk" ? "shared" : c.rights === "collected" ? "collected" : "product",
+    scope: c.library === "huyk" || c.library === "cua_hang" ? "shared" : c.rights === "collected" ? "collected" : "product",
     reason: c.step_label || "Thêm từ kho",
   })));
 }
@@ -87,7 +91,7 @@ function clipCard(job, cand, selectedId) {
 }
 
 function currentBlock(job, part, shot) {
-  const sel = shot.selected;
+  const sel = editing(part, shot);
   if (sel.kind !== "clip") {
     const gen = (part.gen_options || []).find((g) => g.gen_id === sel.gen_id);
     return `<div class="gen-card"><b>${esc(GEN_LABEL[gen?.type] || "Thiếu footage")}</b><p>Trong video hiển thị khung chờ ghi rõ prompt & chi phí; production sẽ gọi API generate.</p></div>`;
@@ -106,18 +110,19 @@ function webInfo(clip) {
 }
 
 function sceneTab(job, part, shot) {
-  const selClip = shot.selected.kind === "clip" ? shot.selected.clip_id : null;
+  const top = half(part) === "top";
+  const selClip = top ? shot.selected.top?.clip_id : shot.selected.kind === "clip" ? shot.selected.clip_id : null;
   const key = `${part.part_id}:${shot.index}`;
-  const alts = altList(job, part);
+  const alts = top ? part.top_candidates || [] : altList(job, part);
   const n = Math.min(alts.length, shownExtra.get(key) || PAGE);
   const shotTabs = part.shots.length > 1 ? `<div class="chips" style="margin-top:8px">${part.shots.map((s) =>
     `<button class="small-btn ${s.index === shot.index ? "on" : ""}" data-shot-tab="${s.index}">Shot ${s.index + 1}</button>`).join("")}</div>` : "";
   return `<div class="part-head"><h3>${esc(part.role_label)}${part.craft_step ? " · " + esc(part.craft_step.replace(/_/g, " ")) : ""}</h3>
       <span class="chip ${STATUS_CHIP[part.status] || ""}">${STATUS_LABEL[part.status] || part.status}</span></div>
     <div class="hint">${part.part_id.toUpperCase()} · ${fmtTime(part.start)} → ${fmtTime(part.start + part.duration)} (${part.duration.toFixed(1)}s)${part.alt_roles?.length ? ` · "X" thay thế: ${part.alt_roles.join(", ")}` : ""}</div>
-    ${part.vo_text ? `<div class="vo">${esc(part.vo_text)}</div>` : ""}${shotTabs}
+    ${part.vo_text ? `<div class="vo">${esc(part.vo_text)}</div>` : ""}${halfTabs(part)}${shotTabs}
     <div class="sec-title" style="margin-top:12px">Đang dùng · shot ${shot.index + 1}/${part.shots.length}</div>${currentBlock(job, part, shot)}
-    ${isA4Job(job)
+    ${isA4(job)
       ? `<button type="button" class="small-btn" data-upsrc style="margin-top:10px;width:100%">Tải source lên…</button>
          <input type="file" accept="video/*,image/*" data-upsrc-input hidden>`
       : `<button type="button" class="small-btn ws-open" data-websearch style="margin-top:10px;width:100%">Tìm hình trên mạng…</button>`}
@@ -127,12 +132,13 @@ function sceneTab(job, part, shot) {
 }
 
 function wireScene(el, part, shot) {
+  wireHalf(el, part);
   el.querySelectorAll("[data-shot-tab]").forEach((b) => b.addEventListener("click", () => setUi({ sel: { part: part.part_id, shot: Number(b.dataset.shotTab) } })));
   const known = new Set((part.candidates || []).map((c) => c.clip_id));
   el.querySelectorAll(".card[data-clip]").forEach((card) => {
-    card.addEventListener("click", () => !store.busy && actions.choose(part.part_id, shot.index, {
-      kind: "clip", clip_id: card.dataset.clip, manual: !known.has(card.dataset.clip),
-    }));
+    card.addEventListener("click", () => !store.busy && actions.choose(part.part_id, shot.index, half(part) === "top"
+      ? { kind: "clip", clip_id: card.dataset.clip, half: "top" }
+      : { kind: "clip", clip_id: card.dataset.clip, manual: !known.has(card.dataset.clip) }));
     const img = card.querySelector("img");
     card.addEventListener("mouseenter", () => {          // hover preview: play the proxy from its best moment
       const v = Object.assign(document.createElement("video"), { src: `${img.dataset.proxy}#t=${img.dataset.t}`, muted: true, autoplay: true, loop: true, playsInline: true, className: "thumb" });
@@ -210,7 +216,9 @@ export function renderInspector(s) {
     return;
   }
   const more = shownExtra.get(`${part.part_id}:${shot.index}`) || PAGE;
-  const key = JSON.stringify([s.inspTab, s.sel, s.job.id, s.job.render.revision, s.busy, more, part.shots.map((x) => x.selected)]);
+  // Tab Cắt & khung không vẽ lại khi bản dựng nền xong: người dùng có thể đang kéo thanh chọn giây.
+  const key = JSON.stringify([s.inspTab, s.sel, s.job.id, s.inspTab === "speed" ? "" : s.job.render.revision, s.busy, more, half(part),
+    part.shots.map((x) => (s.inspTab === "speed" ? [x.duration, ...["kind", "clip_id", "src_in", "speed", "zoom", "zoom_x", "zoom_y", "zoom_move"].map((k) => x.selected[k]), half(part) === "top" ? x.selected.top : 0] : x.selected))]);
   if (key === lastKey) return;                // avoid restarting preview videos on unrelated updates
   lastKey = key;
   clearPunchPreview();                        // đổi cảnh/tab/bản dựng: gỡ phóng khung trên preview giữa; tab "Cắt & khung" sẽ bật lại
