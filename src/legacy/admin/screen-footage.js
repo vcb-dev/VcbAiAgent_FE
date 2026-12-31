@@ -55,6 +55,8 @@ const isFinished = (c) => c.craft_step === "hoan_thien" || (c.roles?.product_fin
 let covRef = { rows: [], columns: [] };
 let summaryRef = { huyk: 0, outro: 0, illus: 0, collected: 0, skus: {} };
 let collectRef = { topics: [], folders: [], clips: [], teamClips: [], pending: [], people: [], viewer: { id: "", team: "", leader: false, admin: false, name: "" } };
+let colCounts = null;             // { clips, team }: số trên thanh Kho khi chưa mở Kho sưu tầm
+const colN = (rows, k) => String(collectRef.loaded ? (rows || []).length : colCounts?.[k] ?? "");
 const isAdminKho = () => st.roleAdmin || !!(collectRef.viewer || {}).admin;
 const peopleInScope = () => {
   const people = collectRef.people || [];
@@ -368,15 +370,20 @@ function stepRows(lib) {
 }
 function originRows(lib) {
   const of = productClips(lib);
+  // Clip của mã còn đang tải: hiện ngay các nguồn (bấm được luôn) theo danh sách mã, số clip điền sau.
+  const wait = st._loading && !of.length;
+  const row = wait ? (covRef.rows || []).find((r) => r.sku === st.sku) : null;
+  const known = row && !row.craft_borrowed ? ORIGINS.filter((o) => o.kind === "craft" && row.origin_detail?.[o.key]?.length) : [];
   const final = of.filter(isFinished);
   const huyk = lib.filter((c) => libOf(c) === "huyk");
   const outro = lib.filter((c) => libOf(c) === "outro");
   const extra = [
-    { key: "final", label: "Sản phẩm hoàn thiện", sub: "SP đã xong · beauty / visual của mã này", n: final.length, thumb: final[0]?.thumb },
+    { key: "final", label: "Sản phẩm hoàn thiện", sub: "SP đã xong · beauty / visual của mã này", n: wait ? null : final.length, thumb: final[0]?.thumb },
     { key: "huyk", label: "HuyK", sub: "Nói, ra hiệu, làm nghề — dùng chung mọi mã", n: huyk.length || summaryRef.huyk || 0, thumb: huyk[0]?.thumb },
     { key: "outro", label: "Outro", sub: "Ghép cuối video của mã này", n: outro.length || summaryRef.outro || 0, thumb: outro[0]?.thumb },
   ];
   return [
+    ...known.map((o) => ({ key: o.key, label: o.label, sub: o.hint, n: null, thumb: "" })),
     ...originStats(of).map((o) => ({ key: o.key, label: o.label, sub: o.hint, n: o.n, cov: o.cov, total: o.total, thumb: o.thumb })),
     ...extra,
   ];
@@ -468,8 +475,8 @@ function header(lib, src) {
   const khoSeg = `<div class="seg kho-switch" role="tablist" aria-label="Kho">${[
     ["footage", "Kho footage", ""],
     ["shop", "HuyK cửa hàng", summaryRef.cua_hang ? String(summaryRef.cua_hang) : ""],
-    ["collect", "Kho sưu tầm", String((collectRef.clips || []).length)],
-    ["team", "Kho team", String((collectRef.teamClips || []).length)],
+    ["collect", "Kho sưu tầm", colN(collectRef.clips, "clips")],
+    ["team", "Kho team", colN(collectRef.teamClips, "team")],
     ["hook", "Kho hook", String(hookCount())],
   ].filter(([k]) => !(st.collectOnly && (k === "footage" || k === "shop"))).map(([k, v, count]) => `<button type="button" role="tab" data-kho="${k}" aria-selected="${khoTab() === k}">${v}${count !== "" ? `<span class="n">${count}</span>` : ""}</button>`).join("")}</div>`;
   // TẠM ẨN: thanh lọc "Sản phẩm / HuyK / Minh hoạ AI / Outro" (không cần nữa; kho luôn ở thư viện Sản phẩm).
@@ -693,11 +700,11 @@ function skuCard(g) {
         <span class="skun">${g.n} clip</span></span></button>`;
 }
 function originCard(g) {
-  return `<button type="button" class="fsrc${g.n ? "" : " empty"}" data-origin="${esc(g.key)}">
+  return `<button type="button" class="fsrc${g.n === 0 ? " empty" : ""}" data-origin="${esc(g.key)}">
       <span class="fsrc-ph">${skuPh(g.thumb)}</span>
       <span class="fsrc-bd"><b>${esc(g.label)}</b>
         <span class="muted small">${esc(g.sub || "")}</span>
-        <span class="n">${g.n} clip</span></span></button>`;
+        <span class="n">${g.n ?? "…"} clip</span></span></button>`;
 }
 function boardClips(lib) {
   let list = st.origin === "huyk" ? lib.filter((c) => libOf(c) === "huyk") : skuClips(lib);
@@ -1282,6 +1289,7 @@ export async function render(view, ctx) {
       return c._local || (c._preview && c.id);
     });
     collectRef = {
+      loaded: true,
       topics: data?.topics || [],
       folders: data?.folders || [],
       clips: [...keep, ...merged],
@@ -1307,9 +1315,20 @@ export async function render(view, ctx) {
       }
     } catch { /* quota */ } }, 1500);   // ghi cache sau, không chặn lượt vẽ đầu (JSON hàng nghìn mục là đồng bộ)
   };
+  let colSeq = 0, colAt = 0, colBusy = null;
   const loadCollection = async () => {
+    const seq = ++colSeq;
     const [data] = await Promise.all([api.collection(), loadPlan()]);
+    if (seq !== colSeq) return;              // đã có lượt tải mới hơn (vd vừa lưu xong): bỏ bản cũ
     applyCollection(data);
+    colAt = Date.now();
+  };
+  /** Mở Kho sưu tầm / Kho team: dùng lại lượt đang tải (rê chuột đã tải trước) hoặc bản vừa tải chưa tới 15 giây. */
+  const visitCollection = () => {
+    if (colBusy) return colBusy;
+    if (pools.has("collected") && Date.now() - colAt < 15000) return Promise.resolve();
+    colBusy = loadCollection().finally(() => { colBusy = null; });
+    return colBusy;
   };
   // Sửa / xoá một mục hay một thư mục: đổi ngay trong danh sách đang có, khỏi tải lại cả Kho (hàng nghìn mục, 6–10 MB).
   const patchCollection = (rows = (x) => x, folders = (x) => x) => {
@@ -1319,7 +1338,15 @@ export async function render(view, ctx) {
     const saved = clips.filter((c) => !c._local).map(({ _preview, ...c }) => c);
     applyCollection({ ...collectRef, clips: saved, team_clips: rows(collectRef.teamClips || []), pending: rows(collectRef.pending || []), folders: folders(collectRef.folders || []) });
   };
-  const pull = async (key, params) => {
+  // Mỗi mã / kho chỉ có một lệnh tải đang chạy: rê chuột rồi bấm cùng chờ một lệnh.
+  const pulling = new Map();
+  const pull = (key, params) => {
+    if (pulling.has(key)) return pulling.get(key);
+    const p = pullNow(key, params, () => pulling.get(key) === p).finally(() => { if (pulling.get(key) === p) pulling.delete(key); });
+    pulling.set(key, p);
+    return p;
+  };
+  const pullNow = async (key, params, current) => {
     if (pools.has(key) && (pools.get(key) || []).length) return pools.get(key);
     const cached = poolRead(key);
     if (cached && cached.length) { pools.set(key, cached); return cached; }
@@ -1327,7 +1354,7 @@ export async function render(view, ctx) {
       const data = await api.library({ limit: 800, ...params });
       const clips = data.clips || [];
       if (clips.length || !data.pending) {
-        if (clips.length) { pools.set(key, clips); poolWrite(key, clips); }
+        if (clips.length && current()) { pools.set(key, clips); poolWrite(key, clips); }
         return clips;
       }
       await new Promise((r) => setTimeout(r, 500));
@@ -1355,9 +1382,15 @@ export async function render(view, ctx) {
   const fillView = async (skipCollection = false) => {
     try {
       const key = viewKey();
-      if (key === "collected") { if (!skipCollection) await loadCollection(); }
+      if (key === "collected") { if (!skipCollection) await visitCollection(); }
       else if (key === "huyk" || key === "outro" || key === "illus" || key === "cua_hang") await pull(key, { library: key });
-      else if (st.sku && st.origin && isCraftOrigin()) await pull(key, { sku: st.sku, origin: st.origin, limit: 800 });
+      else if (st.sku && st.origin && isCraftOrigin()) {
+        await pulling.get(`sku:${st.sku}`)?.catch(() => {});
+        if (key !== viewKey()) return;                      // người dùng đã sang chỗ khác trong lúc chờ
+        const all = pools.get(`sku:${st.sku}`) || [];       // đã có đủ clip của mã (dưới mức cắt 800): khỏi hỏi lại từng nguồn
+        if (all.length && all.length < 800) pools.set(key, all.filter((c) => originOf(c) === st.origin));
+        else await pull(key, { sku: st.sku, origin: st.origin, limit: 800 });
+      }
       else if (st.sku) await pull(key, { sku: st.sku, limit: 800 });
     } catch { /* lưới vẫn vẽ từ coverage */ }
     lib = mergeLib();
@@ -1397,7 +1430,7 @@ export async function render(view, ctx) {
     st.dirty = dirtyAt.has(next);
     st.saving = false;
     const key = viewKey();
-    st._loading = !!(key && !pools.has(key));
+    st._loading = !!(key && !pools.has(key)) && !(isCraftOrigin() && pools.get(`sku:${st.sku}`)?.length);
     const gen = ++navGen;
     paint();
     fillView().then(() => { if (gen === navGen) paint(); });
@@ -1517,6 +1550,7 @@ export async function render(view, ctx) {
       const missing = saved.missing || [];
       pools.delete(viewKey());
       poolDrop(viewKey());
+      poolDrop(`sku:${st.sku}`);
       dirtyAt.delete(boardKey());
       st.dirty = false;
       st.boardErr = "";
@@ -1871,8 +1905,8 @@ export async function render(view, ctx) {
     const hasRows = () => !!(readyRows().length || Object.keys(summaryRef.skus || {}).length);
     keep(api.sourceStatus(), src).then((v) => { src = v; bump(); });
     if (!colFresh) {
-      keep(api.collection(), { topics: [], clips: [] }).then((v) => { applyCollection(v); bump(); });
-      loadPlan().then(bump);
+      // Danh sách Kho sưu tầm (hàng nghìn mục) chỉ tải khi mở mục đó; ở đây chỉ cần hai con số trên thanh Kho.
+      keep(api.collectionCounts(), colCounts).then((v) => { colCounts = v; bump(); });
     }
     keep(api.footageUsage(), usage).then((v) => { usage = v; bump(); });
     const pullSkus = async () => {
@@ -2558,13 +2592,24 @@ export async function render(view, ctx) {
       watchMore();
     }
   });
+  // Tải trước khi chuột DỪNG trên một mục: rê dọc danh sách không gửi lệnh nào (trước đây mỗi mã đi qua là một lệnh, làm nghẽn server).
+  const HOVER_MS = 180;
+  let hoverAt = null, hoverTimer = 0;
+  const hoverStop = () => { clearTimeout(hoverTimer); hoverAt = null; };
   el.addEventListener("pointerover", (e) => {
-    const sku = e.target.closest("[data-sku]")?.dataset.sku;
-    if (sku) pull(`sku:${sku}`, { sku }).catch(() => {});
-    const libk = e.target.closest("[data-lib]")?.dataset.lib;
-    if (libk === "huyk" || libk === "outro" || libk === "illus") pull(libk, { library: libk }).catch(() => {});
-    if (e.target.closest("[data-kho]")?.dataset.kho === "collect" || e.target.closest("[data-kho]")?.dataset.kho === "team") loadCollection().catch(() => {});
+    const at = e.target.closest("[data-sku], [data-lib], [data-kho]");
+    if (at === hoverAt) return;
+    hoverStop();
+    if (!at) return;
+    hoverAt = at;
+    hoverTimer = setTimeout(() => {
+      const { sku, lib: libk, kho } = at.dataset;
+      if (sku) pull(`sku:${sku}`, { sku }).catch(() => {});
+      else if (libk === "huyk" || libk === "outro" || libk === "illus") pull(libk, { library: libk }).catch(() => {});
+      else if (kho === "collect" || kho === "team") visitCollection().catch(() => {});
+    }, HOVER_MS);
   });
+  el.addEventListener("pointerleave", hoverStop);
   el.addEventListener("click", async (e) => {
     if (dragging || drag.on || rowDrag.on) { e.preventDefault(); e.stopPropagation(); return; }
     if (e.target.closest("[data-step-handle]")) { e.preventDefault(); return; }
@@ -2873,6 +2918,7 @@ export async function render(view, ctx) {
   let lastReload = Date.now();
   const reloadLib = async () => {
     pools.clear();
+    pulling.clear();
     poolClearAll();
     await fillView();
     [cov, usage, summary] = await Promise.all([

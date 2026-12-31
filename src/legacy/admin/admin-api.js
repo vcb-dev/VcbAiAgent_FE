@@ -110,6 +110,7 @@ export const api = {
   sourceScan: (only = "", folder = "") => call(`/api/source/scan?only=${encodeURIComponent(only)}&folder=${encodeURIComponent(folder)}`, { method: "POST" }),
   sourceScanCancel: () => call("/api/source/scan/cancel", { method: "POST" }),
   collection: () => call("/api/v1/kho/media"),
+  collectionCounts: () => call("/api/v1/kho/media/counts"),   // chỉ hai con số trên thanh Kho, không tải cả danh sách
   // place: { family, plan_topic_id, main_topic_id, folder_id? } — chỗ xếp của file (tuyến → chủ đề → main topic →
   // thư mục). title: tên hiển thị của file (mặc định tên file).
   hook: () => call("/api/hook"),
