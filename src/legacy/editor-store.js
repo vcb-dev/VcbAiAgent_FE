@@ -1,5 +1,6 @@
 // Central editor state + actions. Views subscribe and re-render on every change.
 import { api } from "./api-client.js";
+import { pollWait } from "./poll-wait.js";
 import { resizeAll, sizeOf } from "./sub-size.js";
 
 export const store = {
@@ -7,7 +8,7 @@ export const store = {
 };
 const listeners = [];
 let saving = 0, shotTurn = 0, chain = Promise.resolve();   // lưu cảnh đã đổi hình trên preview, từng lệnh một
-let poller = null;
+let poller = null, pollTurn = 0;
 
 export const subscribe = (fn) => {
   listeners.push(fn);
@@ -17,8 +18,7 @@ export const subscribe = (fn) => {
   };
 };
 export function resetStore() {
-  clearInterval(poller);
-  poller = null;
+  stopPoll();
   listeners.length = 0;
   Object.assign(store, { boot: null, job: null, sel: { part: "p1", shot: 0 }, libTab: "script", inspTab: "voice", zoom: 1, busy: "", draftSettings: null });
 }
@@ -42,8 +42,8 @@ export const currentShot = () => {
   return part ? part.shots[Math.min(store.sel.shot, part.shots.length - 1)] : null;
 };
 
-function setJob(job) {
-  if (store.job && job.id === store.job.id && job.render.revision < store.job.render.revision) return;  // stale
+function setJob(job, older = false) {
+  if (!older && store.job && job.id === store.job.id && job.render.revision < store.job.render.revision) return;  // stale
   store.job = job;
   if (!job.parts.some((p) => p.part_id === store.sel.part)) store.sel = { part: job.parts[0]?.part_id, shot: 0 };
   emit();
@@ -63,37 +63,64 @@ async function hydrateLibrary(sku) {
 // Same rule as the server's /status "pending": voice, web / AI pictures or HeyGen HuyK still to come.
 const jobPending = (job) => !!(job.web_pending || job.voice_pending) || job.lipsync?.status === "pending";
 
+function stopPoll() {
+  pollTurn += 1;
+  clearTimeout(poller);
+  poller = null;
+}
+
+const SAME_ASKS = 3;                                                     // cùng một trạng thái: tải cả dự án nhiều nhất chừng này lần
+
 function poll() {
-  clearInterval(poller);
-  const id = store.job.id;
-  let busy = false;
-  let quiet = 0;
-  poller = setInterval(async () => {
-    if (busy) return;                                                  // never stack requests on a slow tick
-    busy = true;
+  stopPoll();
+  const id = store.job.id, turn = pollTurn, wait = pollWait(1000);
+  let quiet = 0, behind = 0, asked = "", asks = 0;
+  const tick = async () => {                                             // hẹn lượt sau khi lượt này xong: không bao giờ chồng request
+    let next = 1000;
     try {
-      const st = await api.jobStatus(id);                               // tiny payload; full job only on change
-      if (!store.job || store.job.id !== id) return clearInterval(poller);
+      const st = await api.jobStatus(id);                                // tiny payload; full job only on change
+      if (turn !== pollTurn || store.job?.id !== id) return;
+      wait.ok();
+      const r = store.job.render;
       // pending counts too: voice / pictures can finish without a new status or revision (11/12/2026: polling
       // stopped there and the Studio stayed on "Đang lồng tiếng…" with the plan before the voice)
-      const changed = st.revision !== store.job.render.revision || st.status !== store.job.render.status
+      const changed = st.revision !== r.revision || st.status !== r.status
         || (st.lipsync || null) !== (store.job.lipsync?.status || null) || !!st.pending !== jobPending(store.job);
       if (st.now) store.clockSkew = st.now - Date.now() / 1000;          // đồng hồ máy người dùng lệch server: thanh % vẫn đúng
-      if (changed && !saving) {
-        const turn = shotTurn, next = await api.getJob(id);
-        if (!saving && turn === shotTurn) setJob(next);                  // vừa sửa cảnh trong lúc hỏi: câu trả lời này đã cũ
-      }
-      else if (st.status === "rendering") {                             // tới lượt dựng: tính giờ lại từ lúc bắt đầu thật
-        const r = store.job.render;
+      // Số bản của server nhỏ hơn: một lần có thể chỉ là câu trả lời đến muộn; hai lần liền là server đã quay về bản
+      // cũ hơn (AI khởi động lại). Khi đó nhận bản của server, không thì mỗi giây lại tải cả dự án rồi bỏ đi (30/12/2026).
+      behind = st.revision < r.revision ? behind + 1 : 0;
+      const key = [st.revision, st.status, st.lipsync, st.pending].join("|");
+      if (key !== asked) { asked = key; asks = 0; }
+      if (changed && !saving && behind !== 1 && asks < SAME_ASKS) {
+        const shot = shotTurn, job = await api.getJob(id);
+        if (store.job?.id !== id) return;
+        if (!saving && shot === shotTurn) { asks += 1; setJob(job, behind > 1); }   // vừa sửa cảnh trong lúc hỏi: câu trả lời này đã cũ
+      } else if (st.status === "rendering") {                             // tới lượt dựng: tính giờ lại từ lúc bắt đầu thật
         if (!!st.queued !== !!r.queued || st.started !== r.started) { Object.assign(r, { queued: st.queued, started: st.started, eta: st.eta }); emit(); }
       }
       // keep following while pictures / HeyGen HuyK are still coming: each of them triggers one more render.
       // Stop after 5 quiet ticks, not the first: a finished voice can be saved a moment before its render starts.
       if (st.status !== "rendering" && !st.pending) {
-        if (++quiet >= 5) clearInterval(poller);
+        if (++quiet >= 5) return;
       } else quiet = 0;
-    } catch { /* transient: retry next tick */ } finally { busy = false; }
-  }, 1000);
+    } catch (err) {                                                      // transient: ask again later, slower each time
+      if (turn !== pollTurn || store.job?.id !== id) return;
+      next = wait.fail(err);
+      if (wait.gone) {
+        const msg = "Không còn tìm thấy dự án này trên máy chủ (có thể đã bị xoá).", r = store.job.render;
+        if (r.status === "rendering" || jobPending(store.job)) {         // không để khung video ghi "đang dựng" mãi
+          Object.assign(store.job, { voice_pending: false, web_pending: false });
+          Object.assign(r, { status: "error", error: msg });
+          emit();
+        }
+        toast(msg);
+        return;
+      }
+    }
+    if (turn === pollTurn) poller = setTimeout(tick, next);
+  };
+  poller = setTimeout(tick, 1000);
 }
 
 const TEXT_KEYS = new Set(["subtitles", "subtitle_style", "subtitle_size", "subtitle_font", "hook_text"]);

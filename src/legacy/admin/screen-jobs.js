@@ -1,6 +1,6 @@
 // Job · tự động: dải lịch tự động (bật/tắt, giờ, số video, chạy ngay) + bảng kanban theo trạng thái.
 // Sửa lịch mở ngăn bên phải; "Chọn nhiều" bật tích chọn để duyệt/render/xoá hàng loạt.
-import { api, esc, media, swr, toast, topicName, topicsForFamily } from "./admin-api.js";
+import { api, esc, jobActive, media, swr, toast, topicName, topicsForFamily } from "./admin-api.js";
 import { money } from "../i18n.js";
 
 const DAYS = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];          // Python weekday 0 = thứ 2
@@ -855,7 +855,7 @@ export async function render(view, ctx) {
     } catch (err) { toast(err.message, true); b.disabled = false; }
   });
 
-  const timer = setInterval(() => { if (!document.hidden && el.getClientRects().length && !drawer && (jobs.some((j) => ["rendering", "created"].includes(j.state)) || auto.running.length)) reload(); }, 4000);
+  const timer = setInterval(() => { if (!document.hidden && el.getClientRects().length && !drawer && (jobs.some(jobActive) || auto.running.length)) reload(); }, 4000);
   ctx.setCleanup(() => clearInterval(timer));
   ctx.setShow?.(() => { if (!drawer) reload(); });            // back on this tab: fresh numbers, no reload flash
 }

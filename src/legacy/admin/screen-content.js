@@ -6,6 +6,7 @@ import { openClaudeKeys } from "./claude-keys.js";
 import * as DR from "./date-range.js";
 import { t } from "../i18n.js";
 import { combo } from "../combo.js";
+import { pollWait } from "../poll-wait.js";
 
 const PAGE = 40;
 const f = { family: "", lang: "", topic: "", q: "", source: "", pending: false, dr: DR.load("content", "all") };
@@ -1179,15 +1180,23 @@ export async function render(view, ctx) {
     paint();
   };
   // A1 · Bản tin: poll the background run, repaint only its status line, open the script when it lands
-  const btFollow = () => {
-    clearInterval(btTimer);
-    btTimer = setInterval(async () => {
-      if (!btRun || !el.isConnected) { clearInterval(btTimer); return; }
-      try { btRun = await api.banTinStatus(btRun.id); } catch { return; }
+  const btFollow = (wait = pollWait(3000), ms = 3000) => {
+    clearTimeout(btTimer);
+    const id = btRun?.id;
+    btTimer = setTimeout(async () => {
+      if (disposed || !btRun || btRun.id !== id || !el.isConnected) return;
+      let run;
+      try { run = await api.banTinStatus(id); wait.ok(); } catch (err) {
+        if (disposed || btRun?.id !== id) return;
+        const next = wait.fail(err);
+        if (!wait.gone) { btFollow(wait, next); return; }
+        run = { ...btRun, status: "error", error: "Máy chủ đã khởi động lại nên mất lượt này. Xem trong Kho content, chưa có bài thì bấm Viết bản tin lại." };
+      }
+      if (disposed || btRun?.id !== id) return;
+      btRun = run;
       const box = el.querySelector("#bt-status");
       if (box) box.innerHTML = btStatusLine();
-      if (btRun.status === "running") return;
-      clearInterval(btTimer);
+      if (btRun.status === "running") { btFollow(wait); return; }
       if (btRun.status === "error") { toast(`Bản tin lỗi: ${btRun.error}`, true); paint(); return; }
       await reload();
       if (btRun.item_id && data.items.some((x) => x.id === btRun.item_id)) {
@@ -1195,7 +1204,7 @@ export async function render(view, ctx) {
       }
       paint();
       toast(btRun.approved ? "Bản tin đạt đủ điều kiện · đã tự duyệt" : "Bản tin đã vào nháp · đọc rồi duyệt");
-    }, 3000);
+    }, ms);
   };
   if (btRun?.status === "running") btFollow();     // back on this screen while a run is still going
   const loadOfficial = async () => {
@@ -1760,5 +1769,5 @@ export async function render(view, ctx) {
     if (tab === "topics") { refreshTopics().catch(() => {}); return; }
     if (!editing) reload();
   });
-  ctx.setCleanup(() => { disposed = true; clearInterval(btTimer); document.removeEventListener("keydown", onKey); });
+  ctx.setCleanup(() => { disposed = true; clearTimeout(btTimer); document.removeEventListener("keydown", onKey); });
 }
