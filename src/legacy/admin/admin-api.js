@@ -85,7 +85,7 @@ export const api = {
   videoProjectLink: (id, key) => call(`/api/v1/video-projects/${encodeURIComponent(id)}/link`, { method: 'POST', body: JSON.stringify({ key }) }),
   videoProjectReview: (id, action, reason) => call(`/api/v1/video-projects/${encodeURIComponent(id)}/review`, { method: 'POST', body: JSON.stringify({ action, reason }) }),
   videoProjectExport: id => call(`/api/agent/projects/${encodeURIComponent(id)}/export`, { method: 'POST' }),
-  agentVideoTask: id => call(`/api/agent/tasks/${encodeURIComponent(id)}`),
+  agentVideoTask: id => call(`/api/agent/tasks/${encodeURIComponent(id)}`, { timeoutMs: 45000 }),   // AI giữ lệnh tới 25 giây khi tác vụ còn chạy
   // Kho hiệu ứng (17/12): dữ liệu ở BE bảng fx_item; từ vựng + tải âm thanh qua AI
   fxVocab: () => call("/api/fx/vocab"),
   fxTree: () => call("/api/v1/fx/tree"),

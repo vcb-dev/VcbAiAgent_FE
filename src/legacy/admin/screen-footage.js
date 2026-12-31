@@ -1311,6 +1311,14 @@ export async function render(view, ctx) {
     const [data] = await Promise.all([api.collection(), loadPlan()]);
     applyCollection(data);
   };
+  // Sửa / xoá một mục hay một thư mục: đổi ngay trong danh sách đang có, khỏi tải lại cả Kho (hàng nghìn mục, 6–10 MB).
+  const patchCollection = (rows = (x) => x, folders = (x) => x) => {
+    const clips = rows(collectRef.clips || []);
+    collectRef = { ...collectRef, clips };
+    // Bỏ ảnh xem tạm (_preview) và mục đang tải lên khỏi danh sách đưa vào, giống hệt dữ liệu máy chủ trả: applyCollection tự giữ / thu hồi từ collectRef.
+    const saved = clips.filter((c) => !c._local).map(({ _preview, ...c }) => c);
+    applyCollection({ ...collectRef, clips: saved, team_clips: rows(collectRef.teamClips || []), pending: rows(collectRef.pending || []), folders: folders(collectRef.folders || []) });
+  };
   const pull = async (key, params) => {
     if (pools.has(key) && (pools.get(key) || []).length) return pools.get(key);
     const cached = poolRead(key);
@@ -2454,11 +2462,11 @@ export async function render(view, ctx) {
     if (!Object.keys(body).length) { closeEdit(); toast("Không có gì thay đổi"); return; }
     if (btn) btn.disabled = true;
     try {
-      await api.collectionUpdate(c.id, body);
+      const { clip } = await api.collectionUpdate(c.id, body);
       const fromCard = ed.from !== "drawer";
       st.edit = null; st.placeEd = null;
       toast(body.url ? "Đã lưu · máy đang đọc lại link mới" : moved ? "Đã lưu và chuyển chỗ xếp" : "Đã lưu thay đổi");
-      await loadCollection();
+      patchCollection((arr) => arr.map((x) => (x.id === clip.id ? { ...x, ...clip } : x)));
       if (moved && (!isTeam() || c.place === "team")) { tree.goTo(pv); st.teamPath = []; st.shown = 60; }
       if (isCollect() && "folder_id" in body) { st.folder = body.folder_id || ""; st.folderEd = null; }
       if (fromCard) st.picked = null;
@@ -2748,7 +2756,7 @@ export async function render(view, ctx) {
         st.folder = f.parent_id || "";
         st.folderEd = null;
         toast("Đã xoá thư mục");
-        await loadCollection();
+        patchCollection(undefined, (arr) => arr.filter((x) => x.id !== f.id));
         paint();
       } catch (err) { toast(err.message, true); t.dataset.armed = ""; t.textContent = "Xoá thư mục"; }
       return;
@@ -2781,7 +2789,7 @@ export async function render(view, ctx) {
         await api.collectionDelete(t.dataset.colDel);
         toast("Đã xoá");
         if (st.picked === t.dataset.colDel) { st.picked = null; st.placeEd = null; st.edit = null; }
-        await loadCollection();
+        patchCollection((arr) => arr.filter((x) => x.id !== t.dataset.colDel));
         paint();
       }
       catch (err) { toast(err.message, true); }
